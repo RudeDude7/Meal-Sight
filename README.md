@@ -223,4 +223,5 @@ Python 3.11, FastAPI, LangGraph, FastMCP, SQLite (aiosqlite), Pydantic; React 18
 | [docs/VISION_FINDINGS.md](mealsight/docs/VISION_FINDINGS.md) | Vision model choice, the retirement, the faithfulness check |
 | [docs/vision_benchmark_report.md](mealsight/docs/vision_benchmark_report.md), [docs/vision_diagnostic_report.md](mealsight/docs/vision_diagnostic_report.md) | The original vision benchmark and diagnostics |
 | [docs/KNOWN_ISSUES.md](mealsight/docs/KNOWN_ISSUES.md) | Deferred findings |
+| [docs/SCOPE_AND_TRADEOFFS.md](mealsight/docs/SCOPE_AND_TRADEOFFS.md) | What the project deliberately does not do, and why: scope decisions, not bugs |
 | [backend/eval/README.md](mealsight/backend/eval/README.md) | Log of every evaluation run and correction |

@@ -20,6 +20,7 @@ from langgraph.runtime import Runtime
 from mealsight.agent.context import AgentContext
 from mealsight.agent.state import MealSightState
 from mealsight.perception.fusion import merge_perceptions
+from mealsight.user_intelligence.client_profile import ClientProfile, apply_client_profile
 from mealsight.user_intelligence.models import UserProfile
 from mealsight.utils.logging import get_logger
 
@@ -66,6 +67,17 @@ async def merge(state: MealSightState, runtime: Runtime[AgentContext]) -> dict[s
         return {"stream_messages": [f"[{NODE_NAME}] Nothing usable came out of perception to merge."]}
 
     user_profile, raw_profile = await _fetch_user_profile(runtime)
+
+    # The browser's own preferences, when the request carried them, are laid over the server profile HERE.
+    # Everything downstream (fusion's restriction union, soft defaults, ranking, dislikes, cuisine scores)
+    # then reads one profile and there is no second merge path. Per request only: nothing is written back.
+    client_raw = state.get("client_profile")
+    if client_raw:
+        try:
+            user_profile = apply_client_profile(user_profile, ClientProfile.model_validate(client_raw))
+            raw_profile = user_profile.model_dump(mode="json")
+        except Exception:
+            logger.error("merge_client_profile_failed", exc_info=True)
 
     try:
         unified = merge_perceptions(vision, audio, text, user_profile=user_profile)

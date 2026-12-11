@@ -5,6 +5,7 @@ import { ApiError } from '@/api/client'
 import { Button } from '@/components/primitives/Button'
 import { DemoNotice } from '@/components/recommend/DemoNotice'
 import { LiveFeed } from '@/components/recommend/LiveFeed'
+import { Onboarding } from '@/components/onboarding/Onboarding'
 import { PhotoInput } from '@/components/recommend/PhotoInput'
 import { PipelineProgress } from '@/components/recommend/PipelineProgress'
 import { RecommendationResultView } from '@/components/recommend/result/RecommendationResultView'
@@ -13,6 +14,8 @@ import { VoiceInput } from '@/components/recommend/VoiceInput'
 import { useWebSocket } from '@/hooks/useWebSocket'
 import { useActiveSession } from '@/lib/activeSessionContext'
 import { useBackendStatus } from '@/lib/backendStatusContext'
+import { profileToRequestField } from '@/lib/browserProfile'
+import { useBrowserProfile } from '@/lib/browserProfileContext'
 import { MAX_TEXT_LENGTH } from '@/lib/inputLimits'
 
 type AppState = 'idle' | 'submitting' | 'streaming' | 'complete' | 'error'
@@ -40,6 +43,7 @@ export function Home() {
   const ws = useWebSocket(appState === 'idle' ? null : sessionId)
   const { setTraceId } = useActiveSession()
   const backend = useBackendStatus()
+  const { profile: browserProfile, onboarding } = useBrowserProfile()
 
   // The masthead's own ticket number (NavShell) shows this real
   // session_id — the same id the backend uses as the agent run's own
@@ -53,7 +57,8 @@ export function Home() {
 
   const blockedReason = useMemo(() => disabledReason(photo, audio, text), [photo, audio, text])
   const isBusy = appState === 'submitting' || appState === 'streaming'
-  const backendWaking = backend.phase === 'waking' || backend.phase === 'failed' || backend.phase === 'blocked'
+  const backendWaking =
+    backend.phase === 'waking' || backend.phase === 'failed' || backend.phase === 'blocked'
   const canSubmit = blockedReason === null && !isBusy && !backendWaking
 
   // Session-level transitions driven by the WebSocket's own terminal
@@ -75,6 +80,7 @@ export function Home() {
         image: photo ?? undefined,
         audio: audio ?? undefined,
         text,
+        profile: profileToRequestField(browserProfile),
       })
       setSessionId(accepted.session_id)
       setAppState('streaming')
@@ -106,6 +112,11 @@ export function Home() {
   // leaving the second column empty and full-height on anything wider
   // than a phone, unlike every other page's single full-width section
   // in the shared 960px column. A plain stack matches them.
+  // First visit: the setup flow comes first, and can be skipped. It is never shown again once saved or skipped.
+  if (onboarding === 'unseen' && appState === 'idle') {
+    return <Onboarding />
+  }
+
   return (
     <div className="flex flex-col gap-6">
       {showInputs && (

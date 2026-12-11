@@ -54,6 +54,29 @@ def _shrink_toward_neutral(raw_mean: float, data_points: int) -> float:
     )
 
 
+def normalize_rating(rating: int) -> float:
+    """Public name for the 1-5 star to 0-1 mapping (used when a stated preference is turned into a score)."""
+    return _normalize_rating(rating)
+
+
+def pool_with_stated_rating(
+    existing_score: float | None, existing_points: int, stated_value: float, stated_points: int
+) -> tuple[float, int]:
+    """Folds a stated preference into a score already shrunk by `_shrink_toward_neutral`, with the SAME
+    shrinkage: the existing score is unshrunk back to the sum of its real ratings, the stated value is added
+    as `stated_points` pseudo-ratings, and the pooled mean is shrunk again over the combined count. With no
+    existing evidence it is the stated value shrunk at `stated_points`. Returns (score, data_points)."""
+    if existing_score is None or existing_points <= 0:
+        raw_sum, count = 0.0, 0
+    else:
+        raw_sum = existing_score * (existing_points + PREFERENCE_SMOOTHING_PRIOR_WEIGHT) - (
+            PREFERENCE_SMOOTHING_PRIOR_WEIGHT * _NEUTRAL_SCORE
+        )
+        count = existing_points
+    total = count + stated_points
+    return _shrink_toward_neutral((raw_sum + stated_value * stated_points) / total, total), total
+
+
 def _matches_whole_word(name: str, term: str) -> bool:
     """Whole-word containment, not raw substring containment — the same
     discipline mealsight.pantry.category and mealsight.seed.recipe_

@@ -147,7 +147,7 @@ Each passed its unit tests: the code was correct and was never called correctly,
 
 ## Limitations and known gaps
 
-- Single user by design: no authentication, one pantry, one profile, one default weather location.
+- Single user by design: no authentication. Taste preferences (restrictions, dislikes, household size, cook time, protein, favourite cuisines) are kept per browser in localStorage and sent with each request; the pantry, meal history, grocery list and the rated-meal cuisine scores are one shared set on the server.
 - The demo pantry is thin: 22 of 250 recipes are cookable, so refusals are common and passes speak to this pantry only.
 - Dimension 1 fails and will until a stronger vision model is reachable.
 - The full evaluation cannot complete on the current rate limit, so it is manual-only (`eval-full.yml`). Dimension 3 still gates every PR.

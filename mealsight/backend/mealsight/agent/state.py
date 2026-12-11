@@ -43,6 +43,9 @@ class MealSightState(TypedDict):
     # tool's own arguments). Surfaced to the caller, never auto-logged.
     waste_candidates: NotRequired[list[dict[str, Any]]]
     user_profile: NotRequired[dict[str, Any]]
+    # The browser's own preferences for this one request (user_intelligence.client_profile), laid over the
+    # server profile by the merge node. Absent unless the request carried them.
+    client_profile: NotRequired[dict[str, Any]]
     context_signals: NotRequired[dict[str, Any]]
     meal_history: NotRequired[list[dict[str, Any]]]
     recipe_candidates: NotRequired[list[dict[str, Any]]]

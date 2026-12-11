@@ -6,7 +6,7 @@ final state.
 from __future__ import annotations
 
 import uuid
-from typing import cast
+from typing import Any, cast
 
 from mealsight.agent.context import AgentContext, StreamSink
 from mealsight.agent.graph import build_graph
@@ -25,6 +25,7 @@ async def run_recommendation(
     manager: MCPClientManager | None = None,
     trace_id: str | None = None,
     stream: StreamSink | None = None,
+    client_profile: dict[str, Any] | None = None,
 ) -> MealSightState:
     """Runs one full recommendation end to end.
 
@@ -49,6 +50,9 @@ async def run_recommendation(
     it up automatically via mealsight.utils.logging's contextvar-based
     propagation, with no need to thread the id through any function
     signature by hand.
+
+    client_profile: the browser's own preferences for this run (a ClientProfile dump), or None. The merge node
+    lays them over the server profile; see mealsight.user_intelligence.client_profile.
 
     manager: an already-started MCPClientManager to reuse (mealsight.api
     holds one for the whole process lifetime in its own lifespan,
@@ -75,6 +79,8 @@ async def run_recommendation(
         "trace_id": trace_id,
         "stream_messages": [],
     }
+    if client_profile:
+        initial_state["client_profile"] = client_profile
 
     graph = build_graph()
 

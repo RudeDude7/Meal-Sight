@@ -638,3 +638,61 @@ async def test_livez_is_up_even_when_a_provider_is_down() -> None:
         live = await client.get("/livez")
     assert live.status_code == 200
     assert live.json() == {"status": "alive"}
+
+
+# --------------------------------------------------------------------
+# the browser-held profile field on POST /api/recommend
+# --------------------------------------------------------------------
+
+
+async def test_recommend_passes_the_browser_profile_to_the_run(monkeypatch: pytest.MonkeyPatch) -> None:
+    seen: dict[str, Any] = {}
+
+    async def fake_run_recommendation(**kwargs: Any) -> dict[str, Any]:
+        seen.update(kwargs)
+        return {"final_response": "ok", "stream_messages": []}
+
+    monkeypatch.setattr(recommend_module, "run_recommendation", fake_run_recommendation)
+
+    async with running_client() as (client, _manager):
+        response = await client.post(
+            "/api/recommend",
+            data={
+                "text": "dinner",
+                "profile": '{"dietary_restrictions": ["Veggie"], "favourite_cuisines": ["Indian"]}',
+            },
+        )
+        await asyncio.sleep(0.1)
+
+    assert response.status_code == 202
+    assert seen["client_profile"]["dietary_restrictions"] == ["vegetarian"]
+    assert seen["client_profile"]["favourite_cuisines"] == ["Indian"]
+
+
+async def test_recommend_without_a_profile_sends_none(monkeypatch: pytest.MonkeyPatch) -> None:
+    seen: dict[str, Any] = {}
+
+    async def fake_run_recommendation(**kwargs: Any) -> dict[str, Any]:
+        seen.update(kwargs)
+        return {"final_response": "ok", "stream_messages": []}
+
+    monkeypatch.setattr(recommend_module, "run_recommendation", fake_run_recommendation)
+
+    async with running_client() as (client, _manager):
+        await client.post("/api/recommend", data={"text": "dinner", "profile": "{}"})
+        await asyncio.sleep(0.1)
+
+    assert seen["client_profile"] is None
+
+
+async def test_recommend_rejects_a_malformed_or_unknown_profile() -> None:
+    async with running_client() as (client, _manager):
+        bad_json = await client.post("/api/recommend", data={"text": "dinner", "profile": "{nope"})
+        unknown = await client.post(
+            "/api/recommend", data={"text": "dinner", "profile": '{"dietary_restrictions": ["fruitarian"]}'}
+        )
+        ignored_field = await client.post(
+            "/api/recommend", data={"text": "dinner", "profile": '{"cooking_skill": "advanced"}'}
+        )
+    assert bad_json.status_code == unknown.status_code == ignored_field.status_code == 400
+    assert bad_json.json()["code"] == "invalid_profile"

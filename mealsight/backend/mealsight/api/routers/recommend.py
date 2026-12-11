@@ -14,6 +14,8 @@ could quietly drift from the first.
 from __future__ import annotations
 
 import asyncio
+import json
+from typing import Any
 
 from fastapi import APIRouter, Form, Request, UploadFile
 from pydantic import BaseModel
@@ -33,6 +35,7 @@ from mealsight.perception.validation import (
     validate_image,
     validate_text,
 )
+from mealsight.user_intelligence.client_profile import ClientProfile
 from mealsight.utils.logging import get_logger
 
 logger = get_logger("mealsight.api.recommend")
@@ -84,6 +87,21 @@ def _reject_oversized(request: Request) -> None:
         )
 
 
+def _parse_client_profile(raw: str | None) -> dict[str, Any] | None:
+    """The browser's own preferences, sent as a JSON form field. Rejected loudly when malformed or when it
+    names a restriction the system does not know, so a safety rule is never dropped without the caller
+    learning of it."""
+    if not raw or not raw.strip():
+        return None
+    try:
+        parsed = ClientProfile.model_validate(json.loads(raw))
+    except (ValueError, TypeError) as exc:  # json errors and pydantic's ValidationError are both ValueError
+        raise APIError(
+            400, "invalid_profile", f"The profile sent with this request is not valid: {exc}"
+        ) from exc
+    return None if parsed.is_empty() else parsed.model_dump()
+
+
 def _serialize_result(final_state: MealSightState) -> dict[str, object]:
     result = {field: final_state[field] for field in _RESULT_FIELDS if field in final_state}  # type: ignore[literal-required]
     top_recommendation = final_state.get("top_recommendation")
@@ -104,6 +122,7 @@ async def _run_in_background(
     image_bytes: bytes | None,
     audio_bytes: bytes | None,
     text_input: str | None,
+    client_profile: dict[str, Any] | None = None,
 ) -> None:
     session = sessions.get(session_id)
     stream = session.stream if session is not None else None
@@ -116,6 +135,7 @@ async def _run_in_background(
             manager=manager,
             trace_id=session_id,
             stream=stream,
+            client_profile=client_profile,
         )
         result = _serialize_result(final_state)
         sessions.mark_complete(session_id, result)
@@ -138,6 +158,7 @@ async def start_recommendation(
     text: str | None = Form(default=None),
     image: UploadFile | None = None,
     audio: UploadFile | None = None,
+    profile: str | None = Form(default=None),
 ) -> RecommendationAccepted:
     _reject_oversized(request)
 
@@ -173,10 +194,14 @@ async def start_recommendation(
     if not image_bytes and not audio_bytes and not text_input:
         raise APIError(400, "no_input_provided", "Provide at least one of image, audio, or text.")
 
+    client_profile = _parse_client_profile(profile)
+
     session = sessions.create()
 
     asyncio.create_task(
-        _run_in_background(session.session_id, manager, sessions, image_bytes, audio_bytes, text_input)
+        _run_in_background(
+            session.session_id, manager, sessions, image_bytes, audio_bytes, text_input, client_profile
+        )
     )
 
     return RecommendationAccepted(

@@ -3,6 +3,10 @@
 [![CI](https://github.com/RudeDude7/Meal-Sight/actions/workflows/ci.yml/badge.svg)](https://github.com/RudeDude7/Meal-Sight/actions/workflows/ci.yml)
 [![Eval regression gate](https://github.com/RudeDude7/Meal-Sight/actions/workflows/eval-full.yml/badge.svg)](https://github.com/RudeDude7/Meal-Sight/actions/workflows/eval-full.yml)
 
+**Live demo: https://meal-sight.vercel.app/**
+
+> The backend runs on Render's free tier and sleeps when idle, so the first visit after a quiet spell can take a minute or more to wake up. The page says so while it waits.
+
 A meal recommender: send a photo of your fridge, a voice memo or text, and it suggests something you can cook with what you have. It is a single-user portfolio project built on free-tier APIs, with a five-dimension evaluation suite.
 
 > **Status:** four of the five evaluation dimensions pass. Dimension 1 (ingredient recognition from photos) fails at 0.488 against its 0.60 threshold, so the suite reports **FAIL overall**. The benchmarked vision model was retired by the provider mid-project and the medium tier became unavailable on the free plan. The threshold was kept, not lowered to match. See [Evaluation](#evaluation).

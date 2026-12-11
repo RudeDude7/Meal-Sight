@@ -5,6 +5,9 @@ import { useBackendStatus } from '@/lib/backendStatusContext'
 /** After this long the notice stops saying "about a minute": the honest message becomes "longer than usual". */
 const LONGER_THAN_USUAL_AFTER_SECONDS = 90
 
+const BLOCKED_MESSAGE =
+  'Requests to the backend appear to be blocked in this browser, for example by an extension such as an ad blocker or privacy shield. This is not the usual wait for the free host to wake up. Try turning off shields or blocking for this site, or open it in a different browser. This page keeps checking and will continue on its own once requests get through.'
+
 /**
  * Shown only while the backend is not answering. A free host stops an idle service (after about 15 minutes
  * without visitors on Render's free tier) and starts it again on the next request, and a small CPU share makes
@@ -24,6 +27,15 @@ export function BackendWakingNotice() {
             timestamp="!"
             message={`The demo backend is running but could not start its components${error ? ` (${error})` : ''}. It needs a restart. This page keeps checking.`}
           />
+        </div>
+      </Well>
+    )
+  }
+  if (phase === 'blocked') {
+    return (
+      <Well className="mb-6 px-3 py-1">
+        <div role="alert">
+          <Strip timestamp="!" message={BLOCKED_MESSAGE} />
         </div>
       </Well>
     )

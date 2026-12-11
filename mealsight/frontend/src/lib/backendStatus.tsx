@@ -15,6 +15,12 @@ const SLOW_FIRST_ANSWER_MS = 3000
 // One failed probe after a healthy one is a blip; two in a row means the backend really went away.
 const FAILURES_BEFORE_WAKING = 2
 
+// A request that a browser extension blocks makes fetch() reject at once with a TypeError (net::ERR_BLOCKED_BY_CLIENT),
+// while a host that is asleep holds the request or answers late. Treat a TypeError within this time as "immediate".
+const IMMEDIATE_FAILURE_MS = 300
+// Consecutive immediate rejections before the blocked notice appears; one or two can be an ordinary network blip.
+const IMMEDIATE_FAILURES_BEFORE_BLOCKED = 3
+
 function isHealthReport(body: unknown): body is HealthReport {
   return body !== null && typeof body === 'object' && 'mcp_servers' in body
 }
@@ -33,6 +39,7 @@ export function BackendStatusProvider({ children }: { children: ReactNode }) {
   const [waitStartedAt] = useState(() => Date.now())
   const [now, setNow] = useState(() => Date.now())
   const failures = useRef(0)
+  const immediateFailures = useRef(0)
 
   useEffect(() => {
     let cancelled = false
@@ -43,6 +50,8 @@ export function BackendStatusProvider({ children }: { children: ReactNode }) {
       const abortTimer = setTimeout(() => controller.abort(), PROBE_TIMEOUT_MS)
       let reachable = false
       let stillStarting = false
+      let immediateFailure = false
+      const startedAt = performance.now()
       try {
         const body: unknown = await getHealth(controller.signal)
         if (isHealthReport(body)) {
@@ -57,17 +66,27 @@ export function BackendStatusProvider({ children }: { children: ReactNode }) {
             stillStarting = body.status === 'starting'
           }
         }
-      } catch {
-        // network error, abort, or a non-JSON wake page: treated as "not answering yet"
+      } catch (error) {
+        // network error, abort, or a non-JSON wake page: treated as "not answering yet". A fetch that rejects
+        // (TypeError) almost at once, while the browser reports it is online and we did not abort it, is the
+        // signature of a blocked request; a wake page (SyntaxError from json()) or a timeout is not.
+        immediateFailure =
+          error instanceof TypeError &&
+          !controller.signal.aborted &&
+          navigator.onLine &&
+          performance.now() - startedAt < IMMEDIATE_FAILURE_MS
       } finally {
         clearTimeout(abortTimer)
       }
       if (cancelled) return
+      immediateFailures.current = immediateFailure ? immediateFailures.current + 1 : 0
       if (reachable) {
         failures.current = 0
       } else {
         failures.current += 1
-        if (failures.current >= FAILURES_BEFORE_WAKING || phaseIsNotReadyYet()) {
+        if (immediateFailures.current >= IMMEDIATE_FAILURES_BEFORE_BLOCKED) {
+          setPhase('blocked')
+        } else if (failures.current >= FAILURES_BEFORE_WAKING || phaseIsNotReadyYet()) {
           setPhase('waking')
         }
       }

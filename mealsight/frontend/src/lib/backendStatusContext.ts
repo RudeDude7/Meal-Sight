@@ -7,8 +7,10 @@ import type { HealthReport } from '@/types/health'
  * 'waking': the backend did not answer /health with a health report. On a free host that sleeps when idle
  * this is the normal state for the first minute after a long gap, not an error. The default (no provider,
  * e.g. in tests) is 'ready' so nothing is blocked.
+ * 'blocked': several health requests in a row were rejected by the browser at once, which is how a content
+ * blocker or privacy shield looks from the page. It is an inference from timing, not a proven cause.
  */
-export type BackendPhase = 'checking' | 'ready' | 'waking' | 'failed'
+export type BackendPhase = 'checking' | 'ready' | 'waking' | 'failed' | 'blocked'
 
 export interface BackendStatus {
   phase: BackendPhase

@@ -27,7 +27,8 @@ lands in an avoid field, or an AVOIDED item fails to land in one (or lands in
 protein_preference).
 
 Run from the backend directory (real API calls, bills tokens):
-    PYTHONPATH=. .venv/bin/python ../scripts/measure_extraction_accuracy.py [text|voice|both|polarity|possession]
+    PYTHONPATH=. .venv/bin/python ../scripts/measure_extraction_accuracy.py \
+        [text|voice|both|polarity|possession]
 """
 
 from __future__ import annotations
@@ -49,8 +50,15 @@ POSSESSION_PROBES = REPO_ROOT / "test_data" / "text" / "possession_probes.json"
 
 SCALAR_FIELDS = ["servings", "max_cook_time_minutes", "cuisine_preference", "protein_preference"]
 LIST_FIELDS = ["dietary_restrictions", "avoid_dishes", "avoid_ingredients"]
-FIELDS = ["servings", "max_cook_time_minutes", "dietary_restrictions", "avoid_dishes",
-          "cuisine_preference", "protein_preference", "avoid_ingredients"]
+FIELDS = [
+    "servings",
+    "max_cook_time_minutes",
+    "dietary_restrictions",
+    "avoid_dishes",
+    "cuisine_preference",
+    "protein_preference",
+    "avoid_ingredients",
+]
 
 
 def _norm(value: Any) -> str:
@@ -83,7 +91,9 @@ def polarity_flags(expected: dict[str, Any], actual: dict[str, Any]) -> list[str
     """Two directions of inversion, in terms of the 'thing' named, not
     the field's whole value."""
     flags: list[str] = []
-    exp_avoid = _as_set((expected.get("avoid_ingredients") or []) + (expected.get("avoid_dishes") or []), True)
+    exp_avoid = _as_set(
+        (expected.get("avoid_ingredients") or []) + (expected.get("avoid_dishes") or []), True
+    )
     exp_want = {
         _stem(_norm(v)) for v in (expected.get("protein_preference"), expected.get("cuisine_preference")) if v
     }
@@ -115,15 +125,23 @@ async def _run_polarity() -> None:
                 captured = item in protein or item in _stem(context)
             else:
                 problem = (
-                    "AVOIDED item missing from avoid fields" if item not in avoid
-                    else "AVOIDED item also set as protein_preference" if item in protein else None
+                    "AVOIDED item missing from avoid fields"
+                    if item not in avoid
+                    else "AVOIDED item also set as protein_preference"
+                    if item in protein
+                    else None
                 )
                 captured = True
             total += 1
             if problem or not captured:
                 wrong += 1
-                print(f"  WRONG [{probe['id']}] {probe['text']!r}: {problem or 'wanted item not captured anywhere'}"
-                      f" (avoid={result['avoid_ingredients']}, protein={result['protein_preference']!r}, ctx={result['additional_context']!r})", flush=True)
+                print(
+                    f"  WRONG [{probe['id']}] {probe['text']!r}: "
+                    f"{problem or 'wanted item not captured anywhere'}"
+                    f" (avoid={result['avoid_ingredients']}, protein={result['protein_preference']!r}, "
+                    f"ctx={result['additional_context']!r})",
+                    flush=True,
+                )
     print(f"\n=== POLARITY PROBES: {wrong} wrong of {total} ({wrong / total:.1%}) ===")
     sys.stdout.flush()
     os._exit(0)
@@ -140,14 +158,21 @@ async def _run_possession() -> None:
     for probe in json.loads(POSSESSION_PROBES.read_text()):
         for _ in range(POLARITY_REPS):
             result = (await analyze_text_input(probe["text"])).model_dump()
-            on_hand = [set(_stem(w) for w in _norm(v).split()) for v in result["ingredients_on_hand"]]
-            missing = [h for h in probe["have"] if not any(set(_stem(w) for w in h.split()) <= got for got in on_hand)]
+            on_hand = [{_stem(w) for w in _norm(v).split()} for v in result["ingredients_on_hand"]]
+            missing = [
+                h
+                for h in probe["have"]
+                if not any({_stem(w) for w in h.split()} <= got for got in on_hand)
+            ]
             leaked = [n for n in probe["not_have"] if any(_stem(n) in got for got in on_hand)]
             total += 1
             if missing or leaked:
                 wrong += 1
-                print(f"  WRONG [{probe['id']}] {probe['text']!r}: missing={missing} leaked={leaked} "
-                      f"(on_hand={result['ingredients_on_hand']}, protein={result['protein_preference']!r})", flush=True)
+                print(
+                    f"  WRONG [{probe['id']}] {probe['text']!r}: missing={missing} leaked={leaked} "
+                    f"(on_hand={result['ingredients_on_hand']}, protein={result['protein_preference']!r})",
+                    flush=True,
+                )
     print(f"\n=== POSSESSION PROBES: {wrong} wrong of {total} ({wrong / total:.1%}) ===")
     sys.stdout.flush()
     os._exit(0)
@@ -168,7 +193,10 @@ async def _run(which: str) -> int:
         for row in json.loads(VOICE_CORPUS.read_text()):
             cases.append(("voice", row["id"], row, None))
 
-    totals: dict[str, dict[str, list[int]]] = {"text": {f: [0, 0, 0] for f in FIELDS}, "voice": {f: [0, 0, 0] for f in FIELDS}}
+    totals: dict[str, dict[str, list[int]]] = {
+        "text": {f: [0, 0, 0] for f in FIELDS},
+        "voice": {f: [0, 0, 0] for f in FIELDS},
+    }
     inversions: list[str] = []
     diffs: list[str] = []
     for kind, case_id, row, _ in cases:
@@ -187,7 +215,10 @@ async def _run(which: str) -> int:
             totals[kind][field][1] += int(lenient)
             totals[kind][field][2] += 1
             if not strict:
-                diffs.append(f"[{kind} {case_id}] {field}: expected {expected.get(field)!r} got {actual.get(field)!r}   <- {utterance!r}")
+                diffs.append(
+                    f"[{kind} {case_id}] {field}: expected {expected.get(field)!r} "
+                    f"got {actual.get(field)!r}   <- {utterance!r}"
+                )
         for flag in polarity_flags(expected, actual):
             inversions.append(f"[{kind} {case_id}] {flag}   <- {utterance!r}")
         print(f"done {kind} {case_id}", flush=True)
@@ -205,7 +236,10 @@ async def _run(which: str) -> int:
             lenient_total += le
             print(f"  {field:24s} strict {s}/{n} ({s / n:.1%})   plural-tolerant {le}/{n} ({le / n:.1%})")
         grand = n_cases * len(FIELDS)
-        print(f"  {'OVERALL':24s} strict {strict_total}/{grand} ({strict_total / grand:.1%})   plural-tolerant {lenient_total}/{grand} ({lenient_total / grand:.1%})")
+        print(
+            f"  {'OVERALL':24s} strict {strict_total}/{grand} ({strict_total / grand:.1%})   "
+            f"plural-tolerant {lenient_total}/{grand} ({lenient_total / grand:.1%})"
+        )
     print(f"\n=== POLARITY INVERSIONS: {len(inversions)} ===")
     for line in inversions:
         print("  " + line)

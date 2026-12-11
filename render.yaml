@@ -1,0 +1,41 @@
+# Render Blueprint: the MealSight backend as a free Docker web service. The repo root is the folder above
+# mealsight/, so paths below point into it. Secrets are NOT in this file: `sync: false` makes Render ask for them
+# in the dashboard when the Blueprint is created, and they never enter git.
+services:
+  - type: web
+    name: mealsight-api
+    runtime: docker
+    plan: free
+    dockerfilePath: ./mealsight/Dockerfile
+    dockerContext: ./mealsight
+    # Liveness only. /health also probes the model providers and returns 503 when one is down, which must not
+    # make Render restart a healthy service.
+    healthCheckPath: /livez
+    autoDeploy: true
+    # Rebuild only when something the image contains changes (not for frontend, docs or notes edits).
+    buildFilter:
+      paths:
+        - mealsight/Dockerfile
+        - mealsight/.dockerignore
+        - mealsight/backend/**
+        - mealsight/scripts/reset_demo_pantry.py
+        - mealsight/test_data/demo_pantry.json
+    # PORT is provided by Render (10000 by default) and honoured by the Dockerfile's CMD; not declared here.
+    envVars:
+      # Not secrets, so they are committed. A free instance has a tiny CPU share, and measured under an emulated
+      # 0.1 CPU the three MCP servers took far longer than the 15 s default to start, which made the API exit at
+      # boot. These raise the waits so a slow start succeeds instead of crashing.
+      - key: MCP_STARTUP_TIMEOUT_SECONDS
+        value: "600"
+      - key: MCP_CALL_TIMEOUT_SECONDS
+        value: "300"
+      - key: MISTRAL_API_KEY
+        sync: false
+      - key: GROQ_API_KEY
+        sync: false
+      - key: OPENWEATHER_API_KEY
+        sync: false
+      # JSON array of allowed frontend origins, for example ["https://your-app.vercel.app"]. Set after Vercel
+      # gives you a domain.
+      - key: CORS_ALLOWED_ORIGINS
+        sync: false

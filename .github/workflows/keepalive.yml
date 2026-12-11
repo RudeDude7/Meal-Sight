@@ -1,0 +1,40 @@
+# Keeps the free Render service awake during US-Eastern business hours only (8am to 8pm), so it uses about half of
+# the 750 free instance hours a month instead of nearly all of them. See mealsight/docs/DEPLOYMENT.md,
+# "Instance-hour budget". It is a plain request to /livez (no model providers, no database), not /health.
+#
+# Setup: Settings > Secrets and variables > Actions > Variables > New repository variable
+#   RENDER_URL = https://<your-service>.onrender.com        (https, no trailing slash)
+# Without that variable the job does nothing, so it is safe to leave in the repo before deploying.
+#
+# The cron runs every 5 minutes across the UTC hours that can fall inside 8am-8pm Eastern in either daylight-saving
+# state (12:00 to 00:59 UTC); the step then checks the real Eastern hour, so the window is exact all year.
+# Render spins a free service down after 15 minutes without traffic; 5 minutes leaves room for GitHub's schedule
+# delays, which are common. GitHub also disables scheduled workflows after 60 days without repository activity.
+name: Keep-alive (8am to 8pm Eastern)
+
+on:
+  schedule:
+    - cron: "*/5 12-23,0 * * *"
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  ping:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - name: Ping /livez inside the window
+        env:
+          RENDER_URL: ${{ vars.RENDER_URL }}
+          EVENT: ${{ github.event_name }}
+        run: |
+          if [ -z "$RENDER_URL" ]; then echo "RENDER_URL is not set; nothing to ping."; exit 0; fi
+          hour=$((10#$(TZ=America/New_York date +%H)))
+          if [ "$EVENT" = "schedule" ] && { [ "$hour" -lt 8 ] || [ "$hour" -ge 20 ]; }; then
+            echo "Eastern hour $hour is outside 8-20; skipping so the service can sleep."; exit 0
+          fi
+          # A cold start can take minutes; the request itself is what wakes the service, so a timeout is not a failure.
+          curl --silent --show-error --max-time 60 --output /dev/null \
+            --write-out "GET /livez -> HTTP %{http_code} in %{time_total}s\n" "$RENDER_URL/livez" \
+            || echo "No answer within 60 s (the service is probably waking up); the request has still been sent."

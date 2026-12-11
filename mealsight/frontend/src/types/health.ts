@@ -1,26 +1,37 @@
 // Mirrors mealsight/api/health.py's own build_health_report return shape.
 
 export interface McpServerHealth {
-  status: 'up' | 'down'
+  status: 'up' | 'down' | 'starting' | 'failed'
   tool_count?: number
   missing_tools?: string[]
   detail?: string
 }
 
 export interface ProviderHealth {
-  status: 'up' | 'down'
+  status: 'up' | 'down' | 'unknown'
   detail?: string
 }
 
 export interface RecipeDatabaseHealth {
-  status: 'up' | 'down'
+  status: 'up' | 'down' | 'starting' | 'failed'
   recipe_count?: number
   detail?: string
 }
 
 /** GET /health's own response — 503 (same body shape) when anything is down. */
 export interface HealthReport {
-  status: 'healthy' | 'degraded'
+  /**
+   * 'starting': the process is up and its MCP servers are still starting in the background (HTTP 200, so a platform
+   * health check does not restart it). 'failed': they never came up (HTTP 503).
+   */
+  status: 'healthy' | 'degraded' | 'starting' | 'failed'
+  startup?: {
+    state: 'starting' | 'ready' | 'failed'
+    elapsed_seconds: number
+    attempt: number
+    max_attempts: number
+    last_error?: string
+  }
   mcp_servers: Record<string, McpServerHealth>
   providers: {
     mistral: ProviderHealth

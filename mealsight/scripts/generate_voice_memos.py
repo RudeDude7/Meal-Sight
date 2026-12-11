@@ -70,7 +70,9 @@ async def generate_all(entries: list[dict[str, Any]]) -> None:
         # Skip files we've already made — a second run of this script
         # shouldn't re-hit the TTS service for lines that already synthesized fine.
         if out_path.exists() and out_path.stat().st_size > 0:
-            logger.info("Skipping %s (already exists, voice recorded as %s)", memo_id, entry.get("voice_used"))
+            logger.info(
+                "Skipping %s (already exists, voice recorded as %s)", memo_id, entry.get("voice_used")
+            )
             entry["voice_used"] = entry.get("voice_used") or voice
             continue
 

@@ -23,7 +23,6 @@ from __future__ import annotations
 import csv
 import json
 import logging
-import shutil
 from dataclasses import dataclass
 from datetime import date
 from pathlib import Path
@@ -227,7 +226,9 @@ def download_dataset(candidate: DatasetCandidate, api_key: str) -> Path | None:
     return Path(dataset.location)
 
 
-def load_coco_split(split_dir: Path) -> tuple[dict[int, str], dict[int, dict[str, Any]], list[dict[str, Any]]]:
+def load_coco_split(
+    split_dir: Path,
+) -> tuple[dict[int, str], dict[int, dict[str, Any]], list[dict[str, Any]]]:
     """Returns (category_id -> name, image_id -> image record, annotation list)
     for one COCO split directory. Image records get an absolute 'abs_path' key."""
     annotations_path = split_dir / "_annotations.coco.json"
@@ -332,10 +333,14 @@ def write_images_and_csv(selected: list[tuple[Path, set[str]]]) -> list[dict[str
     return rows
 
 
-def write_provenance(candidate: DatasetCandidate, dataset_root: Path, class_names: list[str], image_count: int) -> None:
+def write_provenance(
+    candidate: DatasetCandidate, dataset_root: Path, class_names: list[str], image_count: int
+) -> None:
     readme_path = dataset_root / "README.roboflow.txt"
-    readme_text = readme_path.read_text(errors="replace").strip() if readme_path.exists() else (
-        "(no README.roboflow.txt in this export)"
+    readme_text = (
+        readme_path.read_text(errors="replace").strip()
+        if readme_path.exists()
+        else ("(no README.roboflow.txt in this export)")
     )
 
     content = f"""# Dataset Provenance
@@ -346,7 +351,8 @@ def write_provenance(candidate: DatasetCandidate, dataset_root: Path, class_name
 - **Source image count (full dataset):** {image_count}
 - **Classes ({len(class_names)}):** {", ".join(sorted(class_names))}
 - **Download date:** {date.today().isoformat()}
-- **Images selected for MealSight eval:** {NUM_IMAGES} (test_data/images/photo_01.jpg .. photo_{NUM_IMAGES:02d}.jpg)
+- **Images selected for MealSight eval:** {NUM_IMAGES}
+  (test_data/images/photo_01.jpg .. photo_{NUM_IMAGES:02d}.jpg)
 
 ## Selection method
 

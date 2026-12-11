@@ -71,10 +71,7 @@ def build_recipes() -> list[dict[str, Any]]:
         ("Cheese and Rice Casserole", ["brown rice", "cheddar cheese", "milk", "eggs"]),
         ("Garlic Spinach Saute", ["spinach", "garlic", "olive oil", "lemon"]),
     ]
-    return [
-        {"name": name, "ingredients": ingredients, "prep_minutes": 25}
-        for name, ingredients in templates
-    ]
+    return [{"name": name, "ingredients": ingredients, "prep_minutes": 25} for name, ingredients in templates]
 
 
 def build_meal_history() -> list[dict[str, str]]:
@@ -88,7 +85,7 @@ def build_meal_history() -> list[dict[str, str]]:
         "Shrimp pasta",
         "Roast chicken with potatoes",
     ]
-    return [{"day": day, "meal": meal} for day, meal in zip(days, meals)]
+    return [{"day": day, "meal": meal} for day, meal in zip(days, meals, strict=False)]
 
 
 def build_preference_profile() -> dict[str, Any]:
@@ -170,8 +167,10 @@ def print_report(usage: dict[str, int]) -> None:
     print(f"Single call — output tokens: {output_tokens}")
     print(f"Single call — total tokens:  {total_tokens}")
     print()
-    print(f"Estimated tokens for a full recommendation ({CALLS_PER_RECOMMENDATION} calls): "
-          f"{estimated_recommendation_tokens}")
+    print(
+        f"Estimated tokens for a full recommendation ({CALLS_PER_RECOMMENDATION} calls): "
+        f"{estimated_recommendation_tokens}"
+    )
     print()
     print(f"TPM ceiling: {TPM_CEILING:,} tokens/min")
     print(f"Per-model RPS limit: {MODEL_RPS_LIMIT} req/s")

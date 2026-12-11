@@ -25,6 +25,7 @@ import httpx
 
 from mealsight.agent.mcp_client import EXPECTED_TOOLS, MCPClientManager
 from mealsight.api.sessions import SessionStore
+from mealsight.api.startup import McpStartup
 from mealsight.config.settings import settings
 from mealsight.providers.groq import BASE_URL as GROQ_BASE_URL
 from mealsight.providers.mistral import BASE_URL as MISTRAL_BASE_URL
@@ -105,6 +106,20 @@ async def _check_recipe_database(manager: MCPClientManager) -> dict[str, Any]:
 
     total = result.data.get("total_matched", 0)
     return {"status": "up" if total > 0 else "down", "recipe_count": total}
+
+
+def build_startup_report(startup: McpStartup, sessions: SessionStore | None = None) -> dict[str, Any]:
+    """The /health body while the MCP servers are not (all) up. It carries the same keys as the full report so
+    a client that reads it needs no special case, with status "starting" or "failed" and the startup detail.
+    Nothing is probed: on a slow host that would be slow, and there is nothing to ask yet."""
+    return {
+        "status": startup.state,
+        "startup": startup.snapshot(),
+        "mcp_servers": startup.server_statuses(),
+        "providers": {"mistral": {"status": "unknown"}, "groq": {"status": "unknown"}},
+        "recipe_database": {"status": startup.state},
+        "demo": _demo_capacity(sessions),
+    }
 
 
 def _demo_capacity(sessions: SessionStore | None) -> dict[str, Any]:

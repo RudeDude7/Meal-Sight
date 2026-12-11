@@ -134,3 +134,18 @@ def test_rate_limit_specs_retrievable_per_model(monkeypatch: pytest.MonkeyPatch)
 
     with pytest.raises(KeyError, match="unknown-model-xyz"):
         settings.get_rate_limit("unknown-model-xyz")
+
+
+def test_mcp_timeouts_default_to_the_normal_machine_values_and_can_be_raised_for_a_slow_host(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A host with a tenth of a CPU starts the MCP servers far slower than 15 s; the wait must be settable."""
+    monkeypatch.setenv("MISTRAL_API_KEY", "test-mistral-key")
+    monkeypatch.setenv("GROQ_API_KEY", "test-groq-key")
+    default = load_settings(env_file=None)
+    assert (default.mcp_startup_timeout_seconds, default.mcp_call_timeout_seconds) == (15.0, 30.0)
+
+    monkeypatch.setenv("MCP_STARTUP_TIMEOUT_SECONDS", "600")
+    monkeypatch.setenv("MCP_CALL_TIMEOUT_SECONDS", "300")
+    raised = load_settings(env_file=None)
+    assert (raised.mcp_startup_timeout_seconds, raised.mcp_call_timeout_seconds) == (600.0, 300.0)

@@ -31,10 +31,11 @@ BACKEND_DIR = REPO_ROOT / "backend"
 if str(BACKEND_DIR) not in sys.path:
     sys.path.insert(0, str(BACKEND_DIR))
 
-import asyncio
+# These imports follow the sys.path edit above on purpose: this script runs outside the installed package.
+import asyncio  # noqa: E402
 
-from mealsight.db import Database, close_all, get_recipe_db
-from mealsight.seed.load_nutrition import coverage_report
+from mealsight.db import Database, close_all, get_recipe_db  # noqa: E402
+from mealsight.seed.load_nutrition import coverage_report  # noqa: E402
 
 # Independent of recipe_parsing's own term lists, deliberately — see
 # backend/tests/test_seed/test_substitutions_safety.py for the same
@@ -42,14 +43,56 @@ from mealsight.seed.load_nutrition import coverage_report
 # itself by also being the list the audit checks against.
 DAIRY_TERMS = ("milk", "butter", "cream", "cheese", "yogurt", "ghee", "whey", "custard", "buttermilk")
 ANIMAL_TERMS = (
-    "chicken", "beef", "pork", "lamb", "turkey", "duck", "bacon", "sausage", "ham",
-    "shrimp", "prawn", "fish", "salmon", "tuna", "cod", "crab", "lobster", "anchov",
-    "gelatin", "lard", "egg", "honey", "milk", "butter", "cream", "cheese", "yogurt",
-    "ghee", "whey", "custard", "buttermilk", "mayonnaise",
+    "chicken",
+    "beef",
+    "pork",
+    "lamb",
+    "turkey",
+    "duck",
+    "bacon",
+    "sausage",
+    "ham",
+    "shrimp",
+    "prawn",
+    "fish",
+    "salmon",
+    "tuna",
+    "cod",
+    "crab",
+    "lobster",
+    "anchov",
+    "gelatin",
+    "lard",
+    "egg",
+    "honey",
+    "milk",
+    "butter",
+    "cream",
+    "cheese",
+    "yogurt",
+    "ghee",
+    "whey",
+    "custard",
+    "buttermilk",
+    "mayonnaise",
 )
 GLUTEN_TERMS = (
-    "flour", "bread", "pasta", "noodle", "wheat", "barley", "rye", "couscous",
-    "cracker", "beer", "malt", "seitan", "spaghetti", "macaroni", "udon", "ramen",
+    "flour",
+    "bread",
+    "pasta",
+    "noodle",
+    "wheat",
+    "barley",
+    "rye",
+    "couscous",
+    "cracker",
+    "beer",
+    "malt",
+    "seitan",
+    "spaghetti",
+    "macaroni",
+    "udon",
+    "ramen",
 )
 
 
@@ -124,9 +167,7 @@ async def audit_cook_time_sanity(db: Database) -> None:
     print("=" * 70)
     print("3. COOK TIME SANITY")
     print("=" * 70)
-    rows = await db.fetch_all(
-        "SELECT cook_time_minutes FROM recipes WHERE cook_time_minutes IS NOT NULL"
-    )
+    rows = await db.fetch_all("SELECT cook_time_minutes FROM recipes WHERE cook_time_minutes IS NOT NULL")
     values = [int(row["cook_time_minutes"]) for row in rows]
 
     if not values:
@@ -161,7 +202,9 @@ async def audit_sample_recipes(db: Database) -> None:
     print("=" * 70)
     print("4. SAMPLE RECIPES")
     print("=" * 70)
-    rows = await db.fetch_all("SELECT name, cook_time_minutes, dietary_tags, ingredients FROM recipes LIMIT 5")
+    rows = await db.fetch_all(
+        "SELECT name, cook_time_minutes, dietary_tags, ingredients FROM recipes LIMIT 5"
+    )
     for row in rows:
         names = _ingredient_names(row)
         print(f"name:             {row['name']}")

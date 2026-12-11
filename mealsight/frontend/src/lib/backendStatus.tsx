@@ -8,7 +8,10 @@ import type { HealthReport } from '@/types/health'
 
 const WAKING_POLL_MS = 4000
 const READY_POLL_MS = 15000
-const PROBE_TIMEOUT_MS = 8000
+// A host that holds the first request while it starts (Render does) answers only once the service is up, so give
+// each probe long enough to catch that answer; a probe that times out is simply retried.
+const PROBE_TIMEOUT_MS = 20000
+const SLOW_FIRST_ANSWER_MS = 3000
 // One failed probe after a healthy one is a blip; two in a row means the backend really went away.
 const FAILURES_BEFORE_WAKING = 2
 
@@ -26,7 +29,8 @@ function isHealthReport(body: unknown): body is HealthReport {
 export function BackendStatusProvider({ children }: { children: ReactNode }) {
   const [phase, setPhase] = useState<BackendPhase>('checking')
   const [health, setHealth] = useState<HealthReport | null>(null)
-  const [firstFailureAt, setFirstFailureAt] = useState<number | null>(null)
+  // When this page began waiting: the counter shows real elapsed time, not time since the first probe gave up.
+  const [waitStartedAt] = useState(() => Date.now())
   const [now, setNow] = useState(() => Date.now())
   const failures = useRef(0)
 
@@ -38,14 +42,19 @@ export function BackendStatusProvider({ children }: { children: ReactNode }) {
       const controller = new AbortController()
       const abortTimer = setTimeout(() => controller.abort(), PROBE_TIMEOUT_MS)
       let reachable = false
+      let stillStarting = false
       try {
         const body: unknown = await getHealth(controller.signal)
         if (isHealthReport(body)) {
           reachable = true
           if (!cancelled) {
             setHealth(body)
-            setPhase('ready')
-            setFirstFailureAt(null)
+            // The process answers but may still be starting its MCP servers in the background ('starting'), or
+            // may have given up ('failed'). Both are visible states, not "ready".
+            setPhase(
+              body.status === 'starting' ? 'waking' : body.status === 'failed' ? 'failed' : 'ready',
+            )
+            stillStarting = body.status === 'starting'
           }
         }
       } catch {
@@ -60,12 +69,11 @@ export function BackendStatusProvider({ children }: { children: ReactNode }) {
         failures.current += 1
         if (failures.current >= FAILURES_BEFORE_WAKING || phaseIsNotReadyYet()) {
           setPhase('waking')
-          setFirstFailureAt((previous) => previous ?? Date.now())
         }
       }
-      const delay = reachable ? READY_POLL_MS : WAKING_POLL_MS
+      const delay = reachable && !stillStarting ? READY_POLL_MS : WAKING_POLL_MS
       timer = setTimeout(() => {
-        if (reachable && document.visibilityState === 'hidden') {
+        if (reachable && !stillStarting && document.visibilityState === 'hidden') {
           // do not poll a backgrounded tab; check again when it comes back
           const onVisible = (): void => {
             document.removeEventListener('visibilitychange', onVisible)
@@ -83,9 +91,16 @@ export function BackendStatusProvider({ children }: { children: ReactNode }) {
       return phaseRef.current !== 'ready'
     }
 
+    // A host that holds the first request while it starts leaves the first probe pending for a long time. After a
+    // few seconds with no answer the visitor is told what is happening instead of seeing a silent page.
+    const slowStart = setTimeout(() => {
+      if (!cancelled && phaseRef.current === 'checking') setPhase('waking')
+    }, SLOW_FIRST_ANSWER_MS)
+
     void probe()
     return () => {
       cancelled = true
+      clearTimeout(slowStart)
       if (timer) clearTimeout(timer)
     }
   }, [])
@@ -102,9 +117,7 @@ export function BackendStatusProvider({ children }: { children: ReactNode }) {
   }, [phase])
 
   const secondsWaiting =
-    phase === 'waking' && firstFailureAt !== null
-      ? Math.max(0, Math.round((now - firstFailureAt) / 1000))
-      : 0
+    phase === 'waking' ? Math.max(0, Math.round((now - waitStartedAt) / 1000)) : 0
 
   return (
     <BackendStatusContext.Provider value={{ phase, health, secondsWaiting }}>

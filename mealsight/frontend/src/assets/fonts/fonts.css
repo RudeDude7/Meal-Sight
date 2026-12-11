@@ -3,7 +3,7 @@
    specifies (UI/body and data/numeric/timestamp/log content
    respectively). No Google Fonts CDN request: these five .woff2 files
    are bundled with the app itself, which matters for a free-tier
-   deploy (Vercel + HF Spaces) where every request has a cost.
+   deploy (Vercel + Render) where every request has a cost.
 
    font-display: swap on all five — text renders in a fallback
    (ui-sans-serif / ui-monospace) immediately rather than staying

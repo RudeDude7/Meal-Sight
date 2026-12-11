@@ -53,7 +53,7 @@ export function Home() {
 
   const blockedReason = useMemo(() => disabledReason(photo, audio, text), [photo, audio, text])
   const isBusy = appState === 'submitting' || appState === 'streaming'
-  const backendWaking = backend.phase === 'waking'
+  const backendWaking = backend.phase === 'waking' || backend.phase === 'failed'
   const canSubmit = blockedReason === null && !isBusy && !backendWaking
 
   // Session-level transitions driven by the WebSocket's own terminal
@@ -134,7 +134,9 @@ export function Home() {
             )}
             {backendWaking && appState === 'idle' && (
               <p className="text-label text-steel-400">
-                The backend is still waking up. This unlocks by itself as soon as it answers.
+                {backend.phase === 'failed'
+                  ? 'The backend could not start its components, so a recommendation cannot run right now.'
+                  : 'The backend is still waking up. This unlocks by itself as soon as it answers.'}
               </p>
             )}
             {submitError && <p className="text-label text-signal-negative">{submitError}</p>}

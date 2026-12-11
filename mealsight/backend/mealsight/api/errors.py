@@ -28,11 +28,14 @@ class APIError(Exception):
     can branch on (e.g. "not_found", "validation_error",
     "rate_limited"); message is the human-readable explanation."""
 
-    def __init__(self, status_code: int, code: str, message: str) -> None:
+    def __init__(
+        self, status_code: int, code: str, message: str, headers: dict[str, str] | None = None
+    ) -> None:
         super().__init__(message)
         self.status_code = status_code
         self.code = code
         self.message = message
+        self.headers = headers
 
 
 def error_envelope(code: str, message: str) -> dict[str, Any]:
@@ -42,7 +45,11 @@ def error_envelope(code: str, message: str) -> dict[str, Any]:
 def register_error_handlers(app: FastAPI) -> None:
     @app.exception_handler(APIError)
     async def _handle_api_error(request: Request, exc: APIError) -> JSONResponse:
-        return JSONResponse(status_code=exc.status_code, content=error_envelope(exc.code, exc.message))
+        return JSONResponse(
+            status_code=exc.status_code,
+            content=error_envelope(exc.code, exc.message),
+            headers=exc.headers,
+        )
 
     @app.exception_handler(RequestValidationError)
     async def _handle_validation_error(request: Request, exc: RequestValidationError) -> JSONResponse:

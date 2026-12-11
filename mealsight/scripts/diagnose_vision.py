@@ -69,7 +69,7 @@ PROMPT_CONSERVATIVE = (
     "because they're typical of a fridge or pantry — only list what is "
     "actually visible. If the image is unclear, blank, or you cannot "
     "confidently identify any items, respond with exactly this sentence and "
-    "nothing else: \"I cannot identify any items with confidence\". "
+    'nothing else: "I cannot identify any items with confidence". '
     "Otherwise, list one item per line in exactly this format, with no "
     "other commentary: `<item name> | confidence: <high|medium|low>`"
 )
@@ -80,7 +80,7 @@ PROMPT_GROUNDED = (
     "because they're typical of a fridge or pantry — only list what is "
     "actually visible. If the image is unclear, blank, or you cannot "
     "confidently identify any items, respond with exactly this sentence and "
-    "nothing else: \"I cannot identify any items with confidence\". "
+    'nothing else: "I cannot identify any items with confidence". '
     "Otherwise, list one item per line in exactly this format, with no "
     "other commentary: `<item name> | confidence: <high|medium|low> | "
     "location: <brief spatial location, e.g. 'top shelf, left side'>`. "
@@ -149,7 +149,9 @@ class VisionResult:
         return self.error is None and self.text is not None
 
 
-def http_post_json(url: str, headers: dict[str, str], body: dict[str, Any]) -> tuple[int, bytes, dict[str, str]]:
+def http_post_json(
+    url: str, headers: dict[str, str], body: dict[str, Any]
+) -> tuple[int, bytes, dict[str, str]]:
     data = json.dumps(body).encode("utf-8")
     req_headers = dict(headers)
     req_headers["Content-Type"] = "application/json"
@@ -202,7 +204,9 @@ def call_model(
             continue
 
         if status == 404:
-            return VisionResult(model, prompt_label, None, error=f"HTTP 404 — model does not resolve on this account")
+            return VisionResult(
+                model, prompt_label, None, error="HTTP 404 — model does not resolve on this account"
+            )
 
         if status != 200:
             return VisionResult(model, prompt_label, None, error=f"HTTP {status}: {response_body[:300]!r}")
@@ -378,9 +382,16 @@ def check_model_seeing_image(api_key: str, rate_limiter: RateLimiter, photo_ids:
         per_image_items[photo_id] = normalize_item_set(parse_item_lines(result.text)) if result.ok else set()
 
     no_image_result = call_model(
-        "mistral-small-2603", PROMPT_CURRENT, api_key, rate_limiter, image_data_url=None, prompt_label="current-no-image"
+        "mistral-small-2603",
+        PROMPT_CURRENT,
+        api_key,
+        rate_limiter,
+        image_data_url=None,
+        prompt_label="current-no-image",
     )
-    no_image_items = normalize_item_set(parse_item_lines(no_image_result.text)) if no_image_result.ok else set()
+    no_image_items = (
+        normalize_item_set(parse_item_lines(no_image_result.text)) if no_image_result.ok else set()
+    )
 
     pairwise: dict[str, float] = {}
     ids = list(per_image_items.keys())
@@ -449,7 +460,11 @@ def check_prompt_sensitivity(api_key: str, rate_limiter: RateLimiter) -> list[Pr
     mime_type = mimetypes.guess_type(str(path))[0] or "image/jpeg"
     data_url = build_data_url(path.read_bytes(), mime_type)
 
-    prompts = [("A-current", PROMPT_CURRENT), ("B-conservative", PROMPT_CONSERVATIVE), ("C-grounded", PROMPT_GROUNDED)]
+    prompts = [
+        ("A-current", PROMPT_CURRENT),
+        ("B-conservative", PROMPT_CONSERVATIVE),
+        ("C-grounded", PROMPT_GROUNDED),
+    ]
     scores: list[PromptScore] = []
     for label, prompt in prompts:
         result = call_model("mistral-small-2603", prompt, api_key, rate_limiter, data_url, prompt_label=label)
@@ -486,7 +501,9 @@ def check_model_comparison(
 
     scores: list[ModelScore] = []
     for model in CHECK4_MODELS:
-        result = call_model(model, best_prompt_text, api_key, rate_limiter, data_url, prompt_label=best_prompt_label)
+        result = call_model(
+            model, best_prompt_text, api_key, rate_limiter, data_url, prompt_label=best_prompt_label
+        )
         if result.ok:
             items = parse_item_lines(result.text)
             precision, recall, f1 = precision_recall(items, ground_truth)
@@ -539,7 +556,9 @@ def check_resolution_sensitivity(
         img.load()
         for label, scale in [("native (100%)", 1.0), ("50% scale", 0.5), ("25% scale", 0.25)]:
             data_url, width, height = resize_to_data_url(img, scale, mime_type)
-            result = call_model(best_model, best_prompt_text, api_key, rate_limiter, data_url, prompt_label=best_prompt_label)
+            result = call_model(
+                best_model, best_prompt_text, api_key, rate_limiter, data_url, prompt_label=best_prompt_label
+            )
             if result.ok:
                 items = parse_item_lines(result.text)
                 precision, recall, f1 = precision_recall(items, ground_truth)
@@ -547,7 +566,13 @@ def check_resolution_sensitivity(
                 precision = recall = f1 = 0.0
             scores.append(
                 ResolutionScore(
-                    label=label, width=width, height=height, result=result, precision=precision, recall=recall, f1=f1
+                    label=label,
+                    width=width,
+                    height=height,
+                    result=result,
+                    precision=precision,
+                    recall=recall,
+                    f1=f1,
                 )
             )
     return scores
@@ -583,7 +608,8 @@ def render_report(
     for row in integrity_rows:
         lines.append(
             f"| {row.photo_id} | {row.file_size_bytes:,}B | {row.width}x{row.height} | {row.mode} | "
-            f"{row.format} | {row.base64_size_bytes:,}B | {'YES — ' + row.flag_reason if row.flagged else 'no'} |"
+            f"{row.format} | {row.base64_size_bytes:,}B | "
+            f"{'YES — ' + row.flag_reason if row.flagged else 'no'} |"
         )
     lines.append("")
     lines.append("Data URI prefixes (first 80 chars):")
@@ -614,7 +640,9 @@ def render_report(
         lines.append("```")
         lines.append(result.text if result.ok else f"ERROR: {result.error}")
         lines.append("```")
-    lines.append(f"**no-image call** (latency {check2.no_image.latency_seconds:.2f}s, usage {check2.no_image.usage}):")
+    lines.append(
+        f"**no-image call** (latency {check2.no_image.latency_seconds:.2f}s, usage {check2.no_image.usage}):"
+    )
     lines.append("```")
     lines.append(check2.no_image.text if check2.no_image.ok else f"ERROR: {check2.no_image.error}")
     lines.append("```")
@@ -721,11 +749,17 @@ def main() -> int:
     logger.info("Running Check 3: prompt sensitivity")
     check3_scores = check_prompt_sensitivity(api_key, rate_limiter)
     best_prompt = max(check3_scores, key=lambda s: s.f1)
-    prompt_lookup = {"A-current": PROMPT_CURRENT, "B-conservative": PROMPT_CONSERVATIVE, "C-grounded": PROMPT_GROUNDED}
+    prompt_lookup = {
+        "A-current": PROMPT_CURRENT,
+        "B-conservative": PROMPT_CONSERVATIVE,
+        "C-grounded": PROMPT_GROUNDED,
+    }
     logger.info("Best prompt from Check 3: %s (F1=%.2f)", best_prompt.label, best_prompt.f1)
 
     logger.info("Running Check 4: model comparison")
-    check4_scores = check_model_comparison(api_key, rate_limiter, best_prompt.label, prompt_lookup[best_prompt.label])
+    check4_scores = check_model_comparison(
+        api_key, rate_limiter, best_prompt.label, prompt_lookup[best_prompt.label]
+    )
     best_model_score = check4_scores[0]
     logger.info("Best model from Check 4: %s (F1=%.2f)", best_model_score.model, best_model_score.f1)
 

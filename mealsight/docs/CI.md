@@ -8,7 +8,7 @@ Two workflows in `.github/workflows/` (the git root is the parent of `mealsight/
 | `eval-full.yml` | **manual dispatch only; the schedule was removed** (see "Free-tier change") | `MISTRAL_API_KEY`, `GROQ_API_KEY`, `OPENWEATHER_API_KEY`, exposed to the one step that runs the suite | ~118 calls, ~426,000 tokens |
 
 ## ci.yml (three parallel jobs)
-- **backend**: `ruff check .`, `mypy --strict mealsight eval`, `pytest`. (Tests are not yet mypy-clean; that is pre-existing debt.)
+- **backend**: `ruff check . ../scripts`, `mypy --strict mealsight eval`, `pytest`. (Tests are not yet mypy-clean; that is pre-existing debt.)
 - **frontend**: `npm ci`, typecheck, lint, build.
 - **matcher-gate**: builds the databases offline from the pinned recipe snapshot, runs Dimension 3, and compares it with the baseline (`--strict-data` also fails if the rebuilt reference data hashes differ from those the baseline was recorded on).
 

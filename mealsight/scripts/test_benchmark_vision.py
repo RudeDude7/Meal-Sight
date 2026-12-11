@@ -16,8 +16,8 @@ from benchmark_vision import (
     assign_matches,
     match_phrases,
     normalize_phrase,
-    strip_containers,
     normalize_words,
+    strip_containers,
 )
 
 

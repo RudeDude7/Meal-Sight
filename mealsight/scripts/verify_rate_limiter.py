@@ -94,7 +94,10 @@ async def run_model_verification(model_key: str, model_id: str) -> ModelVerifica
 
     print(f"\n{'-' * 70}")
     print(f"{model_key} = {model_id!r}")
-    print(f"configured: {rate_limit_spec.rps} RPS, {rate_limit_spec.tpm} TPM  ->  expected gap ~{expected_gap:.3f}s")
+    print(
+        f"configured: {rate_limit_spec.rps} RPS, {rate_limit_spec.tpm} TPM  ->  "
+        f"expected gap ~{expected_gap:.3f}s"
+    )
     print(f"{'-' * 70}")
 
     calls: list[CallRecord] = []
@@ -141,7 +144,8 @@ async def run_model_verification(model_key: str, model_id: str) -> ModelVerifica
         if wait_info is not None:
             print(
                 f"           waited {wait_info.wait_seconds:.3f}s before this call "
-                f"(rps_wait={wait_info.request_wait_seconds:.3f}s, tpm_wait={wait_info.token_wait_seconds:.3f}s, "
+                f"(rps_wait={wait_info.request_wait_seconds:.3f}s, "
+                f"tpm_wait={wait_info.token_wait_seconds:.3f}s, "
                 f"binding_bucket={wait_info.binding_bucket})  reconstructed consume_time={consume_time:.3f}s"
             )
         else:

@@ -61,6 +61,7 @@ from mealsight.api.routers import (
     ws,
 )
 from mealsight.api.sessions import SessionStore
+from mealsight.api.startup import McpStartup, start_mcp_in_background
 from mealsight.config.settings import settings
 from mealsight.utils.logging import bind_trace_id, current_trace_id, get_logger
 
@@ -90,9 +91,18 @@ async def _sweep_sessions_periodically(sessions: SessionStore, idempotency: Idem
 
 @asynccontextmanager
 async def lifespan(app: FastAPI) -> AsyncIterator[None]:
-    manager = MCPClientManager()
-    await manager.start()
-    app.state.mcp_manager = manager
+    # The port opens as soon as this function yields. The MCP servers start in the background (see
+    # mealsight.api.startup): until they are up, /livez answers, /health says "starting", and requests
+    # that need them get a clear 503 instead of the process refusing connections for minutes.
+    def make_manager() -> MCPClientManager:
+        return MCPClientManager(
+            call_timeout_seconds=settings.mcp_call_timeout_seconds,
+            startup_timeout_seconds=settings.mcp_startup_timeout_seconds,
+        )
+
+    app.state.mcp_manager = None
+    app.state.mcp_startup = McpStartup()
+    mcp_task = asyncio.create_task(start_mcp_in_background(app, app.state.mcp_startup, make_manager))
     app.state.sessions = SessionStore()
     app.state.rate_limiter = SubmissionRateLimiter()
     app.state.health_http_client = httpx.AsyncClient()
@@ -107,7 +117,11 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         sweep_task.cancel()
         with contextlib.suppress(asyncio.CancelledError):
             await sweep_task
-        await manager.shutdown()
+        mcp_task.cancel()
+        with contextlib.suppress(asyncio.CancelledError):
+            await mcp_task
+        if app.state.mcp_manager is not None:
+            await app.state.mcp_manager.shutdown()
         await app.state.health_http_client.aclose()
         logger.info("api_stopped")
 

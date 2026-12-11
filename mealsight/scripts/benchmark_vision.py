@@ -35,19 +35,16 @@ import urllib.error
 from collections import Counter
 from dataclasses import dataclass, field
 from functools import lru_cache
-from pathlib import Path
 from typing import Any
 
 from diagnose_vision import (
     ENV_PATH,
-    GROUND_TRUTH_CSV,
     IMAGES_DIR,
     MISTRAL_CHAT_URL,
     PROMPT_CONSERVATIVE,
     PROMPT_CURRENT,
     PROMPT_GROUNDED,
     REPO_ROOT,
-    REQUEST_TIMEOUT_SECONDS,
     build_data_url,
     http_post_json,
     load_env,
@@ -167,7 +164,7 @@ class CallRecord:
         }
 
     @staticmethod
-    def from_json(payload: dict[str, Any]) -> "CallRecord":
+    def from_json(payload: dict[str, Any]) -> CallRecord:
         return CallRecord(
             model=payload["model"],
             prompt_label=payload["prompt_label"],
@@ -212,7 +209,9 @@ def call_model(
         if status == 429:
             retry_after = response_headers.get("Retry-After")
             delay = float(retry_after) if retry_after else BACKOFF_BASE_SECONDS * (2 ** (attempt - 1))
-            logger.warning("429 from %s (attempt %d/%d) — backing off %.1fs", model, attempt, MAX_RETRIES, delay)
+            logger.warning(
+                "429 from %s (attempt %d/%d) — backing off %.1fs", model, attempt, MAX_RETRIES, delay
+            )
             time.sleep(delay)
             continue
 
@@ -287,16 +286,59 @@ PUNCTUATION_RE = re.compile(r"[^\w\s]")
 PARENTHETICAL_RE = re.compile(r"\([^)]*(?:\)|$)")
 
 CONTAINER_WORDS = frozenset(
-    {"carton", "jar", "bottle", "container", "tub", "packet", "package", "packaged", "bag", "box", "can", "canned", "of", "a"}
+    {
+        "carton",
+        "jar",
+        "bottle",
+        "container",
+        "tub",
+        "packet",
+        "package",
+        "packaged",
+        "bag",
+        "box",
+        "can",
+        "canned",
+        "of",
+        "a",
+    }
 )
 
 COMPATIBLE_MODIFIERS = frozenset(
     {
-        "red", "green", "yellow", "orange", "white", "black", "purple", "pink",
-        "fresh", "raw", "cooked", "ripe", "unripe", "organic", "whole",
-        "large", "small", "medium", "big", "little", "baby",
-        "chopped", "sliced", "diced", "minced", "ground", "shredded", "grated",
-        "boneless", "skinless", "bonein", "frozen", "dried",
+        "red",
+        "green",
+        "yellow",
+        "orange",
+        "white",
+        "black",
+        "purple",
+        "pink",
+        "fresh",
+        "raw",
+        "cooked",
+        "ripe",
+        "unripe",
+        "organic",
+        "whole",
+        "large",
+        "small",
+        "medium",
+        "big",
+        "little",
+        "baby",
+        "chopped",
+        "sliced",
+        "diced",
+        "minced",
+        "ground",
+        "shredded",
+        "grated",
+        "boneless",
+        "skinless",
+        "bonein",
+        "frozen",
+        "dried",
     }
 )
 
@@ -421,10 +463,10 @@ def containment_match(a: str, b: str) -> bool:
         return False
     shorter, longer = (a_words, b_words) if len(a_words) < len(b_words) else (b_words, a_words)
 
-    if longer[-len(shorter):] == shorter:
+    if longer[-len(shorter) :] == shorter:
         extra = longer[: -len(shorter)]
     elif longer[: len(shorter)] == shorter:
-        extra = longer[len(shorter):]
+        extra = longer[len(shorter) :]
     else:
         return False
     return bool(extra) and all(w in COMPATIBLE_MODIFIERS for w in extra)
@@ -467,7 +509,9 @@ def assign_matches(predicted: list[str], ground_truth: list[str]) -> tuple[set[i
     matched_predicted: set[int] = set()
     matched_truth: set[int] = set()
 
-    truth_order = sorted(range(len(ground_truth)), key=lambda i: -len(normalize_phrase(ground_truth[i]).split()))
+    truth_order = sorted(
+        range(len(ground_truth)), key=lambda i: -len(normalize_phrase(ground_truth[i]).split())
+    )
     for ti in truth_order:
         for pi, predicted_item in enumerate(predicted):
             if pi in matched_predicted:
@@ -523,8 +567,13 @@ def score_call(record: CallRecord) -> ScoredCall:
                 logger.info(
                     "NEAR MISS [%s/%s/%s/rep%d]: predicted %r did not match ground truth %r "
                     "(shared word(s): %s) — review whether the matcher or the model was wrong",
-                    record.model, record.prompt_label, record.photo_id, record.rep,
-                    up, ut, ", ".join(sorted(up_words & ut_words)),
+                    record.model,
+                    record.prompt_label,
+                    record.photo_id,
+                    record.rep,
+                    up,
+                    ut,
+                    ", ".join(sorted(up_words & ut_words)),
                 )
 
     exclusions = load_visibility_exclusions()
@@ -535,7 +584,9 @@ def score_call(record: CallRecord) -> ScoredCall:
     precision = len(matched_predicted) / len(predicted_items) if predicted_items else 0.0
     recall_raw = len(matched_truth) / len(ground_truth) if ground_truth else 0.0
     recall_adjusted = (
-        len(matched_truth & adjusted_truth_indices) / len(adjusted_truth_indices) if adjusted_truth_indices else 0.0
+        len(matched_truth & adjusted_truth_indices) / len(adjusted_truth_indices)
+        if adjusted_truth_indices
+        else 0.0
     )
 
     return ScoredCall(
@@ -609,7 +660,7 @@ def _legacy_match(a_raw: str, b_raw: str) -> bool:
     if not a_words or not b_words:
         return False
     shorter, longer = (a_words, b_words) if len(a_words) <= len(b_words) else (b_words, a_words)
-    if longer[-len(shorter):] == shorter:
+    if longer[-len(shorter) :] == shorter:
         extra = longer[: -len(shorter)] if len(shorter) else longer
         if extra and all(w in _LEGACY_COMPATIBLE_MODIFIERS for w in extra):
             return True
@@ -672,8 +723,14 @@ def run_benchmark(api_key: str) -> list[CallRecord]:
             model, prompt_lookup[prompt_label], api_key, limiter, data_urls[photo_id]
         )
         record = CallRecord(
-            model=model, prompt_label=prompt_label, photo_id=photo_id, rep=rep,
-            text=text, usage=usage, latency_seconds=latency, error=error,
+            model=model,
+            prompt_label=prompt_label,
+            photo_id=photo_id,
+            rep=rep,
+            text=text,
+            usage=usage,
+            latency_seconds=latency,
+            error=error,
         )
         if error:
             logger.warning("Call failed: %s", error)
@@ -700,12 +757,17 @@ def render_report(scored: list[ScoredCall]) -> str:
     lines.append("")
 
     total_tokens = sum(
-        s.record.usage.get("total_tokens", s.record.usage.get("prompt_tokens", 0) + s.record.usage.get("completion_tokens", 0))
+        s.record.usage.get(
+            "total_tokens",
+            s.record.usage.get("prompt_tokens", 0) + s.record.usage.get("completion_tokens", 0),
+        )
         for s in scored
         if s.record.ok
     )
     failed_calls = sum(1 for s in scored if not s.record.ok)
-    lines.append(f"**Total token spend:** {total_tokens:,} tokens across {len(scored)} calls ({failed_calls} failed).")
+    lines.append(
+        f"**Total token spend:** {total_tokens:,} tokens across {len(scored)} calls ({failed_calls} failed)."
+    )
     lines.append("")
     lines.append(
         "Recall is reported two ways throughout: **raw recall** (against every ground-truth row) and "
@@ -722,7 +784,9 @@ def render_report(scored: list[ScoredCall]) -> str:
         if s.record.model == best_model and s.record.prompt_label == best_prompt_label
     ]
     new_f1s = [
-        s.f1_raw for s in scored if s.record.model == best_model and s.record.prompt_label == best_prompt_label
+        s.f1_raw
+        for s in scored
+        if s.record.model == best_model and s.record.prompt_label == best_prompt_label
     ]
     legacy_mean, legacy_std = mean_std(legacy_f1s)
     new_mean, new_std = mean_std(new_f1s)
@@ -731,17 +795,19 @@ def render_report(scored: list[ScoredCall]) -> str:
     lines.append("")
     lines.append(
         "The matcher used in the previous version of this report had three confirmed bugs: it didn't strip "
-        "packaging words (\"milk carton\" failed to match \"milk\"), its synonym map only fired on an exact "
-        "whole-phrase match (so \"Butter (Chavroux brand)\" never credited goat cheese even though the brand "
+        'packaging words ("milk carton" failed to match "milk"), its synonym map only fired on an exact '
+        'whole-phrase match (so "Butter (Chavroux brand)" never credited goat cheese even though the brand '
         "name is unambiguous), and it scored matches independently per item instead of as a one-to-one "
         "assignment (risking double counting when ground truth has both a general and a specific term, e.g. "
-        "\"potato\" and \"sweet potato\"). All three are fixed here: container-word stripping, a two-tier "
+        '"potato" and "sweet potato"). All three are fixed here: container-word stripping, a two-tier '
         "synonym system (exact-phrase equivalences plus substring-safe brand names), and greedy "
         "most-specific-first bipartite assignment."
     )
     lines.append("")
-    lines.append(f"For the best configuration (`{best_model}` + `{best_prompt_label}`), recomputed on the exact same "
-                  "checkpointed raw outputs — no new API calls:")
+    lines.append(
+        f"For the best configuration (`{best_model}` + `{best_prompt_label}`), recomputed on the exact same "
+        "checkpointed raw outputs — no new API calls:"
+    )
     lines.append("")
     lines.append("| | mean F1 | stddev |")
     lines.append("|---|---|---|")
@@ -752,7 +818,9 @@ def render_report(scored: list[ScoredCall]) -> str:
     # Per (model, prompt, photo) cells with mean/std and stddev flags
     lines.append("## Per-cell results (mean ± stddev across 3 reps)")
     lines.append("")
-    lines.append("| model | prompt | photo | precision | recall (raw) | recall (adj.) | F1 (raw) | F1 (adj.) | flag |")
+    lines.append(
+        "| model | prompt | photo | precision | recall (raw) | recall (adj.) | F1 (raw) | F1 (adj.) | flag |"
+    )
     lines.append("|---|---|---|---|---|---|---|---|---|")
     cells: dict[tuple[str, str, str], list[ScoredCall]] = {}
     for s in scored:
@@ -805,14 +873,22 @@ def render_report(scored: list[ScoredCall]) -> str:
     pair_scores: list[tuple[str, str, float, float, float, float]] = []
     for model in MODELS:
         for prompt_label, _ in PROMPTS:
-            f1s = [s.f1_raw for s in scored if s.record.model == model and s.record.prompt_label == prompt_label]
-            f1as = [s.f1_adjusted for s in scored if s.record.model == model and s.record.prompt_label == prompt_label]
+            f1s = [
+                s.f1_raw for s in scored if s.record.model == model and s.record.prompt_label == prompt_label
+            ]
+            f1as = [
+                s.f1_adjusted
+                for s in scored
+                if s.record.model == model and s.record.prompt_label == prompt_label
+            ]
             mean, std = mean_std(f1s)
             mean_a, std_a = mean_std(f1as)
             pair_scores.append((model, prompt_label, mean, std, mean_a, std_a))
     pair_scores.sort(key=lambda x: x[2], reverse=True)
     for rank, (model, prompt_label, mean, std, mean_a, std_a) in enumerate(pair_scores, start=1):
-        lines.append(f"| {rank} | {model} | {prompt_label} | {mean:.2f} | {std:.2f} | {mean_a:.2f} | {std_a:.2f} |")
+        lines.append(
+            f"| {rank} | {model} | {prompt_label} | {mean:.2f} | {std:.2f} | {mean_a:.2f} | {std_a:.2f} |"
+        )
     lines.append("")
     lines.append(f"**Best configuration: `{best_model}` + `{best_prompt_label}` (mean F1 {new_mean:.2f}).**")
     lines.append("")
@@ -893,9 +969,12 @@ def render_report(scored: list[ScoredCall]) -> str:
     lines.append("")
     for photo_id in PHOTO_IDS:
         matches = [
-            s for s in scored
-            if s.record.model == best_model and s.record.prompt_label == best_prompt_label
-            and s.record.photo_id == photo_id and s.record.rep == 1
+            s
+            for s in scored
+            if s.record.model == best_model
+            and s.record.prompt_label == best_prompt_label
+            and s.record.photo_id == photo_id
+            and s.record.rep == 1
         ]
         if not matches:
             continue
@@ -916,7 +995,9 @@ def _find_best_pair(scored: list[ScoredCall]) -> tuple[str, str]:
     best: tuple[str, str, float] | None = None
     for model in MODELS:
         for prompt_label, _ in PROMPTS:
-            f1s = [s.f1_raw for s in scored if s.record.model == model and s.record.prompt_label == prompt_label]
+            f1s = [
+                s.f1_raw for s in scored if s.record.model == model and s.record.prompt_label == prompt_label
+            ]
             mean, _ = mean_std(f1s)
             if best is None or mean > best[2]:
                 best = (model, prompt_label, mean)

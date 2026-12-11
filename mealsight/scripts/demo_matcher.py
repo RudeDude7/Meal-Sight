@@ -26,8 +26,16 @@ from mealsight.matching import MatchResult, build_match_context, match_recipe_by
 from mealsight.matching.normalize import normalize_ingredient  # noqa: E402
 
 PANTRY = [
-    "eggs", "rice", "soy sauce", "garlic", "onion", "spinach",
-    "chicken thighs", "olive oil", "butter", "milk",
+    "eggs",
+    "rice",
+    "soy sauce",
+    "garlic",
+    "onion",
+    "spinach",
+    "chicken thighs",
+    "olive oil",
+    "butter",
+    "milk",
 ]
 
 RECIPE_COUNT = 5
@@ -98,7 +106,9 @@ async def main() -> None:
             unrestricted = unrestricted_results[row["id"]]
             if restricted.model_dump() != unrestricted.model_dump():
                 print("    DIFF from unrestricted run:")
-                print(f"      unrestricted: score={unrestricted.match_score} can_cook={unrestricted.can_cook}")
+                print(
+                    f"      unrestricted: score={unrestricted.match_score} can_cook={unrestricted.can_cook}"
+                )
                 print(f"      dairy_free:   score={restricted.match_score} can_cook={restricted.can_cook}")
             else:
                 print("    (no difference from unrestricted run)")

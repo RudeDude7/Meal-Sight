@@ -628,3 +628,13 @@ async def test_recipe_search_takes_repeated_dietary_filters_and_passes_unenforce
     assert sent["dietary_filters"] == ["keto", "peanut-free"], (
         "list query params must reach the engine as a list"
     )
+
+
+async def test_livez_is_up_even_when_a_provider_is_down() -> None:
+    """The host's restart check must not depend on the model providers (unlike /health, which returns 503)."""
+    manager = FakeManager(responses={("recipe_engine", "search_recipes"): _search_recipes_ok()})
+    async with running_client(manager, http_status=500) as (client, _manager):
+        assert (await client.get("/health")).status_code == 503
+        live = await client.get("/livez")
+    assert live.status_code == 200
+    assert live.json() == {"status": "alive"}

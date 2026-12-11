@@ -190,6 +190,13 @@ class Settings(BaseSettings):
         ]
     )
 
+    # How long the API waits for each MCP server subprocess to start, and for each tool call. The defaults
+    # suit a normal machine (servers are up in about 6 s). A host with a tiny CPU share (Render's free
+    # instances) runs the same startup far slower and would otherwise fail with "Timed out while waiting", so
+    # these are settable (MCP_STARTUP_TIMEOUT_SECONDS / MCP_CALL_TIMEOUT_SECONDS) instead of fixed.
+    mcp_startup_timeout_seconds: float = 15.0
+    mcp_call_timeout_seconds: float = 30.0
+
     # --- Retry policy -----------------------------------------------------------
     llm_max_retries: int = 3
     llm_retry_backoff: list[int] = Field(default_factory=lambda: [2, 5, 10])

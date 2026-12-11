@@ -50,7 +50,9 @@ def _live_processes() -> list[str]:
     for pattern in ("uvicorn", "mealsight.mcp_servers"):
         try:
             result = subprocess.run(["pgrep", "-fl", pattern], capture_output=True, text=True, check=False)
-        except FileNotFoundError:  # a minimal container has no pgrep (and no other processes to guard against)
+        except (
+            FileNotFoundError
+        ):  # a minimal container has no pgrep (and no other processes to guard against)
             continue
         found.extend(line for line in result.stdout.splitlines() if "reset_demo_pantry" not in line)
     return found
@@ -59,12 +61,11 @@ def _live_processes() -> list[str]:
 async def _reset() -> int:
     from mealsight.config.settings import settings
     from mealsight.db import close_all, get_pantry_db, get_recipe_db
+    from mealsight.db.init import init_all_databases
     from mealsight.matching.normalize import normalize_ingredient
     from mealsight.matching.synonyms import load_synonym_map, resolve_canonical
     from mealsight.pantry.models import PantryItemInput
     from mealsight.pantry.update import update_pantry
-
-    from mealsight.db.init import init_all_databases
     from mealsight.seed.load_shelf_life import load_shelf_life
 
     live = _live_processes()
@@ -106,8 +107,10 @@ async def _reset() -> int:
     await pantry_db.execute("DELETE FROM sqlite_sequence WHERE name = 'pantry'")
     await pantry_db.execute("PRAGMA wal_checkpoint(TRUNCATE)")
     result = await update_pantry(list(merged.values()), pantry_db=pantry_db, synonym_map=synonyms)
-    print(f"Pantry reset: {result.added_count} rows from {len(fixture['photos'])} photos + "
-          f"{len(fixture['staples'])} staples (fixture: {FIXTURE.name}).")
+    print(
+        f"Pantry reset: {result.added_count} rows from {len(fixture['photos'])} photos + "
+        f"{len(fixture['staples'])} staples (fixture: {FIXTURE.name})."
+    )
     await pantry_db.execute("PRAGMA wal_checkpoint(TRUNCATE)")
     await close_all()  # every singleton, including the user database that schema init opened
     return 0

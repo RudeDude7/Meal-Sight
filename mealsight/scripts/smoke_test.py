@@ -88,9 +88,7 @@ def http_request(
         return exc.code, exc.read()
 
 
-def build_multipart(
-    fields: dict[str, str], file_field: str, file_path: Path
-) -> tuple[bytes, str]:
+def build_multipart(fields: dict[str, str], file_field: str, file_path: Path) -> tuple[bytes, str]:
     boundary = uuid.uuid4().hex
     parts: list[bytes] = []
     for key, value in fields.items():
@@ -275,9 +273,7 @@ def check_groq_whisper(api_key: str | None) -> CheckOutcome:
 
     audio_path = find_first_file(AUDIO_DIR)
     if audio_path is None:
-        return CheckOutcome(
-            name, Outcome.SKIP, f"no audio file found in {AUDIO_DIR} — add one and re-run"
-        )
+        return CheckOutcome(name, Outcome.SKIP, f"no audio file found in {AUDIO_DIR} — add one and re-run")
 
     body_bytes, boundary = build_multipart(
         fields={"model": "whisper-large-v3-turbo"},
@@ -342,10 +338,7 @@ def check_openweathermap(api_key: str | None) -> CheckOutcome:
     if not api_key:
         return CheckOutcome(name, Outcome.SKIP, "OPENWEATHER_API_KEY not set in .env")
 
-    url = (
-        "https://api.openweathermap.org/data/2.5/weather"
-        f"?q=Raleigh,NC,US&units=imperial&appid={api_key}"
-    )
+    url = f"https://api.openweathermap.org/data/2.5/weather?q=Raleigh,NC,US&units=imperial&appid={api_key}"
     try:
         status, body = http_request(url)
     except (urllib.error.URLError, TimeoutError) as exc:

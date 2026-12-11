@@ -7,7 +7,9 @@ A meal recommender: send a photo of your fridge, a voice memo or text, and it su
 
 > **Status:** four of the five evaluation dimensions pass. Dimension 1 (ingredient recognition from photos) fails at 0.488 against its 0.60 threshold, so the suite reports **FAIL overall**. The benchmarked vision model was retired by the provider mid-project and the medium tier became unavailable on the free plan. The threshold was kept, not lowered to match. See [Evaluation](#evaluation).
 
-<!-- SCREENSHOT PLACEHOLDER: the Home page mid-run (pipeline steps plus the live feed). Add when captured. -->
+![MealSight running a photo recommendation: pipeline steps and the live feed, ending in the recommended recipe](mealsight/docs/media/demo-recommendation.gif)
+
+*A real run of the UI against a local backend (photo of a fridge plus "What can I cook for dinner tonight? Something light."). The run took 61 s because the free tier allows one model request every 30 s; this clip is 30 s because the waiting is cut and sped up. The clock in the corner shows real elapsed time.*
 
 ## What it does
 
@@ -20,6 +22,10 @@ An 11-node agent reads what you sent, updates the pantry, searches a 250-recipe 
 **A real refusal** ("I only have 15 minutes, what can I make?" against the demo pantry):
 
 > None of the top candidates are actually cookable with what's on hand right now. The closest is Moussaka (ingredient match 0.4625), missing: eggplant, greek yogurt, egg, parmesan. Buy those, or relax the cook-time/cuisine constraints to find something that better matches what's already available.
+
+![The same UI when nothing is cookable: a "no cookable match" result that names the closest recipe and what it would take](mealsight/docs/media/demo-refusal.gif)
+
+*The honest-refusal case, unedited apart from slowing the playback (a real run of 8 s).*
 
 Refusal is the common state with a sparse pantry. The evaluation counts a correct refusal as a pass and a wrongly refused satisfiable request as a failure.
 
@@ -100,9 +106,9 @@ Five dimensions, 150 cases. Thresholds were fixed before each dimension's first 
 | 4 | Freshness prioritization | 15 | 0.933 | 0.80 | PASS |
 | 5 | Personalization | 18 | 1.000 | 0.80 | PASS |
 
-**Why Dimension 1 fails.** The 0.60 threshold was set against `mistral-medium-2505` (mean F1 0.64). Mistral retired that model and the medium tier is unavailable on this account's free plan. The best reachable replacement, `ministral-8b-2512`, scores about 0.49 to 0.55 depending on the scorer, and a prompt comparison showed the gap is the model tier, not the wording. Caveats, including that Dimension 2 was re-baselined after its first run (20/30), are in [docs/EVALUATION.md](docs/EVALUATION.md).
+**Why Dimension 1 fails.** The 0.60 threshold was set against `mistral-medium-2505` (mean F1 0.64). Mistral retired that model and the medium tier is unavailable on this account's free plan. The best reachable replacement, `ministral-8b-2512`, scores about 0.49 to 0.55 depending on the scorer, and a prompt comparison showed the gap is the model tier, not the wording. Caveats, including that Dimension 2 was re-baselined after its first run (20/30), are in [docs/EVALUATION.md](mealsight/docs/EVALUATION.md).
 
-CI gates on **regression** against a committed baseline, not on the overall verdict, which would be permanently red. A dimension below its recorded level, or a broken safety invariant, fails. Dimension 3 runs on every pull request ([docs/CI.md](docs/CI.md)).
+CI gates on **regression** against a committed baseline, not on the overall verdict, which would be permanently red. A dimension below its recorded level, or a broken safety invariant, fails. Dimension 3 runs on every pull request ([docs/CI.md](mealsight/docs/CI.md)).
 
 ## Bugs the evaluation found
 
@@ -116,7 +122,7 @@ Each passed its unit tests: the code was correct and was never called correctly,
 | Saved profile restrictions ignored entirely | Dimension 5 | A vegetarian profile was served salmon; a saved nut allergy would have been dropped too |
 | Cuisine learning dead in production (case mismatch: `Italian` looked up as `italian`) | Dimension 5 | Learned cuisine preferences never changed a ranking outside tests |
 | Nutrition about 4x too high (scaled after dividing by servings) | Evaluation work | Per-serving figures roughly four times too high |
-| Reasoning made unsupported claims in 7 of 10 runs | Manual faithfulness check ([VISION_FINDINGS §7](docs/VISION_FINDINGS.md)) | Pantry items attributed to recipes that lack them ("uses chicken"; it has none) |
+| Reasoning made unsupported claims in 7 of 10 runs | Manual faithfulness check ([VISION_FINDINGS §7](mealsight/docs/VISION_FINDINGS.md)) | Pantry items attributed to recipes that lack them ("uses chicken"; it has none) |
 | MCP subprocesses did not inherit the environment | First clean-checkout CI run | Servers fail to start when keys come from real environment variables (CI, Docker); a local `.env` hid it |
 | Rate limiter blocked finished calls behind another call's wait | Real WebSocket trace | A photo result ready at about 9 s arrived at about 30 s |
 | "garlic clove" did not match "garlic" | Dimension 3 | 25 of 250 recipes under-scored a pantry holding garlic |
@@ -144,7 +150,7 @@ Each passed its unit tests: the code was correct and was never called correctly,
 - The reasoning step can override a correct freshness ranking (`d4_13` fails in every run).
 - `cooking_skill` and `budget_sensitivity` have no code effect; they reach the model only as prompt text.
 - Nutritional restrictions are disclosed, not enforced. Halal and kosher are partial: slaughter and certification cannot be verified.
-- More in [docs/KNOWN_ISSUES.md](docs/KNOWN_ISSUES.md).
+- More in [docs/KNOWN_ISSUES.md](mealsight/docs/KNOWN_ISSUES.md).
 
 **Multi-user would need**, as future work and not a plan: authentication and per-user data isolation, a database that handles concurrent writers, per-user locations, and a provider plan above one request every 30 seconds.
 
@@ -152,7 +158,7 @@ Each passed its unit tests: the code was correct and was never called correctly,
 
 **Prerequisites:** [uv](https://docs.astral.sh/uv/) (fetches the pinned Python 3.11) and Node 20.
 
-**API keys** (copy `.env.example` to `.env` in this folder):
+**API keys** (copy `mealsight/.env.example` to `mealsight/.env`):
 
 | Key | Where to get it | Needed for |
 |---|---|---|
@@ -163,7 +169,7 @@ Each passed its unit tests: the code was correct and was never called correctly,
 **Backend**
 
 ```bash
-cd backend
+cd mealsight/backend
 uv sync
 # Build the databases offline from the pinned recipe snapshot (or `uv run mealsight-seed` to fetch live from TheMealDB)
 uv run python -m mealsight.seed.seed_all --from-snapshot
@@ -175,7 +181,7 @@ uv run uvicorn mealsight.api.app:app --port 8000
 **Frontend** (second terminal; the dev server proxies `/api` and `/ws` to port 8000)
 
 ```bash
-cd frontend
+cd mealsight/frontend
 npm ci
 npm run dev        # http://localhost:5173
 ```
@@ -183,7 +189,7 @@ npm run dev        # http://localhost:5173
 **Tests and checks**
 
 ```bash
-cd backend
+cd mealsight/backend
 uv run ruff check . && uv run mypy --strict mealsight eval && uv run pytest
 cd ../frontend && npm run typecheck && npm run lint && npm run build
 ```
@@ -191,7 +197,7 @@ cd ../frontend && npm run typecheck && npm run lint && npm run build
 **Evaluation**
 
 ```bash
-cd backend
+cd mealsight/backend
 PYTHONPATH=. uv run python -m eval dimension3     # free, under a second; needs the three env vars set, placeholders are fine
 PYTHONPATH=. uv run python -m eval.preflight      # one call per provider; prints the live rate limits
 PYTHONPATH=. uv run python -m eval                # all five: real API calls, about an hour at the current rate limit
@@ -207,10 +213,10 @@ Python 3.11, FastAPI, LangGraph, FastMCP, SQLite (aiosqlite), Pydantic; React 18
 
 | Document | What is in it |
 |---|---|
-| [docs/EVALUATION.md](docs/EVALUATION.md) | Methodology, full results, caveats, every bug found |
-| [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md) | Hugging Face Space + Vercel setup, manual steps, cold start, the rate limit as a deployment constraint |
-| [docs/CI.md](docs/CI.md) | Pipeline, regression gate, preflight, rate-limit impact |
-| [docs/VISION_FINDINGS.md](docs/VISION_FINDINGS.md) | Vision model choice, the retirement, the faithfulness check |
-| [docs/vision_benchmark_report.md](docs/vision_benchmark_report.md), [docs/vision_diagnostic_report.md](docs/vision_diagnostic_report.md) | The original vision benchmark and diagnostics |
-| [docs/KNOWN_ISSUES.md](docs/KNOWN_ISSUES.md) | Deferred findings |
-| [backend/eval/README.md](backend/eval/README.md) | Log of every evaluation run and correction |
+| [docs/EVALUATION.md](mealsight/docs/EVALUATION.md) | Methodology, full results, caveats, every bug found |
+| [docs/DEPLOYMENT.md](mealsight/docs/DEPLOYMENT.md) | Render + Vercel setup, manual steps, cold start on a free host, the rate limit as a deployment constraint |
+| [docs/CI.md](mealsight/docs/CI.md) | Pipeline, regression gate, preflight, rate-limit impact |
+| [docs/VISION_FINDINGS.md](mealsight/docs/VISION_FINDINGS.md) | Vision model choice, the retirement, the faithfulness check |
+| [docs/vision_benchmark_report.md](mealsight/docs/vision_benchmark_report.md), [docs/vision_diagnostic_report.md](mealsight/docs/vision_diagnostic_report.md) | The original vision benchmark and diagnostics |
+| [docs/KNOWN_ISSUES.md](mealsight/docs/KNOWN_ISSUES.md) | Deferred findings |
+| [backend/eval/README.md](mealsight/backend/eval/README.md) | Log of every evaluation run and correction |

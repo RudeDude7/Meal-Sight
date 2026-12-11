@@ -40,8 +40,15 @@ MIN_IMAGE_DIMENSION = 100
 FFPROBE_TIMEOUT_SECONDS = 10
 
 CATEGORIES = {
-    "protein", "vegetable", "fruit", "grain", "dairy",
-    "condiment", "spice", "beverage", "other",
+    "protein",
+    "vegetable",
+    "fruit",
+    "grain",
+    "dairy",
+    "condiment",
+    "spice",
+    "beverage",
+    "other",
 }
 CSV_COLUMNS = {"photo_id", "item_name", "source_class", "category"}
 EXPECTED_CONSTRAINT_KEYS = {
@@ -137,9 +144,14 @@ def probe_audio_duration(path: Path) -> float | None:
     try:
         result = subprocess.run(
             [
-                "ffprobe", "-v", "error",
-                "-show_entries", "format=duration",
-                "-of", "json", str(path),
+                "ffprobe",
+                "-v",
+                "error",
+                "-show_entries",
+                "format=duration",
+                "-of",
+                "json",
+                str(path),
             ],
             capture_output=True,
             text=True,

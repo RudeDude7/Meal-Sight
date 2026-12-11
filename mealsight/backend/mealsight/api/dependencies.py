@@ -14,12 +14,34 @@ import httpx
 from fastapi import Depends, Request, WebSocket
 
 from mealsight.agent.mcp_client import MCPClientManager
+from mealsight.api.errors import APIError
 from mealsight.api.idempotency import IdempotencyStore
 from mealsight.api.rate_limit import SubmissionRateLimiter
 from mealsight.api.sessions import SessionStore
+from mealsight.api.startup import McpStartup
 
 
 def get_mcp_manager(request: Request) -> MCPClientManager:
+    """The ready MCP manager, or an honest 503. The servers start in the background
+    (mealsight.api.startup), so a request can arrive before they are up. That is a normal, temporary state
+    on a slow host, not a server fault: say so, with Retry-After, instead of hanging or failing with a
+    stack trace. A deployment with no startup state (the unit tests' own lifespan) is treated as ready."""
+    startup: McpStartup | None = getattr(request.app.state, "mcp_startup", None)
+    if startup is not None and startup.state == "starting":
+        raise APIError(
+            503,
+            "service_starting",
+            f"MealSight is still starting its components ({startup.elapsed_seconds:.0f} s so far). "
+            "On a host with little CPU this can take several minutes. Nothing is wrong; try again shortly.",
+            headers={"Retry-After": "10"},
+        )
+    if startup is not None and startup.state == "failed":
+        raise APIError(
+            503,
+            "service_failed",
+            f"MealSight could not start its components after {startup.attempt} attempts "
+            f"({startup.last_error}). It needs a restart.",
+        )
     return request.app.state.mcp_manager  # type: ignore[no-any-return]
 
 

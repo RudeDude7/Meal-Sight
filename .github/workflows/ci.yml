@@ -35,7 +35,7 @@ jobs:
           enable-cache: true
           cache-dependency-glob: mealsight/backend/uv.lock
       - run: uv sync --frozen
-      - run: uv run ruff check .
+      - run: uv run ruff check . ../scripts
       - run: uv run mypy --strict mealsight eval
       - name: "pytest (hermetic, no network, no keys)"
         run: uv run pytest -q -p no:cacheprovider --durations=10

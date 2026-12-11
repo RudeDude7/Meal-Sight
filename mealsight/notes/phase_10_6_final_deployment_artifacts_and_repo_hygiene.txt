@@ -1,0 +1,423 @@
+PHASE 10.6 STUDY NOTES: FINAL DEPLOYMENT ARTIFACTS, A DEMO THAT WORKS
+WHEN THE BACKEND IS ASLEEP, AND MAKING THE REPO SAFE TO BROWSE
+=====================================================================
+
+AUDIENCE AND PURPOSE. Interview preparation. This phase is the last
+mile: the things a stranger actually meets (the README, a demo they can
+watch, a repo with no embarrassments) and the operating knowledge needed
+to keep a free-tier deployment alive. It also carries the end of a longer
+thread that started after the 10.5 notes: the deployment target moved from
+Hugging Face to Render, and Render's tiny CPU share forced a real
+architecture change. Section 1 summarizes that thread because the 10.6
+decisions only make sense with it. Sections: 0 pitch, 1 the thread that
+led here, 2 the demo clips, 3 the instance-hour budget and keep-alive,
+4 the deployment checklist, 5 repo hygiene (including the missing root
+README), 6 mistakes and near-misses, 7 principles, 8 numbers, 9 interview
+questions, 10 what NOT to overclaim.
+
+Companion files: README.md (repo root), mealsight/docs/DEPLOYMENT.md,
+mealsight/docs/media/*.gif, .github/workflows/keepalive.yml, render.yaml,
+mealsight/backend/mealsight/api/boot.py and startup.py, and the notes for
+10.3 (CI, rate limits) and 10.5 (first deployment pass).
+
+
+---------------------------------------------------------------------
+0. THE PITCH
+---------------------------------------------------------------------
+
+THIRTY SECONDS.
+"The last phase was making the project survivable for a stranger. A cold
+link to my free-tier backend can take minutes to wake, so I recorded the
+real UI as a short GIF: a photo, a typed request, the live pipeline, the
+recommendation, and a second clip of the honest-refusal case, with the
+rate-limit waiting cut and a real-time clock in the corner so the cut is
+visible. I worked out the instance-hour budget (keeping it up all day is
+744 of 750 free hours, so I schedule pings for twelve hours and use about
+half), wrote a step-by-step deploy checklist with the likely failure at
+each step, and audited the repo as a visitor would. That audit found my
+README wasn't at the repo root, so GitHub wouldn't have shown it."
+
+TWO MINUTES (add):
+"The deployment target changed twice. Hugging Face Docker Spaces went
+paid, so I moved to Render's free tier, which is 0.1 CPU and 512 MB. I
+emulated that in Docker and the app took nearly five minutes to become
+healthy, and worse, it wouldn't open its port until it did, which could
+fail a deploy. So I put a small standard-library front door in front that
+binds within seconds and loads the real app behind it, made the MCP
+servers start in the background, and gave /health a distinct 'starting'
+state. This phase builds on that: the demo clips, the budget, the
+checklist and the cleanup."
+
+ONE-LINE TAKEAWAY: "When the live demo can be slow or asleep, ship
+evidence that doesn't depend on it, and be exact about the budget that
+keeps it alive."
+
+
+---------------------------------------------------------------------
+1. THE THREAD THAT LED HERE (CONTEXT FOR 10.6)
+---------------------------------------------------------------------
+
+1.1 HOST CHANGE. Hugging Face Docker Spaces now require a paid plan, so
+the target became Render's free web service. The image was already
+host-portable; the Hugging Face config (Space README with frontmatter and
+a bundle script) was deleted as dead files, and the docs record that this
+is the second provider change the project absorbed (the first was Mistral
+cutting its free API tier). Moving cost little because of the Dockerfile,
+which only needed to honour $PORT (sh -c with ${PORT:-7860} and exec so
+uvicorn gets the stop signal; default unchanged).
+
+1.2 THE 0.1 CPU FINDING. Emulated with docker --cpus=0.1 --memory=512m
+(later confirmed by Render's docs: free = 0.1 CPU / 512 MB). Importing one
+MCP server took 58 s versus 1.6 s at a full CPU. With the original fixed
+15 s startup timeout the app exited at boot. Fixes: bytecode precompiled
+at image build (startup CPU 12.8 s to 6.3 s), MCP startup/call timeouts
+made settings (600/300 on Render), and /livez added as a liveness-only
+check so a provider blip can't make the host restart a healthy service.
+
+1.3 BIND THE PORT FIRST. Even with those, uvicorn opened its port only
+after importing the app (about a minute at 0.1 CPU) and after the MCP
+servers started (about five minutes in total). A host that waits for an
+open port could fail the deploy. Two layers:
+  - mealsight/api/boot.py: a standard-library-only ASGI front door. uvicorn
+    binds within seconds; the real app is imported on a thread behind it.
+    While loading: /livez 200, /health "starting" (200), everything else a
+    503 {"code":"service_starting"} with Retry-After, WebSockets closed
+    1013. An import failure (e.g. missing key) shows as "failed" in
+    /health instead of crashing the process.
+  - mealsight/api/startup.py: the MCP servers start in a background task
+    with retries (3 attempts, 20 s apart); /health says starting, healthy
+    or failed (503 with the last error); a request that needs them before
+    they're up gets the same honest 503.
+Measured on the emulated instance: first /livez 15.8 s (was 59.6 s),
+healthy 309 s (CPU-bound either way), peak memory 289 MiB of 512.
+"starting" returns HTTP 200 on purpose (a health check shouldn't restart a
+warming container); the cost is that a monitor treating any 200 as healthy
+won't notice a slow start.
+
+1.4 FRONTEND. "Waking up" is a state, not an error. Any /health answer
+that isn't a health report is "waking"; a report with status starting is a
+distinct message; failed is a distinct notice with submit disabled. Verified
+in a real browser against held connections, HTML 503s, refused connections
+and the real 0.1 CPU container; no error text ever shown, and the notice
+cleared by itself. The elapsed counter uses the page's own clock because
+the server's counter restarts when it moves from loading to starting.
+
+
+---------------------------------------------------------------------
+2. THE DEMO CLIPS (THE PRIORITY OF THIS PHASE)
+---------------------------------------------------------------------
+
+WHY A GIF. A recruiter who clicks a live link may wait about five minutes
+for a cold start, and the rate limit makes a real run take about a minute
+even when warm. A clip works every time and shows the streaming display,
+which is the point of the UI.
+
+HOW. Real UI, real backend, nothing mocked. The Docker image (the exact
+deployed build, with a freshly seeded demo pantry, so no local data was
+touched) ran on port 8000; the Vite dev server proxied to it; headless
+Chrome was driven over the DevTools protocol: attach the fridge photo,
+insert the typed text word by word, click the button, capture frames as
+fast as Chrome would produce them (about 30 a second) with the page text
+and time since the click, then scroll through the finished result.
+
+HOW IT WAS CUT (and why this isn't cheating).
+  - Frames where the page content changed are kept; frames where only a
+    number changed (the rate-limit countdown, timestamps) are thinned to
+    one every 3 s so the wait still visibly moves.
+  - Bursts (the ten candidate recipes arrive within a tenth of a second)
+    are merged by sampling at 0.25 s.
+  - Every run frame is stamped "real time 0:31"; countdown frames say
+    "waiting on the rate limit, sped up". So the viewer can see what was
+    compressed. The README caption says the same in words.
+  - Typing and the post-run scroll through the recipe are kept.
+OUTPUT. Recommendation clip: 30.0 s, 1.16 MB, 900x736, 48 frames kept of
+1,806 captured; the real run was 61.4 s. Refusal clip: 14.1 s, 0.63 MB, 23
+frames; a real 8 s run at slower playback. Built with ffmpeg's palette
+generation (96 colours; the UI is flat colour, so it stays crisp). Both
+are far below the 10 MB target.
+
+THE SECOND CLIP MATTERS. With a thin demo pantry (22 of 250 recipes
+cookable), refusal is the common state, and it is designed behaviour. The
+clip shows "no cookable match", the closest recipe (Moussaka) and "What it
+would take". A demo that only showed success would misrepresent typical
+behaviour, the same reason the README shows a real refusal in text.
+
+THE CAPTURE-SCRIPT BUG TO ADMIT. My first refusal capture ended after 1.4 s
+because my "done" test matched the wrong text, giving a 46-frame fragment.
+I looked at the frames, saw the page still said "Working on it", fixed the
+detection (wait for the last pipeline step, then a fixed settle), and
+re-captured. Check the evidence, not the script's boolean.
+
+
+---------------------------------------------------------------------
+3. INSTANCE-HOUR BUDGET AND KEEP-ALIVE
+---------------------------------------------------------------------
+
+FACTS (from Render's docs, read this phase, not from memory):
+  - 750 free instance hours per workspace per calendar month; shared by
+    every free service in the workspace; they don't roll over.
+  - Exceeding it suspends all free web services until the next month.
+  - A free service spins down after 15 minutes without inbound traffic;
+    spun-down services don't use instance hours; spin-up is "about one
+    minute" per the docs (my 0.1 CPU emulation suggests longer for this
+    app).
+  - "Render might restart a Free web service at any time."
+  - Render may suspend a free service that makes an "uncommonly high volume
+    of traffic over the public internet", with external API calls listed
+    as an example; no numeric threshold is given.
+  - Free instance: 0.1 CPU / 512 MB.
+
+ARITHMETIC.
+  24/7: 24 x 31 = 744 of 750, margin 6 hours. Too tight: a second free
+  service or a few redeploys would exhaust it.
+  8am-8pm Eastern: 12 x 31 = 372 hours pinged, plus the 15-minute idle tail
+  after the last ping (0.25 x 31 = 7.75) = about 380 scheduled, about 370
+  left (49%). A 30-day month is about 367. Visitors outside the window
+  cost roughly 0.3 to 0.5 hour each (wake plus the 15-minute tail); 100
+  such visits is 30 to 50 hours. The first ping at 8:00 itself wakes the
+  service; starting at 7:50 would cost about 5 more hours a month.
+
+IMPLEMENTATION. A GitHub Actions workflow (keepalive.yml) pings /livez
+every 5 minutes. Details that matter:
+  - /livez, not /health: /livez touches nothing; /health probes both model
+    providers and calls an MCP server, wasteful on 0.1 CPU.
+  - The cron covers the UTC hours that can fall inside 8-20 Eastern in
+    either daylight-saving state (12:00-00:59 UTC), and the step checks the
+    real Eastern hour, so the window is exact all year without maintaining
+    two cron lines twice a year.
+  - Every 5 minutes against a 15-minute spin-down, because GitHub's
+    schedule is delayed by minutes fairly often.
+  - Inert until a RENDER_URL repo variable exists, so it's safe to commit
+    before deploying.
+  - A timeout isn't a failure: the request is what wakes a sleeping
+    service, so the step reports it and exits 0.
+  - Known limits: scheduled workflows are disabled after 60 days without
+    repo activity; 156 runs a day can exceed free minutes in a PRIVATE repo
+    (about 4,800 against 2,000 a month); public repos aren't charged.
+
+WHAT I COULD NOT VERIFY. The brief suggested a free external monitor. I
+checked UptimeRobot (free: 5-minute interval) and cron-job.org (free, up
+to every minute). Neither public page says whether you can restrict
+requests to certain hours in a time zone. I didn't write that they can; the
+docs mark them "not verified" and tell the reader to check before relying on
+one. That's why the primary path is the workflow, where I control the guard.
+(Process note: I delegated the fetching to a web-fetch subagent and treated
+its report as data, not instructions.)
+
+OUTSIDE THE WINDOW. The service sleeps; a 2am visitor waits for a cold
+start; the waking notice covers it. Documented, not hidden.
+
+
+---------------------------------------------------------------------
+4. THE FINAL DEPLOYMENT CHECKLIST
+---------------------------------------------------------------------
+
+Ten ordered steps in docs/DEPLOYMENT.md, each with "what success looks
+like" and "most likely failure", written so someone following it a month
+later doesn't have to reconstruct anything: 0 prerequisites (render.yaml
+at the repo root on the pushed branch); 1 Render Blueprint; 2 enter the
+three secrets plus CORS as []; 3 apply and watch the build; 4 /livez then
+/health; 5 Vercel import with Root Directory mealsight/frontend; 6 set
+VITE_API_BASE_URL (https, no trailing slash) and deploy; 7 set
+CORS_ALLOWED_ORIGINS on Render to the exact Vercel origin and restart;
+8 end-to-end check (waking notice, demo notice, deep link /pantry,
+text-only run, wss in the network tab); 9 optional keep-alive; 10 record
+the date and live URL.
+
+TRAPS CALLED OUT (each came from something I measured or read in code):
+  - /health counts a 401 from a provider as "up" (the probe treats any
+    status under 500 as reachable), so a wrong API key is NOT visible in
+    /health; it appears as a failed recommendation. The checklist says to
+    verify a key with eval.preflight first.
+  - VITE_API_BASE_URL is baked in at build time; setting it after the
+    build, a trailing slash, or http:// each fail differently (the missing
+    value makes the page ask its own domain for /health and show the
+    waking notice forever).
+  - CORS matching is exact: trailing slash or http breaks it; Vercel
+    preview URLs have other origins.
+  - The order has a dependency loop (Vercel needs the Render URL; Render
+    needs the Vercel origin); the checklist breaks it with CORS [] first.
+HONESTY. The checklist says plainly that nothing was run on a real Render
+or Vercel account; "success" is what the local and emulated runs predict.
+
+
+---------------------------------------------------------------------
+5. REPO HYGIENE: AUDITING AS A VISITOR
+---------------------------------------------------------------------
+
+5.1 THE MISSING ROOT README (the best find of the phase). The git root is
+the folder ABOVE the project, but the README lived in mealsight/. GitHub
+shows the root README on the repo's front page; the root had none. Anyone
+landing on the repo would have seen a folder list, not the README I'd just
+polished, with badges and a diagram. Fix: git mv the README to the root
+(history kept), prefix every relative link and every setup command with
+mealsight/ (cd mealsight/backend, mealsight/docs/..., the media paths),
+and leave a short pointer README in mealsight/. Lesson: "the README
+renders on GitHub" is a claim about the repo layout, not just the file.
+
+5.2 SECRETS. No .env tracked (it is ignored; only the two .env.example
+files are tracked and hold placeholders). I loaded the four real key values
+from my local .env (names only, never printed) and searched the working
+tree, the index and ALL history with git log -S: 0 files, 0 commits. Also a
+pattern scan for key-shaped strings (sk-, gsk_, ghp_, AKIA, private keys):
+clean.
+
+5.3 LINKS AND BADGES. A script checked every relative Markdown link (and
+heading anchors) in the README and docs: 18 links in 10 files, 0 broken.
+The CI badge points at ci.yml (exists); the second badge at eval-full.yml
+(exists, manual-only, so its badge shows the last manual run). The remote
+is RudeDude7/Meal-Sight and the badge URLs match it. The Mermaid block
+parses and renders identically (mermaid 10.9.1 in headless Chrome); fences
+are balanced. I could NOT render the README on github.com itself.
+
+5.4 THE 57 RUFF ERRORS IN scripts/ (reported earlier as 56; one was mine,
+from the pgrep guard). They were visible to anyone browsing the repo. I
+fixed them rather than excluding the directory:
+  - ruff --fix for the safe ones (unused/unsorted imports, a quoted
+    annotation, an f-string with no placeholders);
+  - ruff format to wrap long code lines (43 were E501);
+  - by hand: wrapped long strings, three "# noqa: E402" with a reason (the
+    imports must follow a sys.path edit because the script runs outside the
+    installed package), two set comprehensions (identical behaviour), and
+    zip(strict=False) (explicit, same behaviour as before).
+  - The scripts' own test file still passes (26 tests); every script
+    compiles; and CI now lints ../scripts too, so it can't regress.
+
+
+---------------------------------------------------------------------
+6. MISTAKES AND NEAR-MISSES
+---------------------------------------------------------------------
+
+- The root-README gap itself: I had verified the README's content and
+  Mermaid for several phases without asking where GitHub would look for
+  it. I only found it by listing the repo root as a visitor would.
+- My first refusal capture ended early because of a wrong end-of-run
+  string (section 2); caught by reading the frames.
+- My "78 runs a day" figure for the keep-alive was wrong for a 5-minute
+  cron (it is 156) and my 24/7 margin sentence was garbled; I re-read the
+  doc and corrected both before reporting.
+- A formatting pass over scripts/ touches many lines. I ran each script
+  through a syntax check and its test file afterwards rather than trusting
+  "it's only formatting".
+- An earlier broad cleanup command (docker rm -f of every container) was
+  blocked by the safety layer because it could remove containers that
+  aren't mine; I switched to removing only the ones I created. Same lesson
+  as the earlier pkill: scope destructive commands to what you own.
+- The scratchpad directory disappeared between sessions, so I recreated my
+  capture tooling instead of assuming it persisted.
+
+
+---------------------------------------------------------------------
+7. PRINCIPLES
+---------------------------------------------------------------------
+
+1. If the live thing can be slow or asleep, ship a recording that isn't.
+2. When you cut time out of a demo, show the real clock on screen.
+3. Show the common case (refusal), not just the flattering one.
+4. Do the budget arithmetic with the real numbers and show the margin.
+5. Read the host's docs for its limits; don't answer from memory.
+6. Mark every unverified capability as unverified, even if it's plausible.
+7. A checklist is useful only if each step names its likely failure.
+8. Audit the repo as a stranger: front page first.
+9. Search history for secrets, not just the working tree.
+10. Fix lint in the files people will browse, and make CI keep it fixed.
+
+
+---------------------------------------------------------------------
+8. NUMBERS CHEAT SHEET
+---------------------------------------------------------------------
+
+Demo (recommendation): 30.0 s clip, 1.16 MB, 900x736, 48 frames kept of
+  1,806; real run 61.4 s.
+Demo (refusal): 14.1 s clip, 0.63 MB, 23 frames; real run 8 s.
+Instance hours: 24/7 = 744 of 750 (margin 6). Window plan = 372 + 7.75 =
+  about 380 (margin about 370, 49%); 30-day month about 367.
+Keep-alive: ping every 5 min, 156 cron runs a day, 12 h window, cron UTC
+  hours 12-23 and 0, guard on the real Eastern hour.
+Render free: 0.1 CPU / 512 MB, 750 h per workspace, spin-down after 15
+  idle minutes, "about one minute" spin-up per docs.
+Emulated 0.1 CPU instance: first /livez 15.8 s (was 59.6 s); healthy 309
+  s; peak memory 289 MiB of 512; image 691 MB.
+Repo audit: 0 tracked secrets, 0 commits containing a key value, 18 links
+  checked / 0 broken, 57 ruff errors in scripts/ fixed to 0.
+Tests at the end: 989 passed, mypy --strict clean (161 files), ruff clean
+  on backend and scripts.
+
+
+---------------------------------------------------------------------
+9. LIKELY INTERVIEW QUESTIONS
+---------------------------------------------------------------------
+
+Q: How did you make a demo that works when the backend is asleep?
+A: I recorded the real UI against a local copy of the deployed image and
+   turned it into two short GIFs, one success and one honest refusal, with
+   the rate-limit waiting cut and a real-time clock overlay so the
+   compression is visible.
+
+Q: Isn't speeding up a recording misleading?
+A: It would be if hidden. The clip stamps real elapsed time on every frame,
+   says "sped up" on the countdown frames, and the caption states the real
+   run was 61 s and the clip 30 s.
+
+Q: How do you keep a free service within its hours?
+A: 24/7 is 744 of 750 hours, no margin, and exceeding it suspends all free
+   services for the month. I ping /livez every 5 minutes for 12 hours a
+   day (about 380 hours with the idle tail, about half the allowance) with
+   a guard on the real Eastern hour so daylight saving doesn't matter.
+
+Q: Why a GitHub Actions pinger rather than an uptime service?
+A: I could confirm from the public pages that those services ping on a
+   schedule, not that they can restrict to hours of the day in a time
+   zone. The workflow's behaviour I can control and test. I said so in the
+   docs.
+
+Q: What did the repo audit find?
+A: The README wasn't at the repository root, so GitHub's front page
+   wouldn't have shown it. Also 57 lint errors in scripts/, which I fixed
+   and added to CI. No secrets, checked in the tree and the full history.
+
+Q: What happens if a visitor arrives at 2am?
+A: The service is asleep, so they hit a cold start. The frontend shows a
+   waking notice that explains why and clears by itself; the README's GIFs
+   cover the case where they won't wait.
+
+Q: Why did the deploy need an architecture change?
+A: On Render's 0.1 CPU the app took minutes to start and didn't open its
+   port until it was fully up, which risks a failed deploy. I added a tiny
+   front door that binds immediately and made the MCP servers start in the
+   background with an honest "starting" health state.
+
+Q: How do you know the checklist works?
+A: I don't, fully. Every step reflects something measured locally or in
+   emulation, and the doc says no step was run on a real Render or Vercel
+   account. The first real deploy is the test.
+
+Q: What would you do next?
+A: Do the real deploy and measure the real wake time; add the WebSocket
+   Origin check; consider a persistent demo database or a read-only demo
+   mode; add a CI job that builds the Docker image.
+
+
+---------------------------------------------------------------------
+10. WHAT NOT TO OVERCLAIM
+---------------------------------------------------------------------
+
+- Nothing has been deployed to Render or Vercel. The checklist's success
+  conditions are predictions from local and emulated runs.
+- The 0.1 CPU numbers are from docker --cpus on a laptop, not Render's
+  scheduler; Render's real wake may differ (its docs say about a minute).
+- The instance-hour plan is arithmetic, not an observed month. Real usage
+  also depends on visitors outside the window, restarts and any other free
+  services in the workspace.
+- I could not confirm that UptimeRobot or cron-job.org can limit requests
+  to certain hours; the docs say so.
+- GitHub's schedule is best-effort, and scheduled workflows stop after 60
+  days of repo inactivity, so the keep-alive can silently lapse.
+- I could not render the README on github.com; the Mermaid and links were
+  checked locally.
+- The GIFs show one run on one machine with a local backend; the clock
+  overlay is what ties them to real time.
+- "No secrets tracked" is for what's in this repo's history now; it says
+  nothing about copies elsewhere (for example forks or CI logs).
+- The live demo is still a single-user, shared-state, rate-limited demo
+  that resets on restart; the GIFs are the reliable view of it.

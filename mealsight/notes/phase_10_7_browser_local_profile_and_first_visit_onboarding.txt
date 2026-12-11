@@ -1,0 +1,533 @@
+PHASE 10.7 STUDY NOTES: A PER-BROWSER PROFILE WITHOUT AUTHENTICATION,
+AND A FIRST-VISIT ONBOARDING FLOW
+=====================================================================
+
+AUDIENCE AND PURPOSE. Interview preparation. This phase answers one
+design question: how do you let each visitor to a public demo have their
+own tastes when the backend has exactly one shared profile and no concept
+of a user? The answer here is to not add users at all. The profile moves
+to the browser, travels with each request, and is laid over the server
+profile for that one request. The interesting parts are what was kept out
+of the form, how the overlay avoids a second merge path, how a stated
+preference is made weaker than a measured one, and being honest in the UI
+about what is and is not private. Sections: 0 pitch, 1 the problem,
+2 the design, 3 which fields and why, 4 the backend, 5 the frontend,
+6 seeding cuisine scores, 7 privacy and the shared-data wording, 8 tests,
+9 the real run, 10 mistakes and near-misses, 11 principles, 12 numbers,
+13 interview questions, 14 what NOT to overclaim.
+
+Companion files:
+  backend: mealsight/user_intelligence/client_profile.py (new),
+    user_intelligence/scoring.py (two small public helpers),
+    agent/nodes/merge.py, agent/runner.py, agent/state.py,
+    api/routers/recommend.py
+  frontend: lib/browserProfile.ts, browserProfileContext.ts,
+    browserProfileProvider.tsx, components/onboarding/Onboarding.tsx,
+    components/profile/BrowserProfileFields.tsx, pages/Home.tsx,
+    pages/Profile.tsx
+  tests: tests/test_user_intelligence/test_client_profile.py,
+    tests/test_agent/test_client_profile_merge.py, new cases in
+    tests/test_api/test_app.py, src/lib/browserProfile*.test.ts(x)
+  docs: README.md limitations line, mealsight/docs/SCOPE_AND_TRADEOFFS.md
+Related earlier notes: 4.1 (the server profile), 4.2 (preference scores and
+shrinkage), 5.3 (fusion and the restriction union), 9.x (dietary
+enforcement), 10.6 (deployment and the "shared demo" framing).
+
+
+---------------------------------------------------------------------
+0. THE PITCH
+---------------------------------------------------------------------
+
+THIRTY SECONDS.
+"The demo is public but the backend has one shared profile, so one
+visitor's vegetarian setting would apply to everyone. Instead of building
+accounts, I made the profile per browser. A short skippable setup stores
+restrictions, dislikes, household size, cook time, protein and favourite
+cuisines in localStorage, and the browser sends them with each
+recommendation. The server lays them over its own profile for that request
+only, inside the existing merge step, so there is no second merge path and
+a stored restriction can't be dropped. I left out two fields the system
+stores but never reads, and I say plainly in the UI that the pantry and
+history are still shared."
+
+TWO MINUTES (add):
+"The overlay is a union for lists and an override for scalars, so a safety
+rule only ever adds. A stated favourite cuisine seeds a preference score
+through the same shrinkage toward neutral the rating system already uses,
+as one four-star pseudo-rating, so it is deliberately weaker than one
+cooked meal. I verified it end to end in a real browser against the real
+backend: with a vegetarian restriction stored, the same request narrowed
+from 179 matching recipes to 51, and every candidate was vegetarian."
+
+ONE-LINE TAKEAWAY: "Per-user behaviour doesn't require per-user
+infrastructure when the state can ride along with the request, as long as
+you merge it through the one existing path and say honestly what stays
+shared."
+
+
+---------------------------------------------------------------------
+1. THE PROBLEM
+---------------------------------------------------------------------
+
+1.1 WHAT EXISTED. user_intelligence.db holds one profile (key/value rows)
+and preference_scores computed from every rated meal. The Profile page
+edited that shared profile through PATCH /api/profile. With a single
+owner that is fine. On a public demo, any visitor could change the one
+profile that every other visitor's requests are merged with.
+
+1.2 THE OPTIONS.
+  (a) Authentication and per-user rows. Correct, large, and out of scope:
+      it touches all three databases, the MCP servers and the deploy, for
+      a portfolio demo (see SCOPE_AND_TRADEOFFS.md).
+  (b) Leave it shared. Simple, and wrong for a public link.
+  (c) Per-browser profile sent with the request. Small, no new
+      infrastructure, and honest about the limits. Chosen.
+
+1.3 WHAT (c) DOES NOT FIX, STATED UP FRONT. The pantry, meal history,
+grocery list and the cuisine scores learned from rated meals are still
+one shared set. The profile is private to the browser; nothing else is.
+The UI says so.
+
+
+---------------------------------------------------------------------
+2. THE DESIGN
+---------------------------------------------------------------------
+
+2.1 FLOW OF DATA.
+  localStorage (browser)  ->  `profile` JSON form field on
+  POST /api/recommend  ->  validated into a ClientProfile  ->  passed
+  through run_recommendation into graph state as `client_profile`  ->
+  the merge node fetches the server profile, then calls
+  apply_client_profile(server_profile, client_profile)  ->  that one
+  overlaid UserProfile is what merge_perceptions receives AND what is
+  written to state["user_profile"] for every later node.
+
+2.2 WHY IN THE MERGE NODE. merge already fetches the profile and hands it
+to merge_perceptions, which owns the restriction union, the deterministic
+dietary backstop and the soft defaults for servings and cook time. Laying
+the overlay on the fetched profile, before that call, means stored
+preferences take exactly the same path as server-side ones. The request
+was explicit: no second merge path. Downstream nodes (match_rank for
+dislikes and cuisine scores, reasoning for the prompt) read
+state["user_profile"], which now holds the overlaid profile, so they need
+no changes either.
+
+2.3 PER REQUEST ONLY. Nothing is written to any database. The overlay is
+built, used and discarded. That is what makes "override for that request
+only" true by construction, not by discipline.
+
+2.4 HOW THE OVERLAY COMBINES.
+  dietary_restrictions, disliked_ingredients: UNION with the server's.
+    A restriction is never removed by the overlay, so a stored one cannot
+    be lost and a server-side one cannot be cancelled by a visitor.
+  household_size, preferred_cook_time_minutes, protein_preference:
+    the browser value wins when it is set.
+  favourite_cuisines: each becomes a seeded cuisine score (section 6).
+An empty or absent profile changes nothing: the request omits the field,
+the server never calls the overlay, behaviour is byte-for-byte what it was.
+
+
+---------------------------------------------------------------------
+3. WHICH FIELDS, AND THE EVIDENCE EACH IS WIRED
+---------------------------------------------------------------------
+
+Rule: ask only for data the system acts on. For each field, the code
+location that reads it (confirmed before it went in the form):
+
+  dietary_restrictions       perception/fusion.py merge_perceptions
+                             unions saved restrictions with stated ones;
+                             tag-backed ones become corpus filters
+                             (search_recipes), ingredient-based ones are
+                             excluded in match_rank.
+  disliked_ingredients       match_rank: excluded by a whole-word matcher
+                             and ruled out as substitutes.
+  household_size             merge_perceptions: soft default for servings.
+  preferred_cook_time_minutes  merge_perceptions: soft default; ranking
+                             nudges toward it (never a hard filter).
+  protein_preference         merge_perceptions fallback; match_rank lifts
+                             recipes with that protein.
+  favourite_cuisines         seeds preference scores that match_rank and
+                             reasoning read (section 6).
+
+LEFT OUT ON PURPOSE.
+  cooking_skill and budget_sensitivity: stored on the server profile and
+    read by nothing (they only reach the model as a prompt line; see
+    EVALUATION.md known gap 2). Asking for data the system ignores is
+    worse than not asking. The ClientProfile schema forbids extra fields,
+    so sending them returns a 400 rather than being quietly accepted.
+  Ethnicity or any protected characteristic. Favourite cuisines carries
+    the useful signal without it.
+  Nutritional restrictions (low-carb, keto, low-sodium, low-fat, paleo).
+    diet.py classes them UNENFORCED, so offering them as a setting would
+    promise a filter that does not exist. Halal and kosher ARE offered
+    but labelled partial ("pork and alcohol only", "pork, shellfish, meat
+    with dairy only") because the system cannot verify slaughter or
+    certification.
+
+
+---------------------------------------------------------------------
+4. THE BACKEND
+---------------------------------------------------------------------
+
+4.1 client_profile.py.
+  ClientProfile (pydantic, extra="forbid"): all fields optional, with
+    limits (household 1-12, cook time 5-480, lists capped at 30 items of
+    at most 60 characters).
+  Restrictions are normalized through the existing
+    normalize_dietary_restriction ("Veggie" -> vegetarian, "no nuts" ->
+    nut-free). An UNKNOWN restriction raises a validation error. It is
+    rejected, never silently dropped, because quietly losing a safety rule
+    is the one failure this feature must not have.
+  apply_client_profile(base, client): returns a copy of the UserProfile
+    with the overlay applied. If the server profile could not be fetched
+    (base None) it starts from the same DEFAULT_PROFILE_VALUES the server
+    uses, so a failed fetch does not lose the stored restrictions.
+
+4.2 THE ENDPOINT. POST /api/recommend gains an optional `profile` form
+field holding the JSON. Malformed JSON, an unknown restriction or a
+disallowed field returns 400 `invalid_profile`. An empty profile ("{}")
+is treated as absent. The parsed profile goes to the background run and
+into run_recommendation(client_profile=...), then into state.
+
+4.3 NO SECOND MERGE PATH. There is one merge_perceptions call, one place
+the profile is fetched, one place the overlay is applied. A test confirms
+a stored restriction survives alongside a restriction the request itself
+states.
+
+4.4 SCORING HELPERS. scoring.py gained two small public functions
+(normalize_rating, pool_with_stated_rating) so the seeding maths lives
+beside the shrinkage it reuses, not in the new module.
+
+
+---------------------------------------------------------------------
+5. THE FRONTEND
+---------------------------------------------------------------------
+
+5.1 STORAGE (lib/browserProfile.ts). Two localStorage keys:
+  mealsight.profile.v1     the profile
+  mealsight.onboarding.v1  "done" once the flow was saved or skipped
+Every access is wrapped in try/catch: localStorage can throw (private
+windows, blocked site data) or be missing, and the app then behaves as if
+nothing is stored. sanitizeProfile runs on every read and write: unknown
+restriction names, wrong types and out-of-range numbers are dropped, so a
+stale or hand-edited entry can never make every request fail with a 400.
+An empty profile is not stored at all.
+
+5.2 PROVIDER AND CONTEXT. A small provider (same pattern as the backend
+status and active session providers) holds the profile and the onboarding
+status, with save, skip and clear. The context default (no provider, as in
+tests) is "nothing stored, onboarding done", so nothing is blocked.
+
+5.3 THE FLOW (Onboarding.tsx). THREE STEPS:
+  1. Food you avoid: dietary restrictions, disliked ingredients.
+  2. How you cook: household size, usual cook time, protein.
+  3. What you like: favourite cuisines.
+Why three: each step is one idea and fits one screen without scrolling.
+Fewer would put restrictions, a list editor, numbers and 24 cuisine
+checkboxes on one page; more would make a first visit feel like a form.
+Every field is optional. "Skip setup" is on every step and leaves without
+saving anything; "Save and continue" on the last step stores what was
+entered; both mark the flow done so it does not return. Home renders the
+flow instead of the inputs only when the status is "unseen" and the app is
+idle.
+
+5.4 THE SAME FIELDS EVERYWHERE. BrowserProfileFields.tsx defines the
+three field groups once and both the flow and the Profile page use them,
+so there is one definition of the form.
+
+5.5 THE PROFILE PAGE. Rewritten: a "Your preferences" section (the same
+fields, Save, and "Clear my preferences and start over", which removes the
+profile and the onboarding mark so the flow shows again), followed by the
+read-only, SHARED cuisine scores and taste insights computed on the
+server. The old editors for the shared server profile were removed, since
+leaving them would let any visitor edit the profile everyone is merged
+with. The inert cooking-skill and budget controls went with them.
+
+5.6 VISUAL LANGUAGE. No new primitives. Ticket for the flow, Well for
+inputs and the privacy note, the three existing button variants (ghost for
+Skip and Back, secondary, primary), diet-* tokens for the coloured dots on
+the dietary options that have one (vegetarian, vegan, pescatarian,
+dairy-free, gluten-free, nut-free). Dots are decoration; every option has
+its text label.
+
+5.7 WHAT IS SENT. profileToRequestField returns null when there is nothing
+to send (the field is then omitted) and otherwise a JSON object with only
+the non-empty fields.
+
+
+---------------------------------------------------------------------
+6. SEEDING CUISINE SCORES
+---------------------------------------------------------------------
+
+THE CONSTRAINT. A stated favourite is weaker evidence than a rated meal.
+The scoring layer already shrinks a mean toward 0.5 using
+PREFERENCE_SMOOTHING_PRIOR_WEIGHT (3.0). Reuse that, do not invent a
+second mechanism.
+
+THE VALUE. A stated favourite is ONE pseudo-rating of FOUR stars:
+  STATED_CUISINE_DATA_POINTS = 1
+  STATED_CUISINE_STARS = 4   (normalized 0.75)
+  score = (0.75 * 1 + 3 * 0.5) / (1 + 3) = 0.5625
+
+WHY 1. It is a single statement, not repeated evidence. data_points is the
+honest count of observations behind a score.
+WHY 4 STARS, NOT 5. One real 5-star meal gives 0.625. A stated favourite
+at 5 stars would score the same as one cooked-and-rated meal, which is not
+weaker. At 4 stars it is 0.5625: above neutral (it does nudge) but below
+one real rating, and two real ratings of 5 (0.70) outweigh it.
+
+WHEN SERVER DATA ALREADY EXISTS. The server's rated-meal history is shared.
+The stated value is pooled with it using the same shrinkage: the existing
+score is "unshrunk" back to the sum of its ratings (score * (n + 3) - 1.5),
+the stated rating is added as one more observation, and the pooled mean is
+shrunk again over n + 1. So the data_points shown become n + 1, and real
+evidence still dominates as it accumulates.
+
+NAME RESOLUTION. The browser sends "Indian"; canonical_cuisine_label maps
+it through the existing cuisine families to the corpus label "India", so it
+is the key the ranker looks up. The corpus labels mix demonyms and country
+names, which is why every comparison goes through that one module.
+
+
+---------------------------------------------------------------------
+7. PRIVACY AND THE SHARED-DATA WORDING
+---------------------------------------------------------------------
+
+PRIVACY. Nothing leaves the browser except inside a recommendation
+request that uses it. No analytics, no third parties, no extra network
+call. One line, shown in the flow and on the Profile page:
+  "Saved in this browser only (localStorage) and sent to the server only
+   with the recommendation requests that use it. No analytics, no third
+   parties."
+
+HONESTY ABOUT WHAT IS SHARED. Shown beside it:
+  "Your pantry, meal history and grocery list are not private to you: they
+   live on the server and are shared by everyone using this demo."
+Why: the profile now being private could imply that everything is. It is
+not, and a visitor adding pantry items or cooking meals changes what the
+next visitor sees. The Profile page also labels the cuisine scores as
+shared ("computed on the server from meals rated in this demo, by anyone")
+and says the ticked cuisines add a nudge for the visitor's requests only.
+
+A CAVEAT WORTH KNOWING. localStorage is per browser and per origin. It is
+not synced across devices, it is cleared with site data, and it is
+readable by any script on the same origin. That is acceptable for taste
+preferences; it would not be for anything sensitive.
+
+
+---------------------------------------------------------------------
+8. TESTS
+---------------------------------------------------------------------
+
+BACKEND (pytest, 18 new).
+  Overlay unit tests: unrecognized fields rejected; restrictions
+    normalized and unknown ones rejected; empty profile leaves the server
+    profile unchanged; lists unioned and scalars overridden; works when
+    the server profile fetch failed.
+  Seeding: a stated cuisine seeds a score with data_points 1 and 0.5625,
+    "Indian" lands on "India"; it is above neutral and below one real
+    5-star; real ratings outweigh it when pooled.
+  Merge node: a stored restriction reaches the merged request; it is not
+    lost when the request states others; no client profile leaves behaviour
+    unchanged; stored household size and cook time act as soft defaults
+    (max_cook_time_is_default stays true).
+  Real corpus: merge -> tag filters -> the real search over the seeded
+    recipes. The filtered set is non-empty, strictly smaller than the
+    unfiltered one, and every result is tagged vegetarian. (Skipped when
+    recipes.db is not seeded.)
+  API: the profile reaches the run, an empty one becomes None, and a
+    malformed or unknown one returns 400 invalid_profile.
+
+FRONTEND (vitest + jsdom, 10 new). The project had no frontend test
+runner; adding one for this was a deliberate, small step (vitest and
+jsdom as dev dependencies, "npm test" and a CI step).
+  Pure storage: no field nothing reads; unenforced restrictions not
+    offered; bad values dropped; a stored restriction round-trips and
+    appears in the request field; skipping sends nothing; a corrupted
+    entry reads as empty; clearing removes both keys.
+  Provider: the flow shows on a first visit and not on a returning one
+    (saved); not shown again after a skip, and a skip stores no profile;
+    clear removes the profile and starts the flow over.
+
+NOT COVERED BY AN AUTOMATED TEST. The onboarding screens' rendering and
+clicks (no component test harness) are covered by the one real browser
+run in section 9, not by a regression test.
+
+
+---------------------------------------------------------------------
+9. THE REAL RUN
+---------------------------------------------------------------------
+
+Method: the rebuilt Docker image (fresh seeded demo pantry, so no local
+data touched), Vite dev with its proxy to the backend, and headless Chrome
+driven over the DevTools protocol, starting from an empty browser profile.
+Observed:
+  first visit        "Set up your tastes", Step 1 of 3
+  action             ticked Vegetarian, Next, Next, Save and continue
+  localStorage       {"dietary_restrictions":["vegetarian"],...}
+  after save         "What's for dinner?"
+  reload             straight to "What's for dinner?" (returning browser)
+  request            POST body carried
+                     profile = {"dietary_restrictions":["vegetarian"]}
+  result             ~32 s; all 10 candidates were vegetarian dishes;
+                     the pick was Kumpir (vegetarian, gluten-free,
+                     nut-free)
+  control            same request, no profile: "Found 179 matching
+                     recipes"; with the stored restriction: "Found 51"
+The filter shows in the count (179 to 51), not in the pick: the demo
+pantry leans vegetarian, so the unfiltered pick was also vegetarian.
+
+---------------------------------------------------------------------
+10. MISTAKES AND NEAR-MISSES
+---------------------------------------------------------------------
+
+10.1 A FILE NAME CLASH. I created lib/browserProfile.ts and
+lib/browserProfile.tsx. The import "@/lib/browserProfile" resolves to the
+.ts, so the provider "had no exported member". Renamed the provider file
+browserProfileProvider.tsx. Lesson: a .ts and .tsx with the same stem in
+one folder is a trap.
+
+10.2 LINT-LENGTH CHURN. Several comment lines exceeded the 110-column
+limit and took a few passes to fix. Cosmetic, but a reminder to run the
+linter before the long test runs.
+
+10.3 A BSD sed SLIP. `sed -i` with no backup suffix fails on macOS; I used
+`sed -i ''`. A recurring environment detail, not a code issue.
+
+10.4 DESIGN CORRECTION WORTH NOTING. The first instinct for "override" was
+a replace for lists. Changing it to a union was deliberate: replacing
+would let a browser value cancel a server-side restriction, and "a stored
+restriction cannot be lost" is the property that matters. Union means the
+overlay can only add safety rules.
+
+10.5 AN INERT CONTROL LEFT BEHIND. Removing the shared-profile editors
+also removed the cooking-skill and budget selectors from the Profile page.
+Those controls did nothing, so dropping them is consistent with not asking
+for ignored data, but it is a visible change and should be called out.
+
+
+---------------------------------------------------------------------
+11. PRINCIPLES THIS PHASE DEMONSTRATES
+---------------------------------------------------------------------
+
+ - Prefer moving state to where it belongs over adding infrastructure.
+   Per-browser tastes need no accounts.
+ - One merge path. Inject at the existing seam instead of building a
+   parallel one that can drift.
+ - Safety rules only ever add. A union cannot lose a restriction;
+   a replace can.
+ - Reject, do not drop, what you cannot interpret. An unknown restriction
+   is an error, never a silent omission.
+ - Ask only for data the system uses. Removing two ignored fields was part
+   of the design.
+ - Do not offer what you do not enforce. Nutritional restrictions stay out
+   of the form for the same reason they are "not enforced" in the answer.
+ - Reuse the existing mechanism for weaker evidence (shrinkage) rather than
+   inventing a second weighting scheme.
+ - Be honest in the UI about what is private and what is shared.
+ - Make the default harmless: no profile, no field, no change.
+
+
+---------------------------------------------------------------------
+12. NUMBERS
+---------------------------------------------------------------------
+
+Stated cuisine: data_points 1, 4 stars (0.75), score 0.5625.
+One real 5-star meal: 0.625. Two real 5-star meals: 0.70.
+Prior weight: 3.0 (PREFERENCE_SMOOTHING_PRIOR_WEIGHT).
+Limits: household 1-12; cook time 5-480 min; lists up to 30 items of up
+  to 60 characters.
+Onboarding: 3 steps; 12 dietary options offered (5 nutritional ones
+  deliberately omitted); 24 cuisines.
+Real run: 179 matching recipes without the profile, 51 with vegetarian
+  stored; ~32 s per run; corpus 250 recipes, 115 tagged vegetarian.
+Tests: backend 989 -> 1007 passed; frontend 0 -> 10 tests.
+Fields: 6 included; cooking_skill and budget_sensitivity excluded.
+
+
+---------------------------------------------------------------------
+13. INTERVIEW QUESTIONS AND ANSWERS
+---------------------------------------------------------------------
+
+Q: Why not just add authentication?
+A: It would touch all three databases, the MCP servers and the deploy,
+   for a single-user portfolio demo. The profile is the only thing that
+   needed to differ per visitor, and it can ride with the request. I
+   documented what real multi-user would need in SCOPE_AND_TRADEOFFS.md.
+
+Q: Is that actually private?
+A: The profile is private to the browser. The pantry, meal history,
+   grocery list and learned cuisine scores are shared across visitors, and
+   the UI says so in the flow itself.
+
+Q: How do you make sure a stored dietary restriction can't be lost?
+A: The overlay is applied inside the existing merge node and unions lists
+   rather than replacing them, so it feeds the same restriction union and
+   deterministic backstop as server-side ones. An unrecognized restriction
+   is rejected with a 400 instead of dropped. There is a test that a stored
+   restriction survives alongside a stated one, and one that runs it
+   through the real corpus search.
+
+Q: Why is the overlay a union and not an override?
+A: An override lets a visitor cancel a server-side restriction. For safety
+   rules the only safe operation is to add.
+
+Q: How does a stated cuisine preference differ from a rated one?
+A: It is one four-star pseudo-rating, pushed through the same shrinkage
+   toward neutral. That gives 0.5625, below the 0.625 of one real
+   five-star meal, and real ratings outweigh it as they accumulate.
+
+Q: Why only those six fields?
+A: Each one is read by a specific piece of code. cooking_skill and
+   budget_sensitivity are stored but read by nothing, so asking for them
+   would be collecting data the system ignores. Nutritional restrictions
+   are left out because the system discloses them as unenforced.
+
+Q: Why is the onboarding three steps?
+A: One idea per screen without scrolling. One page was too dense for a
+   first visit; more steps would feel like a form. Every step is skippable
+   and everything is optional.
+
+Q: What happens if localStorage holds garbage?
+A: Reads sanitize everything: unknown restrictions, wrong types and
+   out-of-range numbers are dropped, so a bad entry reads as an empty
+   profile instead of making requests fail. A test covers it.
+
+Q: How did you verify it works for real?
+A: A real browser against the real backend, from an empty profile:
+   completed onboarding, checked localStorage, reloaded (no flow),
+   submitted a request and read the POST body. The matching recipe count
+   went from 179 to 51 and every candidate was vegetarian.
+
+Q: What are the limits?
+A: See section 14.
+
+
+---------------------------------------------------------------------
+14. WHAT NOT TO OVERCLAIM
+---------------------------------------------------------------------
+
+ - This is NOT user isolation. Only the taste profile is per browser.
+   The pantry, meal history, grocery list and rated-meal cuisine scores
+   are shared by every visitor.
+ - It is NOT synced. A different browser or device, or cleared site data,
+   means an empty profile and the flow shows again.
+ - The meal planner is not covered: it reads the server profile directly
+   and ignores the browser profile. Only single recommendations use it.
+ - A restriction saved on the shared SERVER profile (through the API, or
+   earlier) still applies to every visitor, because the overlay is a
+   union. The demo's server profile is empty by default, but a visitor
+   cannot remove one.
+ - Per-browser restrictions are only as good as the enforcement behind
+   them: halal and kosher are partial, nutritional restrictions are not
+   offered because they are unenforced.
+ - The cuisine nudge is mild by design (0.5625). Do not claim it
+   meaningfully steers recommendations; it breaks ties and slightly lifts.
+ - The pick in the real run was vegetarian with or without the profile.
+   The evidence of filtering is the candidate count (179 to 51), not the
+   chosen recipe.
+ - The onboarding screens have no automated rendering test; they were
+   verified once by hand-driven browser run.
+ - localStorage is readable by any script on the page's origin. Fine for
+   tastes, not for anything sensitive.
+ - Nothing here is deployed to Render or Vercel yet.

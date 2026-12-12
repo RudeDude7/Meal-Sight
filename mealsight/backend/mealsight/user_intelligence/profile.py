@@ -46,6 +46,16 @@ async def _read_cuisine_preferences(user_db: Database) -> tuple[dict[str, float]
     return collapse_cuisine_scores(scores, data_points)
 
 
+async def _read_recipe_ratings(user_db: Database) -> tuple[dict[str, float], dict[str, int]]:
+    rows = await user_db.fetch_all(
+        "SELECT value, score, data_points FROM preference_scores WHERE dimension = 'recipe'"
+    )
+    return (
+        {row["value"]: row["score"] for row in rows},
+        {row["value"]: row["data_points"] for row in rows},
+    )
+
+
 async def get_user_profile(user_db: Database | None = None) -> UserProfile:
     """Returns the full user profile, usable on a completely fresh
     database: any field never written through update_preferences comes
@@ -62,8 +72,11 @@ async def get_user_profile(user_db: Database | None = None) -> UserProfile:
     stored = await _read_stored_values(user_db)
     values = {**DEFAULT_PROFILE_VALUES, **stored}
     cuisine_preferences, cuisine_preference_data_points = await _read_cuisine_preferences(user_db)
+    recipe_ratings, recipe_rating_data_points = await _read_recipe_ratings(user_db)
     return UserProfile(
         **values,
         cuisine_preferences=cuisine_preferences,
         cuisine_preference_data_points=cuisine_preference_data_points,
+        recipe_ratings=recipe_ratings,
+        recipe_rating_data_points=recipe_rating_data_points,
     )

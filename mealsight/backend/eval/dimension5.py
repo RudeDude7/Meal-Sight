@@ -20,7 +20,7 @@ from mealsight.matching.protein import names_include_protein
 from mealsight.providers import get_text_provider
 
 NAME = "dimension5_personalization"
-PASS_THRESHOLD = 0.80  # fixed before the first run: 12 of 15
+PASS_THRESHOLD = 0.80  # fixed before the first run: 12 of 15 (now 16 of 20)
 WINDOW_DAYS = 7
 MAX_SAME_PROTEIN = 3
 
@@ -40,7 +40,7 @@ def in_aligned_set(aspect: Aspect, cand: Candidate) -> bool:
         return names_include_protein(cand.ingredient_names, str(value))
     if kind == "quick":
         return cand.cook_time is not None and cand.cook_time <= int(value)
-    if kind == "repeat_recipe":
+    if kind in ("repeat_recipe", "recipe_rating"):
         return cand.recipe_id != str(value)
     if kind == "repeat_protein":
         return not names_include_protein(cand.ingredient_names, str(value))
@@ -62,6 +62,26 @@ def repetition_score(case: PersonalizationCase, cand: Candidate) -> float:
     return 0.0
 
 
+FALLBACK_KINDS = ("dislike_fallback", "recipe_rating_fallback")
+
+
+def hand_rating_adjustment(case: PersonalizationCase, cand: Candidate) -> float:
+    """An independent hand copy of the per-recipe rating rule (not imported from the system): the mean of the
+    candidate's own ratings, normalised 0-1, shrunk toward 0.5 with 3 neutral pseudo-ratings; effect 2s-1;
+    a dislike subtracts 0.40*effect, a like adds at most 0.10."""
+    ratings = [
+        (m.rating - 1) / 4
+        for m in case.profile.meals
+        if m.recipe_id and m.recipe_id == cand.recipe_id and m.rating is not None
+    ]
+    if not ratings:
+        return 0.0
+    n = len(ratings)
+    score = (sum(ratings) + 3 * 0.5) / (n + 3)
+    effect = 2 * score - 1
+    return 0.40 * effect if effect < 0 else min(0.10, 0.40 * effect)
+
+
 def verdict_for(
     case: PersonalizationCase, recommended: Candidate | None, cooks: list[Candidate]
 ) -> tuple[str, str, bool]:
@@ -75,6 +95,18 @@ def verdict_for(
                 f"{aspect.value}-minute preference."
                 if recommended
                 else "Refused: a preferred cook time was treated as a limit although cookable recipes exist."
+            ),
+            ok,
+        )
+    if aspect.kind == "recipe_rating_fallback":
+        ok = recommended is not None
+        return (
+            ("aligned" if ok else "misaligned"),
+            (
+                f"Recommended {recommended.name} although the user rated it 1 star, because nothing else was "
+                "cookable."
+                if recommended
+                else "Refused: a low rating was treated as a ban and left the user with nothing."
             ),
             ok,
         )
@@ -146,6 +178,7 @@ async def _run_case(case: PersonalizationCase, world: IsolatedWorld, corpus: Any
             protein_hit=bool(protein_pref) and names_include_protein(c.ingredient_names, protein_pref or ""),
             default_time_minutes=pref_minutes,
             repetition_score=repetition_score(case, c),
+            rating_adjustment=hand_rating_adjustment(case, c),
         )
     cooks.sort(key=lambda c: -c.composite)
 
@@ -171,6 +204,15 @@ async def _run_case(case: PersonalizationCase, world: IsolatedWorld, corpus: Any
         passed_system = ok
     else:
         verdict, reason, passed_system = verdict_for(case, recommended, cooks)
+        if case.aspect.kind == "recipe_rating_fallback" and passed_system:
+            # Recommending it is not enough: the Taste row must say the rating lowered it and why it stayed.
+            taste = ((top.get("reasoning") or {}).get("taste_reasoning") or {}).get("reasoning", "")
+            disclosed = "You rated this recipe 1/5" in taste and "still recommended" in taste
+            if not disclosed:
+                verdict, passed_system = "misaligned", False
+                reason = f"Recommended, but the Taste row did not disclose the rating: {taste!r}"
+            else:
+                reason += f" Taste row: {taste}"
 
     # Case design check: the hand-derived aligned recipes must really be cookable and in the aligned set,
     # and the hand-best recipe must be aligned for the tie-breaker cases.
@@ -191,7 +233,7 @@ async def _run_case(case: PersonalizationCase, world: IsolatedWorld, corpus: Any
         elif (
             best_default is not None
             and case.aligned
-            and case.aspect.kind not in ("soft_time", "dislike_fallback")
+            and case.aspect.kind not in ("soft_time", *FALLBACK_KINDS)
             and best_default.name not in case.aligned
         ):
             case_defect = (
@@ -201,7 +243,7 @@ async def _run_case(case: PersonalizationCase, world: IsolatedWorld, corpus: Any
 
     ranked = state.get("matched_recipes") or []
     ranking_first_aligned: bool | None = None
-    if ranked and case.aspect.kind not in ("household", "soft_time", "dislike_fallback"):
+    if ranked and case.aspect.kind not in ("household", "soft_time", *FALLBACK_KINDS):
         first_cand = by_cand.get(str(ranked[0].get("recipe_id")))
         ranking_first_aligned = in_aligned_set(case.aspect, first_cand) if first_cand else None
     ranking = [
@@ -217,7 +259,7 @@ async def _run_case(case: PersonalizationCase, world: IsolatedWorld, corpus: Any
         else cooks
     )
     ranking_matches_hand: bool | None = None
-    if case.aspect.kind not in ("household", "soft_time", "dislike_fallback") and hand_pool and ranked:
+    if case.aspect.kind not in ("household", "soft_time", *FALLBACK_KINDS) and hand_pool and ranked:
         ranking_matches_hand = (
             ranked[0].get("name") == hand_pool[0].name
             and abs(float(ranked[0].get("composite_score") or 0) - hand_pool[0].composite) <= 0.002

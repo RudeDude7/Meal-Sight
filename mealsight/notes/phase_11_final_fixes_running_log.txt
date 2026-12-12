@@ -12,20 +12,21 @@ copies: section 3 (numbers), section 4 (open items: strike or delete what is don
 section 5 (what the recorded evaluation scores describe). Keep entries short; if one
 needs a page, give it its own notes file and leave a pointer here.
 
-Last updated: 2026-12-11 (entries 1-15).
+Last updated: 2026-12-12 (entries 1-18).
 
 
 ---------------------------------------------------------------------
 1. WHERE THINGS STAND (read this first)
 ---------------------------------------------------------------------
 
- - Backend tests 1049 passed; ruff and mypy --strict clean; frontend typecheck, lint,
-   10 tests, build all pass.
- - Everything below is uncommitted unless an entry says otherwise.
- - Only Dimension 3 of the evaluation has been re-measured since the corpus, matcher
-   and demo pantry changed. Dimensions 2, 4, 5 describe the old system (section 5).
- - The local dev pantry is the earlier 64-row reset, not the 90-row fixture; the dev
-   server is stopped.
+ - Backend tests 1095 passed; ruff and mypy --strict clean (163 files); frontend typecheck,
+   lint, prettier check, 17 tests, build all pass (as of entry 18).
+ - Last commit: 404445f (the full re-baseline and the D1 tolerance, entries 13-15). Entries 16-18
+   (freshness wording, recipe steps, trace collapse, rating feedback, D5 cases, prettier, docs)
+   are UNCOMMITTED.
+ - All five evaluation dimensions describe the current system (section 5).
+ - The user's dev server (port 8000) runs old backend code: restart it to pick up entries 16-18.
+   Their local pantry is 82 rows (8 items consumed through the UI), not drift.
 
 
 ---------------------------------------------------------------------
@@ -161,7 +162,11 @@ Last updated: 2026-12-11 (entries 1-15).
                                  rule) -> 68 (after enrichment); vegetarian 9 -> 3 -> 33
  Biggest staple unlocks ........ eggs 26 (38% of the cookable set), garlic 13,
                                  chicken stock 7, lemon 6, baking powder 6
- Backend tests ................. 989 -> 1007 -> 1034 -> 1049
+ Backend tests ................. 989 -> 1007 -> 1034 -> 1049 -> 1054 -> 1068 -> 1095
+ Recipe steps .................. 1412 -> 2946 (single-step recipes 6 -> 1); snapshot sha 628eb8fa9435 ->
+                                 21f7505d4205; eval recipe_corpus hash unchanged
+ Ranking weights hash .......... 32fdb421c1d2 -> 88efd6a108e6
+ D1 tolerance .................. 0.010 -> 0.035;  D5 cases 18 -> 20
 
 
 ---------------------------------------------------------------------
@@ -177,9 +182,12 @@ Last updated: 2026-12-11 (entries 1-15).
    [Done 2026-12-11 via run_1797042539 + run_1797045392, entry 14.]
  - Local dev pantry is 90 rows (reset before the eval runs).
  - KNOWN_ISSUES #4 (water), #5 (wrong tags/cook times) and the first three entries unfixed.
- - Meal planner ignores the browser profile (reads the server profile only).
- - Nothing deployed to Render or Vercel since these changes; CI not yet run on them.
- - Everything above uncommitted.
+ - Meal planner ignores the browser profile AND per-recipe ratings (KNOWN_ISSUES #6).
+ - Decide whether to widen nothing else: D1 tolerance is 0.035; the provider-side model change that
+   could have moved D1 0.488 -> 0.462 is unproven.
+ - Nothing deployed to Render or Vercel since these changes; CI not yet run on them (a new
+   `npm run format:check` step is in the frontend job).
+ - Entries 16-18 uncommitted.
 
 
 ---------------------------------------------------------------------
@@ -207,14 +215,77 @@ Last updated: 2026-12-11 (entries 1-15).
 
 
 ---------------------------------------------------------------------
+16. FRESHNESS WORDING, RECIPE STEPS, TRACE COLLAPSE (2026-12-12)
+---------------------------------------------------------------------
+ - Freshness dimension (agent/reasoning_facts.py) now has three states: uses expiring items;
+   items expiring but unused ("Tradeoff: close to expiring in your pantry: ..."); nothing
+   expiring ("did not influence this choice"). Nutrition/variety/taste "not applicable" text
+   reworded to say what the absence means; the UI's generic "not a factor this time" suffix is gone.
+ - Recipe steps: seed/recipe_parsing.split_long_step splits paragraphs over 45 words on sentence
+   boundaries (not inside numbers, ranges, "tbsp.", asides). Snapshot transformed with
+   `python -m mealsight.seed.snapshot resplit` (179 of 250 recipes, 1412 -> 2946 steps; single-step
+   recipes 6 -> 1). Cook times still use the PARAGRAPH count, so they did not move. Snapshot sha
+   628eb8fa9435 -> changed; eval recipe_corpus hash 98dc361f9ff2 UNCHANGED (it does not hash steps).
+ - Frontend: ProcessingTrace collapses the pipeline view and live feed to "Completed in Xs across N
+   steps" on success; expanded while running and on error; no animation; not remembered across runs.
+ - Per-recipe rating feedback: was design-only here; implemented afterwards, see entries 17 and 18.
+ - The user's dev server (port 8000, started before these changes) needs a restart to show the new
+   freshness wording; the frontend changes hot-reload.
+
+
+---------------------------------------------------------------------
+17. PER-RECIPE RATING FEEDBACK (2026-12-12)
+---------------------------------------------------------------------
+ - Implemented as designed: ratings of the exact recipe, same shrinkage as cuisine (preference_scores
+   dimension 'recipe'); ranking term -0.40*effect for dislikes, at most +0.10 for likes; no decay; no UI
+   badge (the Taste row discloses it). Guard in reason.py: the model may not pick a 1-star recipe over a
+   cookable unrated one. match_rank keeps the best cookable recipe inside the top-5 window.
+ - recipes.average_rating / times_recommended stay unused (documented in recipes.sql; a test forbids writes).
+ - D5 now 20 cases (d5_19, d5_20), 20/20, run_1797091245. ranking_weights 32fdb421c1d2 -> 88efd6a108e6.
+ - Pantry 82 rows: fresh fixture load reproduces 90 rows / f23f3314d453; live differs by exactly the 8 items
+   in consumption_log (UI use), nothing else. The 6 "dried/ground" renames are canonicalisation by design.
+ - Prettier: 5 files reformatted; CI now runs `npm run format:check`.
+ - Known issue #6: the meal planner ignores recipe ratings.
+
+
+---------------------------------------------------------------------
+18. RATING FEEDBACK: RESULTS, BASELINE, DOCS (2026-12-12, after entry 17)
+---------------------------------------------------------------------
+ - Live before/after (real pipeline and models, on a COPY of the data; the user's DBs untouched).
+   Chakchouka rated 1 star, meal dated 40 days ago so only the rating moves: composite 0.7705
+   (rank 1, chosen) -> 0.6705 (rank 4); Boulangere Potatoes chosen instead. A first attempt dated
+   the meal today and dropped it 0.20: rating -0.10 PLUS the exact-repeat penalty -0.10 (they stack).
+ - d5_20 (the only cookable recipe is the 1-star one) recommended it anyway; Taste row: "You rated this
+   recipe 1/5. That lowered its ranking, but no other recipe among the 10 considered can be cooked
+   right now, so it is still recommended."
+ - D5: 20/20 (run_1797091245), ranking matched the hand count 15/15. Baseline refreshed for D5 only
+   (case_count 20, tolerance unchanged at 0.06). The scorecard saw the user's 82-row pantry, which D5
+   does not read, so the top-level pantry provenance was kept at the 90-row fixture and D5's measured_in
+   pantry fields were nulled with a note. D1-D4 not re-run: with no ratings the new term adds exactly 0.
+ - Gate: ranking_weights 32fdb421c1d2 -> 88efd6a108e6 is a NOTE (passes). --strict-data fails only on the
+   local 82-row pantry hash, not on the weights.
+ - Pantry check: a fresh load_demo_pantry into a scratch DB gives 90 rows, hash f23f3314d453 (= baseline).
+   Live pantry = that minus exactly 8 items in consumption_log at 14:42-14:43 UTC (UI use).
+ - Prettier: the 5 files differed only in line wrapping. Cause: eslint-config-prettier disables style
+   rules and nothing ran prettier. Fixed by formatting + CI step; job name left unchanged on purpose
+   (renaming could break a required-check rule).
+ - Tests changed: test_extra_cases_are_a_note_not_a_failure (20 was now the baseline; uses 25).
+   New: 24 deterministic rating tests + 3 D5 scorer tests; test_recipe_ratings.py includes a source scan
+   that forbids writes to the recipes table outside seed/.
+ - Docs: SCOPE_AND_TRADEOFFS ("How ratings shape recommendations"), EVALUATION (3a, D5 20 cases),
+   README (152 cases, D5 20), eval/README, KNOWN_ISSUES #6, recipes.sql column comment.
+
+
+---------------------------------------------------------------------
 5. WHAT THE RECORDED EVALUATION SCORES DESCRIBE
 ---------------------------------------------------------------------
 
- All five describe the CURRENT system (corpus 98dc361f9ff2, gap rule, 90-row pantry) since
- the 2026-12-11 full re-baseline (entry 14). D1 0.462, D2 1.000, D3 1.000, D4 0.933,
- D5 1.000. D1/2/3/5 from run_1797042539, D4 from run_1797045392. Each baseline entry
- carries measured_in (run, corpus, fixture, rows). Older scores in EVALUATION.md
- section 3 are history only.
+ All five describe the CURRENT system (corpus 98dc361f9ff2, gap rule, 90-row pantry) since the
+ 2026-12-11 full re-baseline (entry 14), plus rating feedback for D5 (entry 18).
+ D1 0.462, D2 1.000, D3 1.000, D4 0.933, D5 1.000 (20 cases).
+ D1/2/3 from run_1797042539, D4 from run_1797045392, D5 from run_1797091245. Each baseline entry
+ carries measured_in (run, corpus, fixture, rows). D2 and D4 predate the rating term (it adds 0
+ without ratings). Older scores in EVALUATION.md section 3 are history only.
 
 
 ---------------------------------------------------------------------

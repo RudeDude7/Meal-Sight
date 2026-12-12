@@ -32,7 +32,11 @@ function deriveStepStates(messages: WSMessage[]): Map<string, StepState> {
     if (message.type === 'node_start') {
       // A node_start carrying `detail` is a progress update for a node that is already running: keep the
       // latest one only, so a 30-second wait is one line whose text changes, not thirty lines.
-      states.set(message.node, { status: 'active', durationMs: null, detail: message.detail ?? null })
+      states.set(message.node, {
+        status: 'active',
+        durationMs: null,
+        detail: message.detail ?? null,
+      })
     } else if (message.type === 'node_complete') {
       states.set(message.node, { status: 'done', durationMs: message.duration_ms, detail: null })
     }
@@ -49,6 +53,8 @@ function formatDuration(durationMs: number): string {
 
 interface PipelineProgressProps {
   messages: WSMessage[]
+  /** False for a settled, already-finished log: its Strips must not replay an arrival animation. */
+  animateIn?: boolean
 }
 
 /**
@@ -63,7 +69,7 @@ interface PipelineProgressProps {
  * old bounce-dots used to be — that data is genuine and worth keeping,
  * the animated dots were not.
  */
-export function PipelineProgress({ messages }: PipelineProgressProps) {
+export function PipelineProgress({ messages, animateIn = true }: PipelineProgressProps) {
   const stepStates = deriveStepStates(messages)
   const started = PIPELINE_STEPS.filter(({ node }) => stepStates.has(node))
 
@@ -77,12 +83,15 @@ export function PipelineProgress({ messages }: PipelineProgressProps) {
         return (
           <Strip
             key={node}
+            animateIn={animateIn}
             timestamp={
               state.status === 'done' && state.durationMs !== null
                 ? formatDuration(state.durationMs)
                 : '…'
             }
-            message={state.status === 'active' && state.detail ? `${label} — ${state.detail}` : label}
+            message={
+              state.status === 'active' && state.detail ? `${label} — ${state.detail}` : label
+            }
           />
         )
       })}

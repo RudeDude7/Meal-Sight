@@ -54,6 +54,7 @@ export interface TopRecommendation {
   invalid_model_choice?: boolean
   invalid_choice_reason?: string
   overrode_uncookable_choice?: boolean
+  overrode_disliked_choice?: boolean
   model_chosen_recipe_id?: string
 }
 

@@ -11,7 +11,7 @@ from datetime import date as date_
 from datetime import datetime
 from typing import Any, Literal
 
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, Field
 
 CookingSkill = Literal["beginner", "intermediate", "advanced"]
 BudgetSensitivity = Literal["budget", "moderate", "flexible"]
@@ -58,6 +58,11 @@ class UserProfile(BaseModel):
     # score} mapping (mealsight.agent.nodes.reason's own prompt builder,
     # for one) needs to change at all.
     cuisine_preference_data_points: dict[str, int]
+    # Per-recipe feedback: recipe_id -> shrunk score (0-1, same shrinkage as the cuisine scores) and the
+    # number of real ratings behind it. Empty until a cooked meal of that exact recipe has been rated. User
+    # data, so it lives here and never in recipes.db (the reference corpus).
+    recipe_ratings: dict[str, float] = Field(default_factory=dict)
+    recipe_rating_data_points: dict[str, int] = Field(default_factory=dict)
 
 
 class MealRecord(BaseModel):

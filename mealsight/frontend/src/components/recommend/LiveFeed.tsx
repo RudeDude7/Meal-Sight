@@ -31,6 +31,8 @@ function formatClockTime(isoTimestamp: string): string {
 
 interface LiveFeedProps {
   messages: WSMessage[]
+  /** False for a settled, already-finished log: its Strips must not replay an arrival animation. */
+  animateIn?: boolean
 }
 
 /**
@@ -46,7 +48,7 @@ interface LiveFeedProps {
  * (a signal-negative block, not a printed log line), so a stream error
  * appearing a second time as a Strip here would just be a duplicate.
  */
-export function LiveFeed({ messages }: LiveFeedProps) {
+export function LiveFeed({ messages, animateIn = true }: LiveFeedProps) {
   const modalityStatuses = latestPerModality(messages)
   const recipeMatches = dedupedRecipeMatches(messages)
 
@@ -61,6 +63,7 @@ export function LiveFeed({ messages }: LiveFeedProps) {
             {modalityStatuses.map((message) => (
               <Strip
                 key={message.modality}
+                animateIn={animateIn}
                 timestamp={formatClockTime(message.timestamp)}
                 message={`${MODALITY_LABEL[message.modality]}: ${message.message}`}
               />
@@ -82,6 +85,7 @@ export function LiveFeed({ messages }: LiveFeedProps) {
               return (
                 <Strip
                   key={match.recipe_id}
+                  animateIn={animateIn}
                   timestamp={formatClockTime(match.timestamp)}
                   message={`${match.name ?? match.recipe_id}${detail ? ` — ${detail}` : ''}`}
                 />

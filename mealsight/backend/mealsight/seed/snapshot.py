@@ -12,6 +12,8 @@ Regenerate (only when the corpus is meant to change, and then re-derive the Dime
 update eval/baseline/baseline.json in the same change):
 
     uv run python -m mealsight.seed.snapshot export
+
+`resplit` rewrites only each recipe's `steps` (long paragraphs split on sentences); see split_long_step.
 """
 
 from __future__ import annotations
@@ -106,6 +108,27 @@ def dedupe_snapshot(path: Path | None = None) -> dict[str, Any]:
     }
 
 
+def resplit_snapshot(path: Path | None = None) -> dict[str, Any]:
+    """Applies split_long_step to every step of every row of the committed snapshot and rewrites it with a
+    fresh digest. Like dedupe_snapshot this transforms the pinned rows and does not re-fetch. Only `steps`
+    changes: cook times, ingredients and tags are left exactly as they were. Returns the impact."""
+    from mealsight.seed.recipe_parsing import split_long_step
+
+    target = path or snapshot_path()
+    payload = json.loads(target.read_text())
+    rows: list[dict[str, Any]] = payload["recipes"]
+    changed: list[dict[str, Any]] = []
+    for row in rows:
+        before = json.loads(row["steps"])
+        after = [piece for step in before for piece in split_long_step(step)]
+        if after != before:
+            changed.append({"id": row["id"], "name": row["name"], "before": len(before), "after": len(after)})
+            row["steps"] = json.dumps(after)
+    payload["_meta"]["sha256"] = digest_rows(rows)
+    target.write_text(json.dumps(payload, indent=1, ensure_ascii=False) + "\n")
+    return {"recipes_changed": len(changed), "changed": changed, "sha256": payload["_meta"]["sha256"]}
+
+
 async def _main(action: str) -> int:
     db = get_recipe_db()
     try:
@@ -122,10 +145,14 @@ async def _main(action: str) -> int:
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("action", choices=["export", "load", "dedupe"])
+    parser.add_argument("action", choices=["export", "load", "dedupe", "resplit"])
     action = parser.parse_args().action
     if action == "dedupe":
         impact = dedupe_snapshot()
+        print(json.dumps({k: v for k, v in impact.items() if k != "changed"}))
+        return 0
+    if action == "resplit":
+        impact = resplit_snapshot()
         print(json.dumps({k: v for k, v in impact.items() if k != "changed"}))
         return 0
     return asyncio.run(_main(action))

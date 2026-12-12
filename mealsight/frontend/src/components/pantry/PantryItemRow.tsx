@@ -43,7 +43,13 @@ interface PantryItemRowProps {
  * out both end up deducting the pantry row, but only Throw out records
  * WHY, which is what feeds get_waste_stats' own insights.
  */
-export function PantryItemRow({ item, expiring, onAdjustQuantity, onRemove, onWaste }: PantryItemRowProps) {
+export function PantryItemRow({
+  item,
+  expiring,
+  onAdjustQuantity,
+  onRemove,
+  onWaste,
+}: PantryItemRowProps) {
   const [quantityDraft, setQuantityDraft] = useState(String(item.quantity ?? ''))
   const [saving, setSaving] = useState(false)
   const [confirmingRemove, setConfirmingRemove] = useState(false)
@@ -146,7 +152,9 @@ export function PantryItemRow({ item, expiring, onAdjustQuantity, onRemove, onWa
 
           {confirmingWaste && (
             <div className="flex items-center gap-2">
-              <span className="text-label text-ink-600">Log as wasted (expired) and remove it?</span>
+              <span className="text-label text-ink-600">
+                Log as wasted (expired) and remove it?
+              </span>
               <Button
                 variant="secondary"
                 className="border-signal-negative text-signal-negative hover:bg-signal-negative/10"

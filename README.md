@@ -100,7 +100,7 @@ Nearly all of the 64 seconds is rate-limit waiting (in an earlier run of the sam
 
 ## Evaluation
 
-Five dimensions, 150 cases. Thresholds were fixed before each dimension's first run and never changed. Expected answers were derived by hand before running the system (later corrections are dated and documented). Dimensions 4 and 5 run on throwaway databases, with the real ones hashed before and after.
+Five dimensions, 152 cases. Thresholds were fixed before each dimension's first run and never changed. Expected answers were derived by hand before running the system (later corrections are dated and documented). Dimensions 4 and 5 run on throwaway databases, with the real ones hashed before and after.
 
 | # | Dimension | Cases | Score | Threshold | Result |
 |---|---|---|---|---|---|
@@ -108,7 +108,7 @@ Five dimensions, 150 cases. Thresholds were fixed before each dimension's first 
 | 2 | Constraint satisfaction | 55 | 1.000 | 1.00 hard, 0.50 soft | PASS |
 | 3 | Match accuracy (no model calls) | 32 | 1.000 | 1.00 | PASS |
 | 4 | Freshness prioritization | 15 | 0.933 | 0.80 | PASS |
-| 5 | Personalization | 18 | 1.000 | 0.80 | PASS |
+| 5 | Personalization | 20 | 1.000 | 0.80 | PASS |
 
 **Why Dimension 1 fails.** The 0.60 threshold was set against `mistral-medium-2505` (mean F1 0.64). Mistral retired that model and the medium tier is unavailable on this account's free plan. The best reachable replacement, `ministral-8b-2512`, scores about 0.49 to 0.55 depending on the scorer, and a prompt comparison showed the gap is the model tier, not the wording. Caveats, including that Dimension 2 was re-baselined after its first run (20/30), are in [docs/EVALUATION.md](mealsight/docs/EVALUATION.md).
 

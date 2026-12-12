@@ -113,7 +113,7 @@ def test_silently_dropped_cases_or_a_missing_dimension_fail() -> None:
 
 
 def test_extra_cases_are_a_note_not_a_failure() -> None:
-    report = compare(_scorecard(**{D5: {"case_count": 20}}), BASELINE)
+    report = compare(_scorecard(**{D5: {"case_count": 25}}), BASELINE)
     assert report.passed and any("refresh it" in n for n in report.notes)
 
 

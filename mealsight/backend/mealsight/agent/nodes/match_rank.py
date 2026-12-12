@@ -93,6 +93,21 @@ CUISINE_PREFERENCE_WEIGHT = 0.15
 # Subtracted: how repetitive check_repetition says this recipe would be.
 REPETITION_PENALTY_WEIGHT = 0.10
 
+# Per-recipe feedback: how a rating of this exact recipe moves its composite. The recipe's score is the same
+# shrunk mean the cuisine scores use (one rating counts a quarter as much as the neutral prior), mapped to
+# e = 2 * score - 1 in [-1, 1]. Dislikes subtract up to RECIPE_DISLIKE_WEIGHT (a single 1-star: e = -0.25, so
+# -0.10; many 1-stars approach -0.40). Likes add at most RECIPE_LIKE_WEIGHT, so a loved dish cooked this week
+# can never beat its own exact-repeat penalty (REPETITION_PENALTY_WEIGHT * 1.0 = 0.10). Asymmetric on purpose:
+# recommending a disliked meal costs more than missing a loved one. No time decay: re-rating is the way back.
+# Both stay far below CRITICAL_MISSING_PENALTY, and the term only re-orders what the hard filters left, so it
+# can neither lift an uncookable recipe over a cookable one nor bring back one a constraint removed.
+RECIPE_DISLIKE_WEIGHT = 0.40
+RECIPE_LIKE_WEIGHT = 0.10
+
+# A recipe whose adjustment is at or below this (a single 1-star reaches it exactly) is "disliked" for the
+# reasoning step's guard: the model may not choose it over a cookable candidate that is not.
+RECIPE_GUARD_ADJUSTMENT = -0.10
+
 # Neutral score for a cuisine the user has no recorded preference for —
 # absence of data isn't evidence of dislike.
 NEUTRAL_CUISINE_SCORE = 0.5
@@ -141,6 +156,16 @@ PROTEIN_PREFERENCE_WEIGHT = 0.15
 DEFAULT_TIME_FIT_WEIGHT = 0.15
 
 
+def recipe_rating_adjustment(score: float | None) -> float:
+    """The composite adjustment for a recipe's shrunk rating score (None, or an unrated recipe: 0.0)."""
+    if score is None:
+        return 0.0
+    effect = 2 * score - 1
+    if effect < 0:
+        return RECIPE_DISLIKE_WEIGHT * effect
+    return min(RECIPE_LIKE_WEIGHT, RECIPE_DISLIKE_WEIGHT * effect)
+
+
 def _composite_score(
     match_score: float,
     uses_expiring_ingredient: bool,
@@ -149,8 +174,10 @@ def _composite_score(
     has_critical_missing: bool,
     protein_lift: bool = False,
     time_fit: bool = False,
+    rating_adjustment: float = 0.0,
 ) -> float:
     score = INGREDIENT_MATCH_WEIGHT * match_score
+    score += rating_adjustment
     if time_fit:
         score += DEFAULT_TIME_FIT_WEIGHT
     if protein_lift:
@@ -293,6 +320,8 @@ async def match_rank(state: MealSightState, runtime: Runtime[AgentContext]) -> d
     }
     user_profile = state.get("user_profile") or {}
     cuisine_preferences = user_profile.get("cuisine_preferences") or {}
+    recipe_ratings: dict[str, Any] = user_profile.get("recipe_ratings") or {}
+    recipe_rating_points: dict[str, Any] = user_profile.get("recipe_rating_data_points") or {}
     # Saved dislikes are enforced in code, not by hoping the model reads a prompt line (see below).
     disliked_terms = [str(d) for d in (user_profile.get("disliked_ingredients") or []) if d]
     servings = getattr(unified, "servings", None) if unified is not None else None
@@ -360,6 +389,17 @@ async def match_rank(state: MealSightState, runtime: Runtime[AgentContext]) -> d
                     "match_summary": match_data.get("summary"),
                     "uses_expiring_ingredient": uses_expiring,
                     "cuisine_score": cuisine_score,
+                    "rating_adjustment": recipe_rating_adjustment(
+                        float(recipe_ratings[recipe_id]) if recipe_id in recipe_ratings else None
+                    ),
+                    "recipe_rating": (
+                        {
+                            "score": float(recipe_ratings[recipe_id]),
+                            "data_points": int(recipe_rating_points.get(recipe_id, 0)),
+                        }
+                        if recipe_id in recipe_ratings
+                        else None
+                    ),
                     "repetition_score": 0.0,
                     "repetition_recommendation": None,
                     "unverified_ingredient_matches": _unverified_only_matches(
@@ -405,6 +445,7 @@ async def match_rank(state: MealSightState, runtime: Runtime[AgentContext]) -> d
                 bool(critical_missing),
                 protein_lift=bool(entry["protein_match"]) and bool(entry["can_cook"]),
                 time_fit=entry["time_fit"],
+                rating_adjustment=entry["rating_adjustment"],
             )
             if stream is not None:
                 stream.emit(
@@ -467,11 +508,29 @@ async def match_rank(state: MealSightState, runtime: Runtime[AgentContext]) -> d
                 bool(entry["critical_missing"]),
                 protein_lift=bool(entry["protein_match"]) and bool(entry["can_cook"]),
                 time_fit=entry["time_fit"],
+                rating_adjustment=entry["rating_adjustment"],
             )
         if repetition_tier:
             messages.append(f"[{NODE_NAME}] Checked recent-repetition for the top {len(repetition_tier)}.")
 
         scored.sort(key=lambda r: r["composite_score"], reverse=True)
+
+        # The reasoning step sees only the top NUTRITION_TOP_K and says "nothing is cookable" if none of
+        # them is. Ranking is one composite across cookable and uncookable recipes, so a cookable recipe the
+        # user's own rating pushed down could fall out of that window behind uncookable ones. Keep the best
+        # cookable one in view: a disliked recipe stays recommendable when nothing else can be cooked.
+        if len(scored) > NUTRITION_TOP_K and not any(e.get("can_cook") for e in scored[:NUTRITION_TOP_K]):
+            best = next((i for i, e in enumerate(scored) if e.get("can_cook")), None)
+            if best is not None:
+                scored.insert(NUTRITION_TOP_K - 1, scored.pop(best))
+
+        rated = [e for e in scored if e.get("rating_adjustment")]
+        if rated:
+            messages.append(
+                f"[{NODE_NAME}] Your past ratings adjusted {len(rated)} candidate(s): "
+                + "; ".join(f"{e.get('name')} ({e['rating_adjustment']:+.2f})" for e in rated[:5])
+                + "."
+            )
 
         nutrition_tier = scored[:NUTRITION_TOP_K]
         for entry in nutrition_tier:

@@ -160,8 +160,8 @@ export function MealPlan() {
     <section className="rounded-sm bg-paper-raised p-8">
       <h1 className="text-title text-ink-900">Meal Plan</h1>
       <p className="mt-2 text-body-lg text-ink-600">
-        A day-by-day plan built to reuse what's already in your pantry, use up what's expiring
-        soon, and minimize how many new ingredients you have to buy.
+        A day-by-day plan built to reuse what's already in your pantry, use up what's expiring soon,
+        and minimize how many new ingredients you have to buy.
       </p>
 
       <div className="mt-6 flex flex-wrap items-end gap-3 rounded-sm bg-paper-1 p-4 shadow-well">
@@ -311,7 +311,12 @@ export function MealPlan() {
                       <h3 className="text-heading capitalize text-ink-900">{section.section}</h3>
                       <ul className="mt-2 flex flex-col divide-y divide-ink-900/10">
                         {section.items.map((item) => (
-                          <GroceryItemRow key={item.name} item={item} checked={false} onToggle={() => {}} />
+                          <GroceryItemRow
+                            key={item.name}
+                            item={item}
+                            checked={false}
+                            onToggle={() => {}}
+                          />
                         ))}
                       </ul>
                     </Ticket>

@@ -4,10 +4,9 @@ import { postRecommend } from '@/api/recommend'
 import { ApiError } from '@/api/client'
 import { Button } from '@/components/primitives/Button'
 import { DemoNotice } from '@/components/recommend/DemoNotice'
-import { LiveFeed } from '@/components/recommend/LiveFeed'
 import { Onboarding } from '@/components/onboarding/Onboarding'
 import { PhotoInput } from '@/components/recommend/PhotoInput'
-import { PipelineProgress } from '@/components/recommend/PipelineProgress'
+import { ProcessingTrace } from '@/components/recommend/ProcessingTrace'
 import { RecommendationResultView } from '@/components/recommend/result/RecommendationResultView'
 import { TextInput } from '@/components/recommend/TextInput'
 import { VoiceInput } from '@/components/recommend/VoiceInput'
@@ -174,12 +173,14 @@ export function Home() {
             )}
           </div>
 
+          {/* Keyed by session: a new run starts a fresh trace, collapsed state and all. */}
           <div className="mt-4">
-            <PipelineProgress messages={ws.messages} />
-          </div>
-
-          <div className="mt-4">
-            <LiveFeed messages={ws.messages} />
+            <ProcessingTrace
+              key={sessionId}
+              messages={ws.messages}
+              running={appState === 'streaming'}
+              completed={appState === 'complete'}
+            />
           </div>
 
           {appState === 'error' && ws.error && (

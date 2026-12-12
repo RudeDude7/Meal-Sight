@@ -138,7 +138,7 @@ async def _write_dimension_scores(
 async def recompute_preference_scores(
     user_db: Database | None = None, recipe_db: Database | None = None
 ) -> None:
-    """Recomputes both dimension='cuisine' and dimension='protein' rows
+    """Recomputes the dimension='cuisine', 'protein' and 'recipe' rows
     in preference_scores from EVERY currently-rated meal in meal_history.
 
     cuisine comes straight from meal_history.cuisine (denormalized at
@@ -166,6 +166,7 @@ async def recompute_preference_scores(
 
     cuisine_ratings: dict[str, list[float]] = {}
     protein_ratings: dict[str, list[float]] = {}
+    recipe_ratings: dict[str, list[float]] = {}
 
     for row in rows:
         normalized = _normalize_rating(row["rating"])
@@ -176,9 +177,12 @@ async def recompute_preference_scores(
             cuisine_ratings.setdefault(canonical_cuisine_label(row["cuisine"]), []).append(normalized)
 
         if row["recipe_id"] is not None:
+            # The same shrinkage as cuisine, keyed by the exact recipe: one rating is weak evidence.
+            recipe_ratings.setdefault(row["recipe_id"], []).append(normalized)
             protein = derive_protein(ingredients_by_recipe.get(row["recipe_id"], []))
             if protein is not None:
                 protein_ratings.setdefault(protein, []).append(normalized)
 
     await _write_dimension_scores(user_db, "cuisine", cuisine_ratings)
     await _write_dimension_scores(user_db, "protein", protein_ratings)
+    await _write_dimension_scores(user_db, "recipe", recipe_ratings)

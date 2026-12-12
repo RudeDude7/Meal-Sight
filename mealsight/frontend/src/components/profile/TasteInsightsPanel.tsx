@@ -58,9 +58,7 @@ export function TasteInsightsPanel() {
               onClick={() => setTimeRange(value)}
               className={[
                 'rounded-sm px-2 py-1 text-label',
-                timeRange === value
-                  ? 'bg-ink-900 text-paper-0'
-                  : 'text-ink-600 hover:bg-paper-1',
+                timeRange === value ? 'bg-ink-900 text-paper-0' : 'text-ink-600 hover:bg-paper-1',
               ].join(' ')}
             >
               {label}

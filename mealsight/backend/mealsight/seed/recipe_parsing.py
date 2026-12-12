@@ -207,10 +207,72 @@ COOKING_VERB_BONUS_MINUTES = 5
 COOKING_VERB_BONUS_CAP_MINUTES = 30
 
 
-def split_steps(raw_instructions: str) -> list[str]:
-    """Splits TheMealDB's free-text strInstructions into an ordered list
-    of instruction strings, stripping any 'STEP 1' / 'Step 2' style
-    prefixes some recipes include."""
+# A paragraph at or under this many words is already one step's worth of text and is left alone.
+LONG_STEP_WORDS = 45
+# A sentence of this many words or fewer ("Enjoy!", "Stir well.") is a fragment, not a step of its own.
+FRAGMENT_WORDS = 3
+# Words that end in a period without ending a sentence. "mins." and "min." are deliberately NOT here:
+# "Cook for 10 mins. Add the onion." is a real boundary.
+_NON_TERMINAL_WORDS = frozenset(
+    {"tbsp", "tbs", "tsp", "approx", "oz", "lb", "lbs", "e.g", "i.e", "vs", "no", "st", "dr", "mr", "mrs"}
+)
+_BOUNDARY_RE = re.compile(r"""[.!?]["')\]]?\s+(?=["'(\[]?[A-Z0-9])""")
+
+
+# A section number the source text left in front of a heading ("2 Sear the brisket: ..."): a number, a
+# space and a capitalised heading that ends in a colon within a few words.
+_SECTION_NUMBER_RE = re.compile(r"^\d{1,2}\s+(?=[A-Z][^.:]{0,60}:)")
+
+
+def _sentences(text: str) -> list[str]:
+    """Splits one paragraph into sentences, never inside a number, an abbreviation or a closing bracket."""
+    pieces: list[str] = []
+    start = 0
+    for match in _BOUNDARY_RE.finditer(text):
+        end = match.end()
+        candidate = text[start:end].strip()
+        if candidate.count("(") > candidate.count(")"):
+            continue  # still inside a parenthetical aside: its sentences belong together
+        last_word = candidate.rstrip(".!?\"')] ").rsplit(None, 1)[-1].lower() if candidate else ""
+        if candidate.endswith(('."', ".")) and last_word.rstrip(".") in _NON_TERMINAL_WORDS:
+            continue  # "2 tbsp. Sugar" is not a sentence end
+        pieces.append(candidate)
+        start = end
+    tail = text[start:].strip()
+    if tail:
+        pieces.append(tail)
+    return pieces
+
+
+def split_long_step(text: str, max_words: int = LONG_STEP_WORDS) -> list[str]:
+    """Splits one over-long step into real steps on sentence boundaries.
+
+    A step of max_words or fewer is returned unchanged. A parenthetical aside ("(Taste the sauce and
+    adjust.)") and a fragment of FRAGMENT_WORDS or fewer ("Enjoy!") stay with the sentence before them
+    instead of becoming steps of their own. Splitting is on sentence-ending punctuation followed by a
+    capital letter, a digit, or an opening bracket or quote only, so "10-15 minutes", "2-3 minutes", "1.5
+    cups", "medium low heat" and a period before a lowercase word are never split points.
+    """
+    if len(text.split()) <= max_words:
+        return [text]
+    merged: list[str] = []
+    for sentence in (_SECTION_NUMBER_RE.sub('', s) for s in _sentences(text)):
+        is_aside = sentence.startswith("(")
+        is_fragment = len(sentence.split()) <= FRAGMENT_WORDS
+        if merged and (is_aside or is_fragment):
+            merged[-1] = f"{merged[-1]} {sentence}"
+        else:
+            merged.append(sentence)
+    # A leading fragment ("Preheat.") has nothing before it to join: fold it into what follows.
+    if len(merged) > 1 and len(merged[0].split()) <= FRAGMENT_WORDS:
+        merged[1] = f"{merged[0]} {merged[1]}"
+        merged.pop(0)
+    return merged
+
+
+def split_paragraphs(raw_instructions: str) -> list[str]:
+    """TheMealDB's free-text strInstructions as its paragraphs, 'STEP 1' / 'Step 2' prefixes stripped. This
+    is the step count the cook-time heuristic was calibrated on, so it still reads this one."""
     text = raw_instructions.replace("\r\n", "\n").replace("\r", "\n")
 
     paragraphs = [p.strip() for p in re.split(r"\n\s*\n", text) if p.strip()]
@@ -223,6 +285,12 @@ def split_steps(raw_instructions: str) -> list[str]:
         if cleaned:
             steps.append(cleaned)
     return steps
+
+
+def split_steps(raw_instructions: str) -> list[str]:
+    """The recipe's instructions as an ordered list of steps: paragraphs first, then any over-long paragraph
+    split on sentence boundaries (split_long_step), so one block of method is not shown as one step."""
+    return [step for paragraph in split_paragraphs(raw_instructions) for step in split_long_step(paragraph)]
 
 
 def estimate_cook_time_minutes(instructions: str, step_count: int) -> tuple[int, str]:

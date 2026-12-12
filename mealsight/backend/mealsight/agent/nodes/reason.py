@@ -56,8 +56,8 @@ from langgraph.runtime import Runtime
 from pydantic import BaseModel
 
 from mealsight.agent.context import AgentContext
-from mealsight.agent.nodes.match_rank import NUTRITION_TOP_K
-from mealsight.agent.reasoning_facts import compose_reasoning, protein_met
+from mealsight.agent.nodes.match_rank import NUTRITION_TOP_K, RECIPE_GUARD_ADJUSTMENT
+from mealsight.agent.reasoning_facts import compose_reasoning, protein_met, rating_stars
 from mealsight.agent.reasoning_facts import describe_expiry as _describe_expiry
 from mealsight.agent.reasoning_facts import expiring_used_by as _expiring_used_by
 from mealsight.agent.reasoning_facts import item_names as _item_names
@@ -278,6 +278,12 @@ def _format_recipe(
     if recipe.get("repetition_recommendation"):
         lines.append(
             f"repetition: {recipe['repetition_recommendation']} (score {recipe.get('repetition_score')})"
+        )
+    stars = rating_stars(recipe.get("recipe_rating"))
+    if stars is not None and recipe.get("rating_adjustment"):
+        lines.append(
+            f"the user's own past rating of THIS recipe: {stars}/5 (already counted in its ranking; "
+            "a recipe they rated badly must not be chosen over one they can cook that they did not)"
         )
     nutrition = recipe.get("nutrition_info")
     if isinstance(nutrition, dict):
@@ -563,6 +569,18 @@ def _fallback_decision(
     }
 
 
+def _is_disliked(recipe: dict[str, Any]) -> bool:
+    return float(recipe.get("rating_adjustment") or 0.0) <= RECIPE_GUARD_ADJUSTMENT
+
+
+def _undisliked_cookable(candidates: list[dict[str, Any]]) -> dict[str, Any] | None:
+    """The best-ranked cookable candidate the user has not rated badly (candidates arrive best-first)."""
+    for candidate in candidates:
+        if candidate.get("can_cook") and not _is_disliked(candidate):
+            return candidate
+    return None
+
+
 def _top_cookable(candidates: list[dict[str, Any]]) -> dict[str, Any] | None:
     for candidate in candidates:
         if candidate.get("can_cook"):
@@ -724,6 +742,39 @@ async def reason(state: MealSightState, runtime: Runtime[AgentContext]) -> dict[
                 }
                 messages.append(f"[{NODE_NAME}] {result['overall_summary']}")
                 logger.info("node_finished", node=NODE_NAME, available=True, overrode_uncookable=True)
+                _emit_recommendation(
+                    stream, recipe_id=result["recipe_id"], summary=result["overall_summary"], available=True
+                )
+                return {"top_recommendation": result, "stream_messages": messages}
+
+        # The same pattern as the uncookable override above, and the d4_13 failure pattern: a deterministic
+        # ranking already pushed this recipe down for the user's own rating, and the model must not undo that.
+        # Only when a cookable candidate they have NOT rated badly exists; otherwise the disliked recipe stays
+        # (nothing else can be cooked) and the Taste row says so.
+        if chosen.get("can_cook") and _is_disliked(chosen):
+            alternative = _undisliked_cookable(candidates)
+            if alternative is not None:
+                logger.warning(
+                    "reason_overriding_disliked_model_choice",
+                    model_choice=decision.chosen_recipe_id,
+                    alternative=alternative["recipe_id"],
+                )
+                summary = (
+                    f"You rated {chosen.get('name')} {rating_stars(chosen.get('recipe_rating'))}/5 "
+                    f"before, so it was set aside: recommending {alternative.get('name')}, which you "
+                    "can also cook."
+                )
+                result = {
+                    "available": True,
+                    "recipe_id": alternative["recipe_id"],
+                    "invalid_model_choice": False,
+                    "overrode_disliked_choice": True,
+                    "model_chosen_recipe_id": decision.chosen_recipe_id,
+                    "reasoning": _build_reasoning(alternative, state, summary),
+                    "overall_summary": summary,
+                }
+                messages.append(f"[{NODE_NAME}] {result['overall_summary']}")
+                logger.info("node_finished", node=NODE_NAME, available=True, overrode_disliked=True)
                 _emit_recommendation(
                     stream, recipe_id=result["recipe_id"], summary=result["overall_summary"], available=True
                 )

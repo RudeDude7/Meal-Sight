@@ -25,6 +25,11 @@ CREATE TABLE IF NOT EXISTS recipes (
     steps TEXT NOT NULL,
     image_url TEXT,
     source TEXT,
+    -- times_recommended and average_rating are REFERENCE-CORPUS columns and are deliberately left unused.
+    -- recipes.db is the shared, pinned corpus (rebuilt from the snapshot on every deploy, content-hashed by
+    -- the evaluation, fingerprinted before and after Dimensions 4 and 5): user data must never be written
+    -- here. A user's rating of a recipe lives in user_intelligence.db (preference_scores, dimension
+    -- 'recipe'), the same place as their cuisine scores. Nothing in the application writes these two.
     times_recommended INTEGER DEFAULT 0,
     average_rating REAL
 );

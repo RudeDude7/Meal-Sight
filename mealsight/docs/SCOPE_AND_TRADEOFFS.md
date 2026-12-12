@@ -78,6 +78,24 @@ These are choices about how the suite was built. Full detail is in [EVALUATION.m
 - **Expectations are hand-derived.** That keeps them independent of the system under test, which is the strength. The cost
   is coverage: 15 to 55 cases per dimension, so one case moves Dimension 4 by 0.067.
 
+## How ratings shape recommendations
+
+Four deliberate choices (2026-12-12). A rating of a specific recipe changes that recipe's ranking, through the same
+shrinkage the cuisine scores use, so one rating is weak evidence.
+
+- **Asymmetric.** A dislike subtracts up to 0.40 from the ranking score and a like adds at most 0.10. Recommending a
+  disliked meal costs more than missing a loved one, and a loved dish cooked this week must never outweigh its own
+  exact-repeat penalty (0.10). One 1-star rating is -0.10: it breaks ties and near-ties and does not ban.
+- **No time decay.** Taste is stable, and a penalty that quietly expired would bring a disliked dish back months later
+  with no explanation. Re-rating the meal is the correction.
+- **Never a hard constraint.** It is a ranking term applied after the dietary, avoid and dislike filters, so it cannot
+  bring back anything a constraint removed, and it is far below the missing-critical-ingredient penalty. A recipe rated
+  badly is still recommended when nothing else can be cooked, and the Taste row says so.
+- **A guard on the reasoning step.** The model may not choose a recipe the user rated 1 star over a cookable one they did
+  not. The ranking already pushed it down, and the model overriding that is the Dimension 4 d4_13 failure pattern.
+- **User data stays out of the corpus.** `recipes.average_rating` and `recipes.times_recommended` are reference-corpus
+  columns and are deliberately unused. Ratings live in `user_intelligence.db`.
+
 ## Features that are present but shallow
 
 - **`cooking_skill` and `budget_sensitivity` are stored and have no code effect.** They reach the model only as a line of prompt

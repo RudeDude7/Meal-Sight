@@ -10,7 +10,9 @@ turns out to be unavailable right now, not just unwise:
     mcp_client) is exactly search_recipes, get_recipe, match_ingredients,
     scale_recipe, calculate_nutrition, find_substitutions — six tools,
     none of them a write path for times_recommended, even though that
-    column exists on the recipes table itself.
+    column exists on the recipes table itself. It stays that way on purpose: times_recommended and
+    average_rating are reference-corpus columns that user data must not write to (see recipes.sql);
+    a user's own rating of a recipe is stored in user_intelligence.db instead.
   - "persist the processing trace" — there is no tool on any of the
     three servers to persist a trace externally (pantry_manager and
     user_intelligence's own tool lists have nothing analytics-shaped

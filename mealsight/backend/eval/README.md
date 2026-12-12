@@ -198,4 +198,4 @@ canonical cuisine label where they are stored (`scoring.py`) and read (`profile.
 (`lookup_cuisine_score`), which also merges legacy spellings with no migration; `protein_preference` is merged into the request as
 a default a stated protein overrides; and the freshness flag compares canonical forms and honours specificity. `cooking_skill`
 and `budget_sensitivity` still reach only the model as prompt text, and the learned protein scores are still not read by ranking.
-Dimension 5 gained d5_16 to d5_18 (recorded in `cases5.py`; the original 15 are unchanged), 18 cases at the same 0.80 threshold.
+Dimension 5 gained d5_16 to d5_18 (recorded in `cases5.py`; the original 15 are unchanged), 18 cases at the same 0.80 threshold. d5_19 and d5_20 were added on 2026-12-12 for per-recipe rating feedback (20 cases, same threshold).

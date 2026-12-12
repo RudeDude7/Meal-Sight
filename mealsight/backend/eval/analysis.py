@@ -145,6 +145,7 @@ def composite(
     protein_hit: bool = False,
     default_time_minutes: int | None = None,
     repetition_score: float = 0.0,
+    rating_adjustment: float = 0.0,
 ) -> float:
     """The hand-written ranking composite (see the module docstring)."""
     score = W_MATCH * cand.match_score
@@ -162,4 +163,5 @@ def composite(
     ):
         score += W_TIME_FIT
     score -= W_REPETITION * repetition_score
+    score += rating_adjustment
     return round(score, 4)

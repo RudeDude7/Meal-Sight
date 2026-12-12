@@ -155,14 +155,37 @@ def ingredient_match_dimension(
 def freshness_dimension(
     recipe: dict[str, Any], expiring_by_name: dict[str, Any], waste_by_name: dict[str, Any]
 ) -> dict[str, Any]:
+    """Three honest states, which must never be run together:
+
+    - the recipe uses expiring items (applies: a real, positive reason);
+    - items ARE close to expiring and the recipe uses none of them (applies: a real tradeoff, and the
+      cook is told what is expiring);
+    - nothing is close to expiring (does not apply: freshness had nothing to weigh, which is a good
+      situation and not a skipped step)."""
     used = expiring_used_by(recipe, expiring_by_name)
     sentences: list[str] = []
+    applies = True
     if used:
         sentences.append(
             f"Uses {len(used)} pantry item(s) at or near the end of their shelf life: {', '.join(used)}."
         )
+    elif expiring_by_name:
+        soonest_first = sorted(
+            expiring_by_name.items(), key=lambda pair: pair[1] if isinstance(pair[1], int | float) else 0
+        )
+        listed = [
+            f"{name} ({expiry})" if (expiry := describe_expiry(days)) else name
+            for name, days in soonest_first
+        ]
+        verdict = "does not use it" if len(listed) == 1 else "uses none of them"
+        sentences.append(
+            f"Tradeoff: close to expiring in your pantry: {', '.join(listed)}. This recipe {verdict}."
+        )
     else:
-        sentences.append("Uses none of the pantry items that are close to expiring.")
+        applies = False
+        sentences.append(
+            "Nothing in your pantry is close to expiring, so freshness did not influence this choice."
+        )
     # An item far past its shelf life is waste, not a freshness win, but if
     # the recipe depends on one the cook must be told to check it first.
     stale = [
@@ -175,7 +198,7 @@ def freshness_dimension(
             f"Check before cooking: your pantry lists {', '.join(stale)}, well past their estimated "
             "shelf life; discard anything that has spoiled."
         )
-    return {"applies": bool(used), "reasoning": " ".join(sentences), "source": SOURCE_DATA}
+    return {"applies": applies or bool(stale), "reasoning": " ".join(sentences), "source": SOURCE_DATA}
 
 
 def nutrition_dimension(recipe: dict[str, Any]) -> dict[str, Any]:
@@ -183,7 +206,8 @@ def nutrition_dimension(recipe: dict[str, Any]) -> dict[str, Any]:
     if not isinstance(nutrition, dict):
         return {
             "applies": False,
-            "reasoning": "No nutrition figures were calculated for this recipe.",
+            "reasoning": "No nutrition figures were calculated for this recipe, so nutrition could not "
+            "influence the choice.",
             "source": SOURCE_DATA,
         }
     fields = [
@@ -381,7 +405,8 @@ def variety_dimension(recipe: dict[str, Any], meal_history: list[dict[str, Any]]
     if not recent and not repetition:
         return {
             "applies": False,
-            "reasoning": "No recent meals are on record, so variety is not a factor.",
+            "reasoning": "No recent meals are on record, so nothing counted against this recipe "
+            "for repetition.",
             "source": SOURCE_DATA,
         }
     sentences = [f"Recent meals: {', '.join(recent)}." if recent else "No recent meals are on record."]
@@ -392,16 +417,62 @@ def variety_dimension(recipe: dict[str, Any], meal_history: list[dict[str, Any]]
     return {"applies": True, "reasoning": " ".join(sentences), "source": SOURCE_DATA}
 
 
-def taste_dimension(recipe: dict[str, Any], user_profile: dict[str, Any]) -> dict[str, Any]:
+def rating_stars(info: dict[str, Any] | None) -> str | None:
+    """The user's own average star rating of a recipe, recovered from its shrunk score and rating count
+    (the exact inverse of the shrinkage in user_intelligence.scoring): 1 rating of 1 star is "1", two ratings
+    of 5 and 4 are "4.5"."""
+    if not info or not info.get("data_points"):
+        return None
+    count = int(info["data_points"])
+    raw_mean = (float(info["score"]) * (count + 3.0) - 1.5) / count
+    stars = round(1 + 4 * raw_mean, 1)
+    return f"{stars:g}"
+
+
+def rating_sentence(recipe: dict[str, Any], candidates: list[dict[str, Any]] | None) -> str | None:
+    """What the user's past rating of THIS recipe did to its ranking, said plainly, including when a recipe
+    they rated badly is recommended anyway."""
+    info = recipe.get("recipe_rating")
+    stars = rating_stars(info if isinstance(info, dict) else None)
+    adjustment = float(recipe.get("rating_adjustment") or 0.0)
+    if stars is None or adjustment == 0.0:
+        return None
+    count = int(info["data_points"]) if isinstance(info, dict) else 0
+    basis = f"You rated this recipe {stars}/5" + (f" on average over {count} ratings." if count > 1 else ".")
+    if adjustment > 0:
+        return f"{basis} That raised its ranking."
+    others = [
+        c for c in candidates or [] if c.get("can_cook") and c.get("recipe_id") != recipe.get("recipe_id")
+    ]
+    if not others:
+        return (
+            f"{basis} That lowered its ranking, but no other recipe among the {len(candidates or [])} "
+            "considered can be cooked right now, so it is still recommended."
+        )
+    own = float(recipe.get("composite_score") or 0.0)
+    higher = [c for c in others if float(c.get("composite_score") or 0.0) > own]
+    if higher:
+        return f"{basis} That lowered its ranking; {higher[0].get('name')} ranked higher."
+    return (
+        f"{basis} That lowered its ranking, but nothing else that can be cooked ranked higher even so, "
+        "so it is still recommended."
+    )
+
+
+def taste_dimension(
+    recipe: dict[str, Any], user_profile: dict[str, Any], candidates: list[dict[str, Any]] | None = None
+) -> dict[str, Any]:
     scores = user_profile.get("cuisine_preferences") or {}
     disliked = [str(d) for d in (user_profile.get("disliked_ingredients") or [])]
-    if not scores and not disliked:
+    rating = rating_sentence(recipe, candidates)
+    if not scores and not disliked and not rating:
         return {
             "applies": False,
-            "reasoning": "No taste or cuisine preferences are on file.",
+            "reasoning": "No taste or cuisine preferences are on file yet, so this choice was not "
+            "personalised by taste; ratings and cooked meals build them.",
             "source": SOURCE_DATA,
         }
-    sentences: list[str] = []
+    sentences: list[str] = [rating] if rating else []
     if scores:
         listed = ", ".join(f"{k} {v}" for k, v in scores.items())
         cuisine = recipe.get("cuisine")
@@ -448,5 +519,5 @@ def compose_reasoning(
         "nutrition_reasoning": nutrition_dimension(recipe),
         "variety_reasoning": variety_dimension(recipe, meal_history),
         "context_reasoning": context_dimension(recipe, unified, context_signals, candidates, pantry_names),
-        "taste_reasoning": taste_dimension(recipe, user_profile),
+        "taste_reasoning": taste_dimension(recipe, user_profile, candidates),
     }

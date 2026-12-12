@@ -1,8 +1,8 @@
 {
   "schema": 1,
-  "recorded_from": "run_1797045392",
-  "recorded_at": "2026-12-12T03:16:45.246608+00:00",
-  "update_reason": "FULL RE-BASELINE, 2026-12-11. Every dimension now describes the current data: deduplicated corpus (recipe_corpus 98dc361f9ff2), one-third gap rule (matcher_thresholds fcdc0646822e), enriched 90-row demo pantry (fixture a22be828984b, content f23f3314d453). Dimensions 1, 2, 3 and 5 are from run_1797042539; Dimension 4 is from run_1797045392 (a Dimension-4-only run), because run_1797042539 reported three case defects (d4_07, d4_09, d4_15) that were corrected afterwards (the one-third rule had made the recipes they relied on uncookable; see eval/cases4.py CORRECTIONS). Each dimension's measured_in records its run and data. Dimension 1 moved 0.4882 -> 0.4615 with nothing it reads having changed (same vision prompt, model and synonym map); tolerance left at 0.010 for the maintainer to decide.",
+  "recorded_from": "run_1797091245",
+  "recorded_at": "2026-12-12T16:01:06.176946+00:00",
+  "update_reason": "RE-BASELINE of Dimension 5, 2026-12-12, for per-recipe rating feedback (a new ranking term: RECIPE_DISLIKE_WEIGHT 0.40, RECIPE_LIKE_WEIGHT 0.10; ranking_weights 32fdb421c1d2 -> 88efd6a108e6). Dimension 5 gained two cases (d5_19, d5_20): 18 -> 20, 20/20 in run_1797091245. Dimensions 1-4 are unchanged from the 2026-12-11 re-baseline (run_1797042539, run_1797045392); their measured_in records still say so. Dimension 5 runs on throwaway pantries, so the 82-row local pantry at run time was not read; the top-level pantry provenance stays the reproducible 90-row fixture.",
   "how_to_refresh": "python -m eval.compare eval/results/<run>.json --update --reason '<why>' ; review the diff; commit it in the same change as whatever moved the numbers",
   "provenance": {
     "model_ids": {
@@ -24,7 +24,7 @@
       "restriction_backstop_patterns": "70c8a0f535df",
       "matcher_normalization": "73a2750a8e1a",
       "matcher_thresholds": "fcdc0646822e",
-      "ranking_weights": "32fdb421c1d2"
+      "ranking_weights": "88efd6a108e6"
     },
     "data_versions": {
       "recipe_corpus": "98dc361f9ff2",
@@ -121,22 +121,23 @@
     "dimension5_personalization": {
       "score": 1.0,
       "threshold": 0.8,
-      "case_count": 18,
+      "case_count": 20,
       "tolerance": 0.06,
       "status": "passing",
       "reason": "final choice is a language-model pick, so one case may flap",
-      "noise_evidence": "18/18 in the final runs; tolerance is one case (1/18 = 0.056)",
+      "noise_evidence": "18/18 in the final runs, then 20/20 (run_1797091245) after d5_19 and d5_20 were added for per-recipe rating feedback; tolerance is one case (1/20 = 0.05), left at 0.06",
       "invariants": {
         "case_defects": [],
         "real_data_untouched": true
       },
       "measured_in": {
-        "run": "run_1797042539",
+        "run": "run_1797091245",
         "recipe_corpus": "98dc361f9ff2",
         "matcher_thresholds": "fcdc0646822e",
-        "pantry_fixture_sha256": "a22be828984b",
-        "pantry_content_sha256": "f23f3314d453",
-        "pantry_rows": 90
+        "pantry_fixture_sha256": null,
+        "pantry_content_sha256": null,
+        "pantry_rows": null,
+        "pantry_note": "Dimension 5 runs on throwaway pantries; the local pantry at run time (82 rows) was not read."
       }
     }
   }

@@ -127,3 +127,17 @@ tag list needs the same whole-word audit as KNOWN_ISSUES #1.
 heuristic cook-time estimate with a floor or a source value; then re-seed, re-derive the labels that rely on these
 recipes (d2_12, d2_39, d2_54) and refresh the baseline.
 
+
+## 6. The meal planner ignores per-recipe ratings (and the browser profile)
+
+**Description:** Per-recipe rating feedback (2026-12-12) is a term in `match_rank`'s ranking, so it shapes a single
+recommendation. The meal planner (`agent/meal_planner.py`) builds its own composite from cuisine scores and does not read
+`recipe_ratings`, so a recipe a user rated 1 star can still appear in a generated plan. It also reads only the server
+profile, not the browser-local one (see the onboarding notes).
+
+**Why deferred:** the planner scores five days against each other with its own variety rules; adding the rating term
+there needs the same asymmetric treatment and its own tests, and no evaluation dimension covers the planner.
+
+**What a fix would involve:** pass `recipe_ratings` into the planner's candidate scoring through
+`match_rank.recipe_rating_adjustment` (one function, so the two cannot disagree), and test a plan that avoids a
+1-star recipe while another cookable recipe exists.

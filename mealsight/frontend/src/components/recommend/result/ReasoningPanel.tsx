@@ -24,7 +24,10 @@ interface ReasoningPanelProps {
  * rather than dropped: reason.py's own system prompt requires the model
  * to "say so plainly instead of inventing a rationale" for exactly this
  * case, and dropping the row would throw away that honesty rather than
- * display it. reasoning itself is absent on the fallback paths (an
+ * display it. The row carries no extra "not a factor" label of its own: each sentence
+ * already says what the absence means (nothing close to expiring, no history yet, no
+ * figures), and a generic label would read as though the dimension had been skipped.
+ * reasoning itself is absent on the fallback paths (an
  * invalid model choice, an unexpected reasoning failure) — those show
  * only the plain overall_summary, never a fabricated six-row breakdown
  * for a decision that never actually went through per-dimension
@@ -50,7 +53,6 @@ export function ReasoningPanel({ reasoning, overallSummary }: ReasoningPanelProp
                   ].join(' ')}
                 >
                   {DIMENSION_LABELS[key]}
-                  {!dimension.applies && ' — not a factor this time'}
                 </dt>
                 <dd
                   className={[

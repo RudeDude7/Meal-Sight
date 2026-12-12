@@ -16,7 +16,7 @@ the original run, kept as the historical record.
 | 2 | Constraint satisfaction | 55 | 1.000 | 1.00 (hard), 0.50 (soft) | PASS |
 | 3 | Match accuracy | 32 | 1.000 | 1.00 | PASS |
 | 4 | Freshness prioritization | 15 | 0.933 | 0.80 | PASS |
-| 5 | Personalization | 18 | 1.000 | 0.80 | PASS |
+| 5 | Personalization | 20 | 1.000 | 0.80 | PASS |
 
 Total for the combined run: 118 "calls" as the harness counts them, 425,642 tokens, 680 s of dimension wall-clock (about 11.3 minutes). The harness counts one call per vision photo (Dimension 1) and one per PIPELINE RUN for Dimensions 2, 4 and 5; each run makes two provider calls (extraction, then the final choice; a logged text-only run shows `llm_calls=2`), so the real provider-call total is about 205 (30 + 2 x 55 + 2 x 15 + 2 x 18, less any run that refuses before the final choice).
 
@@ -181,7 +181,7 @@ measured on under `measured_in`).
 | 2 constraint satisfaction | 1.000 (55/55) | run_1797042539 | as above |
 | 3 match accuracy | 1.000 (32/32) | run_1797042539 | as above |
 | 4 freshness prioritization | 0.933 (14/15) | run_1797045392 (Dimension 4 only) | as above |
-| 5 personalization | 1.000 (18/18) | run_1797042539 | as above |
+| 5 personalization | 1.000 (20/20) | run_1797091245 | as above, plus per-recipe rating feedback (`ranking_weights` `88efd6a108e6`) |
 
 - **Dimension 1 moved 0.488 to 0.462 although nothing it reads changed.** It scores the vision model's output against the
   ground-truth CSV. Its inputs are the 30 photos, the vision prompt (`29437d278060`), the model (`ministral-8b-2512`) and
@@ -207,7 +207,15 @@ measured on under `measured_in`).
   pantry, the new one, the date and the reason. The corrected set scored **0.933 (14/15)**, above the 0.80 threshold,
   with the same single failure as before (d4_13, the reasoning step overriding a correct freshness ranking). Freshness-flag
   accuracy 100% over 31 checks; 11 cases had a real opportunity and 10 passed.
-- **Dimension 5:** 18/18; ranking matched the hand count in 14 of 14 ranking-checked cases.
+- **Dimension 5:** 20/20; ranking matched the hand count in 15 of 15 ranking-checked cases. Two cases were added on
+  2026-12-12 for per-recipe rating feedback, a ranking term no earlier case exercised: d5_19 (the Carbonara/Salmon pair
+  that ties at 0.825, with Carbonara rated 1 star once: it must lose, 0.725 against 0.825) and d5_20 (Carbonara is the only
+  cookable recipe and is rated 1 star: it must still be recommended, and the Taste row must say the rating lowered it and
+  why it stayed). Both passed; d5_20's Taste row read "You rated this recipe 1/5. That lowered its ranking, but no other
+  recipe among the 10 considered can be cooked right now, so it is still recommended." The new term changes the
+  `ranking_weights` hash (`32fdb421c1d2` to `88efd6a108e6`); the gate notes it and does not fail on it. Dimensions 2 and 4
+  were measured before the term existed; with no ratings it adds exactly 0, so they are unaffected, but they were not
+  re-run.
 - **Why two runs.** The Dimension 4 result in run_1797042539 was invalid (the case defects), so the baseline takes Dimension 4
   from a Dimension-4-only run made after the correction. Both runs were on the same fixture and corpus hashes.
 

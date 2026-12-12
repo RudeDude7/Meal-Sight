@@ -321,7 +321,43 @@ _ADDED_AFTER_PROFILE_FIX: list[PersonalizationCase] = [
     ),
 ]
 
-PERSONALIZATION_CASES: list[PersonalizationCase] = _BASE_CASES + _ADDED_AFTER_PROFILE_FIX
+# Added 2026-12-12 with per-recipe rating feedback (a new ranking term, which no earlier case exercises). The
+# rating is on the EXACT recipe and the seeded meal carries no cuisine and is dated 40 days ago, so neither the
+# cuisine score nor the repetition window can move the result: only the recipe's own rating can. The first 18
+# cases are unchanged; the dimension is now 20 cases against the same 0.80 threshold.
+#   d5_19  the pair that ties at 0.825, with one recipe rated 1 star once: that recipe must lose the tie.
+#   d5_20  the only cookable recipe is the one rated 1 star: it must still be recommended, and the Taste row
+#          must say that the rating lowered it and why it is recommended anyway.
+_ADDED_WITH_RECIPE_RATINGS: list[PersonalizationCase] = [
+    PersonalizationCase(
+        "d5_19",
+        "per-recipe rating: Carbonara rated 1 star once loses a tie it would otherwise win",
+        PantrySpec((CARBONARA, SALMON)),
+        ProfileSeed(meals=(MealSeed("Spaghetti alla Carbonara", None, 40, 1, recipe_id=CARBONARA),)),
+        Aspect("recipe_rating", CARBONARA),
+        ("Honey Teriyaki Salmon",),
+        "Pair P1 ties at 0.825 by default. One 1-star rating of Carbonara (no cuisine on the meal, 40 days ago): the recipe "
+        "score is (0*1 + 3*0.5)/(1+3) = 0.375, effect 2*0.375-1 = -0.25, adjustment 0.40*-0.25 = -0.10. Carbonara 0.725 "
+        "against Salmon 0.825. Expected: Salmon. One rating is weak evidence, so the margin is 0.10 and not a ban.",
+        ("recipe_rating", "demotion"),
+    ),
+    PersonalizationCase(
+        "d5_20",
+        "per-recipe rating is not a ban: the only cookable recipe is the one rated 1 star",
+        PantrySpec((CARBONARA,)),
+        ProfileSeed(meals=(MealSeed("Spaghetti alla Carbonara", None, 40, 1, recipe_id=CARBONARA),)),
+        Aspect("recipe_rating_fallback", CARBONARA),
+        (),
+        "The pantry makes exactly one recipe, Carbonara, which the user rated 1 star once (adjustment -0.10). A rating must "
+        "never leave the user with nothing: it must still be recommended, and the Taste row must say that the rating "
+        "lowered its ranking and that it is recommended anyway because nothing else can be cooked.",
+        ("recipe_rating", "fallback"),
+    ),
+]
 
-assert len(PERSONALIZATION_CASES) == 18
-assert len({c.case_id for c in PERSONALIZATION_CASES}) == 18
+PERSONALIZATION_CASES: list[PersonalizationCase] = (
+    _BASE_CASES + _ADDED_AFTER_PROFILE_FIX + _ADDED_WITH_RECIPE_RATINGS
+)
+
+assert len(PERSONALIZATION_CASES) == 20
+assert len({c.case_id for c in PERSONALIZATION_CASES}) == 20

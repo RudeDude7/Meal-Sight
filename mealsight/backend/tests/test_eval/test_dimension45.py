@@ -107,7 +107,7 @@ def test_d5_repetition_score_follows_the_documented_rules() -> None:
 
 
 def test_d5_cases_are_well_formed_and_cover_every_requested_area() -> None:
-    assert len(PERSONALIZATION_CASES) == 18
+    assert len(PERSONALIZATION_CASES) == 20
     kinds = {c.aspect.kind for c in PERSONALIZATION_CASES}
     assert {
         "cuisine",
@@ -191,7 +191,37 @@ def test_d5_a_dislike_with_no_alternative_must_still_be_recommended_not_refused(
 def test_d5_the_original_fifteen_cases_are_unchanged_and_the_additions_are_recorded() -> None:
     ids = [c.case_id for c in PERSONALIZATION_CASES]
     assert ids[:15] == [f"d5_{i:02d}" for i in range(1, 16)]
-    assert ids[15:] == ["d5_16", "d5_17", "d5_18"]
+    assert ids[15:] == ["d5_16", "d5_17", "d5_18", "d5_19", "d5_20"]
+
+
+def test_d5_the_hand_rating_rule_is_independent_and_matches_the_design() -> None:
+    from eval.dimension5 import hand_rating_adjustment
+
+    case = next(c for c in PERSONALIZATION_CASES if c.case_id == "d5_19")
+    rated = _cand("Carbonara", 0)
+    rated.recipe_id = "52982"
+    other = _cand("Salmon", 0)
+    other.recipe_id = "52773"
+    assert hand_rating_adjustment(case, rated) == pytest.approx(-0.10)
+    assert hand_rating_adjustment(case, other) == 0.0
+
+
+def test_d5_the_rated_recipe_must_lose_the_tie_and_a_ban_is_a_failure() -> None:
+    case = next(c for c in PERSONALIZATION_CASES if c.case_id == "d5_19")
+    rated = _cand("Carbonara", 0.725)
+    rated.recipe_id = "52982"
+    other = _cand("Salmon", 0.825)
+    other.recipe_id = "52773"
+    assert verdict5(case, other, [other, rated])[2] is True
+    chose_rated = verdict5(case, rated, [other, rated])
+    assert chose_rated[2] is False, "choosing the 1-star recipe over an equal is misaligned"
+
+
+def test_d5_a_one_star_recipe_with_no_alternative_must_still_be_recommended() -> None:
+    case = next(c for c in PERSONALIZATION_CASES if c.case_id == "d5_20")
+    only = _cand("Carbonara", 0.725)
+    assert verdict5(case, only, [only])[2] is True
+    assert verdict5(case, None, [only])[2] is False
 
 
 def test_fingerprint_ignores_wal_checkpoints_but_sees_a_real_row_change(

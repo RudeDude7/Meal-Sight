@@ -53,6 +53,7 @@ from .recipe_parsing import (
     map_category_to_meal_type,
     merge_duplicate_ingredients,
     parse_measure,
+    split_paragraphs,
     split_steps,
 )
 
@@ -175,7 +176,10 @@ def build_recipe_row(meal: dict[str, Any]) -> dict[str, Any]:
 
     instructions = meal.get("strInstructions") or ""
     steps = split_steps(instructions)
-    cook_time_minutes, cook_time_source = estimate_cook_time_minutes(instructions, len(steps))
+    # The heuristic was calibrated on paragraph count, so it keeps reading that and not the finer steps.
+    cook_time_minutes, cook_time_source = estimate_cook_time_minutes(
+        instructions, len(split_paragraphs(instructions))
+    )
     dietary_tags = derive_dietary_tags(ingredient_names)
     cuisine = map_area_to_cuisine(meal.get("strArea"), meal.get("strCountry"))
     meal_type = map_category_to_meal_type(meal.get("strCategory"))

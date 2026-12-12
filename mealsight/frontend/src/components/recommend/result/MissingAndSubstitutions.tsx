@@ -25,6 +25,8 @@ export function MissingAndSubstitutions({
   groceryList,
 }: MissingAndSubstitutionsProps) {
   if (missingIngredients.length === 0 && !groceryList) return null
+  // A lookup that found nothing has no suggestions to list: never a name with an empty list under it.
+  const suggested = (substitutions ?? []).filter((sub) => sub.suggestions.length > 0)
 
   return (
     <div className="flex flex-col gap-6">
@@ -44,11 +46,11 @@ export function MissingAndSubstitutions({
         </div>
       )}
 
-      {substitutions && substitutions.length > 0 && (
+      {suggested.length > 0 && (
         <div>
           <h3 className="text-heading text-ink-900">Substitutions the engine found</h3>
           <div className="mt-2 flex flex-col gap-3">
-            {substitutions.map((sub) => (
+            {suggested.map((sub) => (
               <div key={sub.ingredient} className="rounded-sm bg-paper-1 p-3">
                 <p className="text-body-lg font-medium text-ink-900">{sub.ingredient}</p>
                 <ul className="mt-1 flex flex-col gap-1">

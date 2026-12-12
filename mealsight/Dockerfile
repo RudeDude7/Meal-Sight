@@ -47,12 +47,15 @@ RUN cd backend && uv sync --frozen --no-dev \
     # measured about 12.8 CPU-seconds, far too slow for a host that gives a service a tenth of a CPU.
     && .venv/bin/python -m compileall -q mealsight
 
-# Build the databases. Placeholder keys exist only for this RUN (Settings refuses to import without them);
+# Build the recipe database. Placeholder keys exist only for this RUN (Settings refuses to import without them);
 # they are not ENV, so they are not in the running container. No network, no API call.
+# The demo PANTRY is deliberately not loaded here: pantry expiry counts from each row's added_date, so a pantry
+# loaded at build time would age from the deploy date. The API loads it from test_data/demo_pantry.json every time
+# a container starts (mealsight.seed.demo_pantry), so a spin-up always begins with nothing expired.
 RUN cd backend \
     && MISTRAL_API_KEY=build-placeholder GROQ_API_KEY=build-placeholder OPENWEATHER_API_KEY=build-placeholder \
-       sh -c '.venv/bin/python -m mealsight.seed.seed_all --from-snapshot \
-              && PYTHONPATH=. .venv/bin/python ../scripts/reset_demo_pantry.py'
+       .venv/bin/python -m mealsight.seed.seed_all --from-snapshot
+ENV DEMO_RESET_ON_STARTUP=1
 
 WORKDIR /home/user/app/backend
 # The entry point is mealsight.api.boot:app, a tiny front door that opens the port within seconds and imports the

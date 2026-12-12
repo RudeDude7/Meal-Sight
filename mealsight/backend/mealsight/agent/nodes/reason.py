@@ -56,6 +56,7 @@ from langgraph.runtime import Runtime
 from pydantic import BaseModel
 
 from mealsight.agent.context import AgentContext
+from mealsight.agent.nodes.match_rank import NUTRITION_TOP_K
 from mealsight.agent.reasoning_facts import compose_reasoning, protein_met
 from mealsight.agent.reasoning_facts import describe_expiry as _describe_expiry
 from mealsight.agent.reasoning_facts import expiring_used_by as _expiring_used_by
@@ -74,11 +75,11 @@ logger = get_logger("mealsight.agent.nodes.reason")
 
 NODE_NAME = "reason"
 
-# How many of matched_recipes' own top candidates are shown to the
-# model — the task's own "top 3-5"; only the first NUTRITION_TOP_K
-# (match_rank's own constant) of these will actually carry nutrition_
-# info, the rest show match details only.
+# How many of matched_recipes' own top candidates are shown to the model. match_rank computes nutrition for
+# at least this many, so whichever one the model picks has figures (checked at import: raising this without
+# raising NUTRITION_TOP_K would bring back "No nutrition figures were calculated" for the chosen recipe).
 CANDIDATES_IN_PROMPT = 5
+assert CANDIDATES_IN_PROMPT <= NUTRITION_TOP_K
 
 SYSTEM_PROMPT = (
     "You are choosing one recipe for a home cook from a short, pre-ranked list, and "

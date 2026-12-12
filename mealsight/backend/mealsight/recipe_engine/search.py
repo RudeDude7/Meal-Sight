@@ -100,7 +100,7 @@ async def search_recipes(
     "200 matched, here are the first 3".
     """
     query = (
-        "SELECT id, name, cuisine, meal_type, cook_time_minutes, dietary_tags, ingredients "
+        "SELECT id, name, cuisine, meal_type, cook_time_minutes, servings_base, dietary_tags, ingredients "
         "FROM recipes WHERE 1=1"
     )
     params: list[Any] = []
@@ -165,6 +165,7 @@ async def search_recipes(
                 meal_type=row["meal_type"],
                 cook_time_minutes=row["cook_time_minutes"],
                 dietary_tags=tags,
+                servings_base=row["servings_base"],
             )
         )
         if pantry_canonical is not None:
@@ -205,6 +206,7 @@ async def get_recipe(db: Database, recipe_id: str) -> RecipeDetail:
             unit=item["unit"],
             importance=item["importance"],
             raw_measure=item.get("raw_measure"),
+            notes=list(item.get("notes") or []),
         )
         for item in raw_ingredients
     ]

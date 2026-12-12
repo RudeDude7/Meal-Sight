@@ -58,8 +58,10 @@ def describe_pantry_fixture(path: Path = DEMO_PANTRY_FIXTURE) -> dict[str, Any]:
         "photo_items_note": "raw analyze_fridge_photo output, uncurated; "
         "duplicates across photos collapse to one row",
         "staples_added_by_hand": [item["name"] for item in fixture["staples"]],
-        "staples_note": "oil, salt, pepper, flour, sugar and common dried spices; no eggs, rice, pasta or "
-        "proteins were added",
+        "staples_note": "oil, salt, pepper, flour, sugar and common dried spices",
+        "kitchen_basics_added_by_hand": [item["name"] for item in fixture.get("kitchen_basics", [])],
+        "kitchen_basics_note": "eggs, garlic, lemon, rice, pasta, lentils and tinned beans, stock, baking "
+        "basics, common sauces, dried herbs and spices: what a typical home kitchen holds (added Dec 2026)",
     }
 
 

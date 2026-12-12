@@ -2,7 +2,7 @@
 """Resets the pantry table to the known demo state in test_data/demo_pantry.json,
 so every evaluation run (and anyone cloning the repo) starts from identical
 pantry conditions. Makes no API calls: the fixture holds the saved vision
-output for the demo photos plus a hand-written list of pantry staples.
+output for the demo photos plus two hand-written parts (staples, kitchen_basics).
 
 Procedure (the one adopted after the Phase 8.5 data loss):
   1. refuses to run while uvicorn or any mealsight MCP subprocess is alive
@@ -29,7 +29,6 @@ from __future__ import annotations
 
 import asyncio
 import hashlib
-import json
 import shutil
 import subprocess
 import sys
@@ -60,26 +59,17 @@ def _live_processes() -> list[str]:
 
 async def _reset() -> int:
     from mealsight.config.settings import settings
-    from mealsight.db import close_all, get_pantry_db, get_recipe_db
-    from mealsight.db.init import init_all_databases
-    from mealsight.matching.normalize import normalize_ingredient
-    from mealsight.matching.synonyms import load_synonym_map, resolve_canonical
-    from mealsight.pantry.models import PantryItemInput
-    from mealsight.pantry.update import update_pantry
-    from mealsight.seed.load_shelf_life import load_shelf_life
+    from mealsight.db import close_all
+    from mealsight.seed.demo_pantry import load_demo_pantry
 
     live = _live_processes()
     if live:
         print("Refusing to reset while these are running (kill them first):", *live, sep="\n  ")
         return 1
 
-    # A fresh checkout (CI, a new clone) has no database files at all. Applying the schemas is idempotent
-    # and touches no existing rows, so this is a no-op on a machine that already has them.
+    # A fresh checkout (CI, a new clone) has no database files at all. load_demo_pantry applies the
+    # schemas and reloads the shelf-life reference (idempotent); the folder has to exist first.
     Path(settings.pantry_db_path).parent.mkdir(parents=True, exist_ok=True)
-    await init_all_databases()
-    # Shelf-life estimates come from the pantry database's own reference table, which a fresh checkout does
-    # not have. Reloading it from the committed JSON is an idempotent INSERT OR REPLACE.
-    await load_shelf_life(get_pantry_db())
 
     db_path = Path(settings.pantry_db_path)
     if db_path.exists():
@@ -91,27 +81,8 @@ async def _reset() -> int:
             return 1
         print(f"Backed up to {backup}")
 
-    fixture = json.loads(FIXTURE.read_text())
-    synonyms = await load_synonym_map(get_recipe_db())
-    merged: dict[str, PantryItemInput] = {}
-    for items in [*fixture["photos"].values(), fixture["staples"]]:
-        for raw in items:
-            item = PantryItemInput(**raw)
-            key = resolve_canonical(normalize_ingredient(item.name), synonyms)
-            kept = merged.get(key)
-            if kept is None or (item.quantity or 0.0) > (kept.quantity or 0.0):
-                merged[key] = item
-
-    pantry_db = get_pantry_db()
-    await pantry_db.execute("DELETE FROM pantry")
-    await pantry_db.execute("DELETE FROM sqlite_sequence WHERE name = 'pantry'")
-    await pantry_db.execute("PRAGMA wal_checkpoint(TRUNCATE)")
-    result = await update_pantry(list(merged.values()), pantry_db=pantry_db, synonym_map=synonyms)
-    print(
-        f"Pantry reset: {result.added_count} rows from {len(fixture['photos'])} photos + "
-        f"{len(fixture['staples'])} staples (fixture: {FIXTURE.name})."
-    )
-    await pantry_db.execute("PRAGMA wal_checkpoint(TRUNCATE)")
+    added = await load_demo_pantry(fixture_path=FIXTURE)
+    print(f"Pantry reset: {added} rows (fixture: {FIXTURE.name}).")
     await close_all()  # every singleton, including the user database that schema init opened
     return 0
 

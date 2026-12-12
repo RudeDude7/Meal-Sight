@@ -10,7 +10,7 @@ inputs with no live API and no live database.
 from __future__ import annotations
 
 import re
-from typing import Literal
+from typing import Any, Literal
 
 Importance = Literal["critical", "important", "optional"]
 
@@ -256,6 +256,81 @@ def estimate_cook_time_minutes(instructions: str, step_count: int) -> tuple[int,
     )
     heuristic_minutes = STEP_COUNT_BASE_MINUTES + step_count * STEP_COUNT_PER_STEP_MINUTES + verb_bonus
     return heuristic_minutes, "heuristic_step_count_and_verbs"
+
+
+# ---------------------------------------------------------------------------
+# Duplicate ingredient lines
+# ---------------------------------------------------------------------------
+
+_IMPORTANCE_RANK: dict[str, int] = {"critical": 0, "important": 1, "optional": 2}
+
+
+def _measure_text(item: dict[str, Any]) -> str:
+    raw = str(item.get("raw_measure") or "").strip()
+    if raw:
+        return raw
+    quantity, unit = item.get("quantity"), item.get("unit")
+    return " ".join(str(part) for part in (quantity, unit) if part is not None)
+
+
+# A unit-less quantity is a count ("3", "3 Medium") only when the measure is nothing but a number and an
+# optional size word. "5 tbs" parses with no unit (the parser does not know "tbs") and must never be added to
+# "6 tblsp" as if both were counts.
+_COUNT_MEASURE = re.compile(r"^[\d\s/.¼½¾⅓⅔⅛]*\s*(small|medium|large|extra large)?$", re.IGNORECASE)
+
+
+def _quantities_add(base: dict[str, Any], item: dict[str, Any]) -> bool:
+    if base.get("quantity") is None or item.get("quantity") is None or item.get("unit") != base.get("unit"):
+        return False
+    if base.get("unit") is not None:
+        return True
+    return all(_COUNT_MEASURE.match(str(i.get("raw_measure") or "").strip()) for i in (base, item))
+
+
+def merge_duplicate_ingredients(ingredients: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Collapses ingredient lines that name the same ingredient into one line.
+
+    TheMealDB lists an ingredient once per use ("Olive Oil 4 tbsp" for frying, "Olive Oil, drizzle" for
+    serving), which made one pantry item satisfy two lines and inflated every match score (a recipe with
+    five of ten lines matched sat exactly on the can-cook threshold). Two lines are the same ingredient when
+    their normalized names are equal (mealsight.matching.normalize, the key the matcher itself uses).
+
+    The first occurrence keeps its position and name. Importance becomes the highest of the lines. Quantities
+    are combined when both lines have one in the same unit; otherwise the extra measure is kept as a "notes"
+    entry (a second use at a different unit, or "drizzle") so no information is lost and nothing is summed
+    across different units. A list with no duplicates is returned unchanged (same objects).
+    """
+    from mealsight.matching.normalize import normalize_ingredient  # lazy: matching imports this module
+
+    merged: list[dict[str, Any]] = []
+    index_by_key: dict[str, int] = {}
+    for item in ingredients:
+        key = normalize_ingredient(str(item.get("name", ""))) or str(item.get("name", "")).strip().lower()
+        if key not in index_by_key:
+            index_by_key[key] = len(merged)
+            merged.append(dict(item))
+            continue
+        base = merged[index_by_key[key]]
+        if _IMPORTANCE_RANK.get(str(item.get("importance")), 1) < _IMPORTANCE_RANK.get(
+            str(base.get("importance")), 1
+        ):
+            base["importance"] = item["importance"]
+        base_qty = base.get("quantity")
+        qty, unit = item.get("quantity"), item.get("unit")
+        if _quantities_add(base, item) and base_qty is not None and qty is not None:
+            base["quantity"] = round(float(base_qty) + float(qty), 4)
+            base["raw_measure"] = " + ".join(m for m in (_measure_text(base), _measure_text(item)) if m)
+        elif base_qty is None and qty is not None:
+            # The first use had no quantity (drizzle): the quantified use is the line, it becomes a note.
+            earlier = _measure_text(base)
+            base["quantity"], base["unit"], base["raw_measure"] = qty, unit, item.get("raw_measure")
+            if earlier:
+                base["notes"] = [*base.get("notes", []), f"plus {earlier}"]
+        else:
+            extra = _measure_text(item)
+            if extra:
+                base["notes"] = [*base.get("notes", []), f"plus {extra}"]
+    return merged if len(merged) != len(ingredients) else ingredients
 
 
 # ---------------------------------------------------------------------------

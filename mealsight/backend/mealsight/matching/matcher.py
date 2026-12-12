@@ -14,6 +14,7 @@ without a database.
 from __future__ import annotations
 
 import json
+import math
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any
@@ -123,8 +124,15 @@ def _build_summary(
     partial: list[PartialMatchItem],
     missing: list[MissingItem],
     critical_missing: list[str],
+    too_many_missing: tuple[int, int, int] | None = None,
 ) -> str:
     parts: list[str] = [f"Match score {score:.2f}", "can cook" if can_cook else "cannot cook"]
+    if too_many_missing is not None:
+        missing_count, required_count, allowed = too_many_missing
+        parts.append(
+            f"too many essential ingredients missing ({missing_count} of {required_count}; "
+            f"at most {allowed} allowed)"
+        )
 
     if substitutable:
         subs = "; ".join(f"{item.substitute} for {item.original}" for item in substitutable)
@@ -150,6 +158,13 @@ def _build_summary(
         parts.append("recipe has no ingredients")
 
     return ". ".join(parts) + "."
+
+
+def missing_allowance(required_lines: int) -> int:
+    """How many critical-or-important lines may be missing from a recipe with this many and still be
+    cookable: settings.max_missing_required_share of them, rounded down (the epsilon keeps 6 * (1/3) from
+    rounding to 1), never fewer than 1."""
+    return max(1, math.floor(required_lines * settings.max_missing_required_share + 1e-9))
 
 
 def match_recipe(
@@ -248,10 +263,26 @@ def match_recipe(
         penalty = settings.critical_missing_penalty * len(critical_missing)
         score = _clamp(base - penalty, 0.0, 1.0)
 
-    can_cook = score >= settings.min_ingredient_match and not critical_missing
+    # The size-scaled gap rule (reasoning at settings.max_missing_required_share): missing critical-or-
+    # important lines against all critical-and-important lines; optional lines count toward neither.
+    required_total = sum(1 for ingredient in recipe_ingredients if ingredient.importance != "optional")
+    missing_required = sum(1 for item in missing_items if item.importance != "optional")
+    allowed_missing = missing_allowance(required_total)
+    too_many_missing = missing_required > allowed_missing
+
+    can_cook = score >= settings.min_ingredient_match and not critical_missing and not too_many_missing
 
     summary = _build_summary(
-        can_cook, score, matched_items, substitutable_items, partial_matches, missing_items, critical_missing
+        can_cook,
+        score,
+        matched_items,
+        substitutable_items,
+        partial_matches,
+        missing_items,
+        critical_missing,
+        (missing_required, required_total, allowed_missing)
+        if too_many_missing and score >= settings.min_ingredient_match and not critical_missing
+        else None,
     )
 
     return MatchResult(

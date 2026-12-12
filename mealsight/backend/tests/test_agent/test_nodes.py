@@ -1013,8 +1013,12 @@ async def test_match_rank_expiring_ingredient_recipe_ranks_above_equivalent() ->
     assert result["matched_recipes"][0]["uses_expiring_ingredient"] is True
 
 
-async def test_match_rank_calls_nutrition_for_top_3_only() -> None:
-    match_scores = {"r1": 0.9, "r2": 0.8, "r3": 0.7, "r4": 0.6, "r5": 0.5}
+async def test_match_rank_calculates_nutrition_for_every_candidate_the_model_sees() -> None:
+    # The reasoning step is shown CANDIDATES_IN_PROMPT recipes and may choose any of them; a chosen recipe
+    # without figures reads "No nutrition figures were calculated". So exactly those get nutrition, no more.
+    from mealsight.agent.nodes.reason import CANDIDATES_IN_PROMPT
+
+    match_scores = {f"r{i}": 0.95 - i * 0.05 for i in range(1, 8)}
     mcp = RecipeAwareMCP(
         match_ingredients={rid: _match_data(score) for rid, score in match_scores.items()},
         check_repetition={rid: _repetition_data() for rid in match_scores},
@@ -1028,11 +1032,12 @@ async def test_match_rank_calls_nutrition_for_top_3_only() -> None:
     result = await match_rank(state, _fake_runtime(mcp))
 
     nutrition_calls = [args["recipe_id"] for server, tool, args in mcp.calls if tool == "calculate_nutrition"]
-    assert len(nutrition_calls) == 3
-    assert set(nutrition_calls) == {"r1", "r2", "r3"}
+    assert len(nutrition_calls) == CANDIDATES_IN_PROMPT == 5
+    shown = [r["recipe_id"] for r in result["matched_recipes"][:CANDIDATES_IN_PROMPT]]
+    assert set(nutrition_calls) == set(shown)
 
     with_nutrition = [r["recipe_id"] for r in result["matched_recipes"] if "nutrition_info" in r]
-    assert set(with_nutrition) == {"r1", "r2", "r3"}
+    assert set(with_nutrition) == set(shown)
 
 
 async def test_match_rank_emits_recipe_match_per_candidate() -> None:

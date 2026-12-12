@@ -140,7 +140,10 @@ async def _fetch_substitutions(
             {"ingredient_name": item["name"], "reason": "unavailable"},
         )
         if result.success and isinstance(result.data, dict) and "error" not in result.data:
-            suggestions.append(result.data)
+            # The substitution table is small (24 ingredients). A lookup that finds nothing is not a result
+            # worth showing: an entry with no suggestions would render a name with an empty list under it.
+            if result.data.get("suggestions"):
+                suggestions.append(result.data)
         else:
             logger.warning(
                 "generate_output_find_substitutions_failed", ingredient=item["name"], error=result.error
@@ -177,6 +180,16 @@ async def _fetch_grocery_list(
         return result.data
     logger.warning("generate_output_create_grocery_list_failed", recipe_id=recipe_id, error=result.error)
     return None
+
+
+def _ingredient_line(quantity: Any, unit: Any, name: Any, notes: Any = None) -> str:
+    """One "- 2 tbsp Olive Oil (plus drizzle)" line. A missing quantity, unit or note is left out, never
+    printed as the word "None": .get(key, default) only supplies the default for an ABSENT key, and a scaled
+    ingredient with no quantity carries the key with the value None."""
+    parts = [str(part) for part in (quantity, unit, name) if part not in (None, "")]
+    line = "- " + " ".join(parts)
+    extras = [str(n) for n in (notes or []) if n]
+    return f"{line} ({'; '.join(extras)})" if extras else line
 
 
 def _format_dimension_reasoning(reasoning: dict[str, Any] | None) -> str:
@@ -223,14 +236,17 @@ def _format_available_response(
     if scaled and scaled.get("ingredients"):
         lines.append(f"\nIngredients (for {scaled.get('target_servings', target_servings)} servings):")
         for ing in scaled["ingredients"]:
-            unit = f" {ing['unit']}" if ing.get("unit") else ""
-            lines.append(f"- {ing.get('quantity_display', '')}{unit} {ing.get('name', '')}".strip())
+            lines.append(
+                _ingredient_line(
+                    ing.get("quantity_display"), ing.get("unit"), ing.get("name"), ing.get("notes")
+                )
+            )
     elif detail and detail.get("ingredients"):
         lines.append(f"\nIngredients (base recipe, {detail.get('servings_base')} servings):")
         for ing in detail["ingredients"]:
-            unit = f" {ing['unit']}" if ing.get("unit") else ""
-            qty = ing["quantity"] if ing.get("quantity") is not None else ""
-            lines.append(f"- {qty}{unit} {ing.get('name', '')}".strip())
+            lines.append(
+                _ingredient_line(ing.get("quantity"), ing.get("unit"), ing.get("name"), ing.get("notes"))
+            )
 
     if detail and detail.get("steps"):
         lines.append("\nSteps:")
@@ -251,15 +267,16 @@ def _format_available_response(
         subs_text = "; ".join(f"{s.get('substitute')} for {s.get('original')}" for s in substitutable)
         lines.append(f"Already-known substitutes: {subs_text}")
 
-    if substitutions:
+    # Only entries that actually have a suggestion: the header is never printed over nothing.
+    suggested = [sub for sub in substitutions if sub.get("suggestions")]
+    if suggested:
         lines.append("\nIf you're missing something, try:")
-        for sub in substitutions:
-            top_pick = (sub.get("suggestions") or [None])[0]
-            if top_pick:
-                lines.append(
-                    f"- {sub.get('ingredient')}: try {top_pick.get('substitute')} "
-                    f"({top_pick.get('flavor_impact')} flavor impact)"
-                )
+        for sub in suggested:
+            top_pick = sub["suggestions"][0]
+            lines.append(
+                f"- {sub.get('ingredient')}: try {top_pick.get('substitute')} "
+                f"({top_pick.get('flavor_impact')} flavor impact)"
+            )
 
     if nutrition_info:
         coverage_note = nutrition_info.get("coverage_note", "")

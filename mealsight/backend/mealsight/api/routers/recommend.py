@@ -57,6 +57,7 @@ MAX_REQUEST_BYTES = int((settings.max_image_size_mb + _MAX_AUDIO_MB + 1) * 1024 
 # the raw perception objects (VisionPerception etc.), which aren't
 # JSON-serializable and were never meant to leave the graph.
 _RESULT_FIELDS = (
+    "unified_request",
     "final_response",
     "top_recommendation",
     "scaled_recipe",
@@ -103,7 +104,13 @@ def _parse_client_profile(raw: str | None) -> dict[str, Any] | None:
 
 
 def _serialize_result(final_state: MealSightState) -> dict[str, object]:
-    result = {field: final_state[field] for field in _RESULT_FIELDS if field in final_state}  # type: ignore[literal-required]
+    result: dict[str, object] = {}
+    for field in _RESULT_FIELDS:
+        if field in final_state:
+            value = final_state[field]  # type: ignore[literal-required]
+            # UnifiedMealRequest is a pydantic model (what the system understood from the request); the raw
+            # perception objects stay out. It holds no transcript, bytes or other visitor's data.
+            result[field] = value.model_dump(mode="json") if hasattr(value, "model_dump") else value
     top_recommendation = final_state.get("top_recommendation")
     if top_recommendation is not None and top_recommendation.get("available"):
         # Flattened here (rather than making the frontend reach into

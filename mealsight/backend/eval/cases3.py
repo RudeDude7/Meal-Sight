@@ -486,17 +486,19 @@ MATCH_CASES: list[MatchCase] = [
     ),
     MatchCase(
         "d3_24",
-        "a duplicated recipe line counts twice",
+        "a recipe line the source listed twice is one line",
         "52917",
         "White chocolate creme brulee",
         pantry=("double cream", "white chocolate chips", "vanilla", "egg yolks", "sugar"),
-        expected_matched=("double cream", "white chocolate chip", "vanilla", "egg yolk", "sugar", "sugar"),
+        expected_matched=("double cream", "white chocolate chip", "vanilla", "egg yolk", "sugar"),
         expected_missing=(),
         expected_score=1.0,
         expected_can_cook=True,
-        derivation="'Caster Sugar' appears on two lines; each resolves to sugar and each is matched by the one "
-        "pantry sugar. 6 entries, 6 matched: 1.0.",
-        paths=("exact", "synonym", "duplicate_line"),
+        derivation="TheMealDB lists 'Caster Sugar' twice (2 tbs, and a second use for the top). Seeding merges "
+        "lines that name one ingredient, so the recipe has ONE sugar line (the second use kept as a note) and "
+        "the one pantry sugar matches it once. 5 lines, 5 matched: 1.0. (Before the merge this case expected 6 "
+        "of 6, counting the one pantry sugar against two lines.)",
+        paths=("exact", "synonym", "merged_duplicate_line"),
     ),
     MatchCase(
         "d3_25",
@@ -514,17 +516,18 @@ MATCH_CASES: list[MatchCase] = [
     ),
     MatchCase(
         "d3_26",
-        "synonym on a repeated line: powdered sugar = icing sugar",
+        "synonym on a line the source listed twice: powdered sugar = icing sugar",
         "52976",
         "Cashew Ghoriba Biscuits",
         pantry=("cashew nuts", "powdered sugar", "egg yolks", "almonds"),
-        expected_matched=("cashew nut", "powdered sugar", "powdered sugar", "egg yolk", "almond"),
+        expected_matched=("cashew nut", "powdered sugar", "egg yolk", "almond"),
         expected_missing=("orange blossom water",),
-        expected_score=0.8333,
+        expected_score=0.8,
         expected_can_cook=True,
-        derivation="Icing Sugar appears twice and resolves to powdered sugar (synonym table): both lines "
-        "matched. Orange Blossom Water missing. 5/6 = 0.8333.",
-        paths=("synonym", "duplicate_line"),
+        derivation="Icing Sugar was listed twice and is now one line (the second use a note); it resolves to "
+        "powdered sugar (synonym table) and is matched. Orange Blossom Water missing. 4/5 = 0.8. (Before the "
+        "merge: 5/6 = 0.8333, the sugar counted on two lines.)",
+        paths=("synonym", "merged_duplicate_line"),
     ),
     MatchCase(
         "d3_27",

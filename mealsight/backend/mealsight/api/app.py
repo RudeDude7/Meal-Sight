@@ -102,7 +102,18 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
 
     app.state.mcp_manager = None
     app.state.mcp_startup = McpStartup()
-    mcp_task = asyncio.create_task(start_mcp_in_background(app, app.state.mcp_startup, make_manager))
+
+    async def prepare_then_start_mcp() -> None:
+        # A deployed demo reloads its pantry from the fixture each time the container starts, before the MCP
+        # servers open their own connections, so the pantry is never older than the container (see
+        # mealsight.seed.demo_pantry). Off unless DEMO_RESET_ON_STARTUP is set; never blocks the port opening.
+        if settings.demo_reset_on_startup:
+            from mealsight.seed.demo_pantry import refresh_demo_pantry_on_startup
+
+            await refresh_demo_pantry_on_startup()
+        await start_mcp_in_background(app, app.state.mcp_startup, make_manager)
+
+    mcp_task = asyncio.create_task(prepare_then_start_mcp())
     app.state.sessions = SessionStore()
     app.state.rate_limiter = SubmissionRateLimiter()
     app.state.health_http_client = httpx.AsyncClient()

@@ -33,9 +33,19 @@ The project is a single-user demo on free tiers. Everything below follows from t
 
 - **250 recipes from TheMealDB.** Enough to exercise matching, ranking and refusal; far from a general corpus. The data is
   British- and international-leaning, which also shapes the dietary tags (see KNOWN_ISSUES #1).
-- **The demo pantry is thin on purpose.** It is seeded from real photos plus common staples, and 22 of 250 recipes are
-  cookable from it. That makes refusal the common state, which is the behaviour worth demonstrating, and it means every
-  evaluation pass describes this pantry, not pantries in general.
+- **The demo pantry is one pantry.** It is real photo output (kept uncurated, vision noise included), hand-added
+  oils, salt and spices, and a hand-added `kitchen_basics` section of what a typical kitchen holds (eggs, rice, pasta,
+  stock and so on); 68 of 250 recipes are cookable from it under the gap rule (9 from the photos and spices alone).
+  Refusal is still common for a constrained request, and every evaluation pass describes this pantry, not pantries in
+  general.
+- **Ingredient equivalence is a short, explicit list, not a taxonomy.** A pantry "bread" partly satisfies a recipe's
+  "baguette" (a partial match, scored at the substitution weight; `GENERIC_PARENT` in `matching/specificity.py`), and
+  that is the only such pair, because it is the only one a real recipe line has needed. An audit of the corpus found
+  where the same shape exists and does not yet have an entry: oil (olive, vegetable, sunflower and others; 130 recipes),
+  sugar (11 kinds), cheese (11 kinds), tomato (7 kinds, including "vine tomato"), stock (chicken, beef, vegetable, fish),
+  vinegar (6), cream (7), rice (4), flour, butter (salted/unsalted), and pasta shapes against "pasta". Some of these are
+  not interchangeable (a "green pepper" is not the spice, "ice cream" is not cream), which is why each entry is a
+  claim made from evidence rather than a rule applied by head word. Not added.
 - **Nutrition values are compiled estimates.** The file's own provenance header says the original 136 entries were
   hand-curated against USDA FoodData Central and the other 373 are typical per-100 g estimates, none individually
   verified. They are suitable for relative comparison and not for clinical or allergen use. The app does not present
@@ -58,7 +68,7 @@ The project is a single-user demo on free tiers. Everything below follows from t
 
 These are choices about how the suite was built. Full detail is in [EVALUATION.md](EVALUATION.md) section 6.
 
-- **The pantry fixture is thin** (22 of 250 recipes cookable); about twenty of Dimension 2's thirty original
+- **The pantry fixture is one pantry** (68 of 250 recipes cookable; the recorded Dimension 2, 4 and 5 scores were measured on an older, sparser one); about twenty of Dimension 2's thirty original
   recommendations came from the same six recipes.
 - **Dimension 2 was re-baselined after the fact.** The first run scored 20/30 with 0 violations. Three expectations were then found to
   be wrong against the pantry and corrected, one changed by design, and the pipeline changed too. Original values are kept, but 20/30

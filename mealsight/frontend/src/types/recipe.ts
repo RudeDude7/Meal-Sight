@@ -53,6 +53,8 @@ export interface ScaledIngredient {
   quantity_display: string | null
   unit: string | null
   importance: Importance
+  /** Extra uses of the same ingredient that could not be added into one quantity ("plus drizzle"). */
+  notes?: string[]
 }
 
 export interface ScaledRecipe {

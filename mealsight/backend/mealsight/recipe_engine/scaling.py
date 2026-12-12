@@ -60,6 +60,20 @@ def _scale_quantity(quantity: float, unit: str | None, scale_factor: float) -> s
     return _format_quantity(scaled)
 
 
+def scaled_cook_time(
+    cook_time_minutes: int | None, servings_base: int | None, target_servings: int | None
+) -> tuple[int | None, str | None]:
+    """The cook time for target_servings, and the note explaining an adjustment (None when the time is
+    unchanged). The ONE place this is decided: scale_recipe (the header's time) and the reasoning layer's
+    context line both call it, so the two can never show different numbers for the same scaled recipe."""
+    if cook_time_minutes is None or not servings_base or not target_servings:
+        return cook_time_minutes, None
+    scale_factor = target_servings / servings_base
+    if _COOK_TIME_ADJUSTMENT_LOW <= scale_factor <= _COOK_TIME_ADJUSTMENT_HIGH:
+        return cook_time_minutes, None
+    return _adjust_cook_time(cook_time_minutes, scale_factor)
+
+
 def _adjust_cook_time(cook_time_minutes: int, scale_factor: float) -> tuple[int, str]:
     """Cook time doesn't scale linearly with servings — doubling a recipe
     doesn't double how long it takes to cook, but a much larger or
@@ -99,6 +113,7 @@ async def scale_recipe(db: Database, recipe_id: str, target_servings: int) -> Sc
                     ),
                     unit=ingredient.unit,
                     importance=ingredient.importance,
+                    notes=ingredient.notes,
                 )
             )
             continue
@@ -110,17 +125,14 @@ async def scale_recipe(db: Database, recipe_id: str, target_servings: int) -> Sc
                 quantity_display=display,
                 unit=ingredient.unit,
                 importance=ingredient.importance,
+                notes=ingredient.notes,
             )
         )
 
-    cook_time_adjusted = False
-    cook_time_note: str | None = None
-    cook_time_minutes = recipe.cook_time_minutes
-    if recipe.cook_time_minutes is not None and (
-        scale_factor > _COOK_TIME_ADJUSTMENT_HIGH or scale_factor < _COOK_TIME_ADJUSTMENT_LOW
-    ):
-        cook_time_minutes, cook_time_note = _adjust_cook_time(recipe.cook_time_minutes, scale_factor)
-        cook_time_adjusted = True
+    cook_time_minutes, cook_time_note = scaled_cook_time(
+        recipe.cook_time_minutes, recipe.servings_base, target_servings
+    )
+    cook_time_adjusted = cook_time_note is not None
 
     return ScaledRecipe(
         id=recipe.id,

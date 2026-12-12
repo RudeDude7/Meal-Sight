@@ -108,7 +108,30 @@ export interface ProcessingTraceEntry {
  * client has one obvious place to read it from before calling
  * POST /api/cook.
  */
+/**
+ * What the system understood from the request after merging every input with the saved profile
+ * (mealsight.perception.models.UnifiedMealRequest, serialized). Lets a viewer or a debugger see the constraints a
+ * recommendation was actually made under.
+ */
+export interface UnifiedRequest {
+  available_ingredients: { name: string; verified: boolean; source: string; note: string | null }[]
+  servings: number | null
+  max_cook_time_minutes: number | null
+  max_cook_time_is_default: boolean
+  dietary_restrictions: string[]
+  restrictions_from_profile: string[]
+  cuisine_preference: string | null
+  avoid_ingredients: string[]
+  avoid_dishes: string[]
+  mood_or_preference: string | null
+  protein_preference: string | null
+  protein_preference_is_default: boolean
+  occasion: string | null
+  modalities_received: string[]
+}
+
 export interface RecommendationResult {
+  unified_request?: UnifiedRequest
   final_response?: string
   top_recommendation?: TopRecommendation
   scaled_recipe?: ScaledRecipe

@@ -78,6 +78,34 @@ async def load_snapshot(db: Database, path: Path | None = None) -> int:
     return len(rows)
 
 
+def dedupe_snapshot(path: Path | None = None) -> dict[str, Any]:
+    """Applies merge_duplicate_ingredients to every row of the committed snapshot and rewrites it with a fresh
+    digest. A transform of the pinned rows, not a re-fetch: the live API has moved on and the live database
+    carries corrections, so refetching would change more than this. Returns the impact."""
+    from mealsight.seed.recipe_parsing import merge_duplicate_ingredients
+
+    target = path or snapshot_path()
+    payload = json.loads(target.read_text())
+    rows: list[dict[str, Any]] = payload["recipes"]
+    changed: list[dict[str, Any]] = []
+    removed = 0
+    for row in rows:
+        before = json.loads(row["ingredients"])
+        after = merge_duplicate_ingredients(before)
+        if len(after) != len(before):
+            removed += len(before) - len(after)
+            changed.append({"id": row["id"], "name": row["name"], "before": len(before), "after": len(after)})
+            row["ingredients"] = json.dumps(after)
+    payload["_meta"]["sha256"] = digest_rows(rows)
+    target.write_text(json.dumps(payload, indent=1, ensure_ascii=False) + "\n")
+    return {
+        "recipes_changed": len(changed),
+        "lines_removed": removed,
+        "changed": changed,
+        "sha256": payload["_meta"]["sha256"],
+    }
+
+
 async def _main(action: str) -> int:
     db = get_recipe_db()
     try:
@@ -94,8 +122,13 @@ async def _main(action: str) -> int:
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("action", choices=["export", "load"])
-    return asyncio.run(_main(parser.parse_args().action))
+    parser.add_argument("action", choices=["export", "load", "dedupe"])
+    action = parser.parse_args().action
+    if action == "dedupe":
+        impact = dedupe_snapshot()
+        print(json.dumps({k: v for k, v in impact.items() if k != "changed"}))
+        return 0
+    return asyncio.run(_main(action))
 
 
 if __name__ == "__main__":

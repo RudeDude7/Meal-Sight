@@ -34,6 +34,7 @@ from mealsight.matching.protein import (
     names_include_protein,
     protein_members,
 )
+from mealsight.recipe_engine.scaling import scaled_cook_time
 
 SOURCE_DATA = "data"
 
@@ -224,16 +225,28 @@ def context_dimension(
     candidates: list[dict[str, Any]] | None = None,
     pantry_names: list[str] | None = None,
 ) -> dict[str, Any]:
+    servings = getattr(unified, "servings", None)
+    # The time shown for a recipe is the time for the portion the user gets: the same scaled figure the
+    # response header prints (recipe_engine.scaling.scaled_cook_time is the one place it is decided).
+    as_written = recipe.get("cook_time_minutes")
+    cook_time, scale_note = (
+        scaled_cook_time(as_written, recipe.get("servings_base"), servings)
+        if isinstance(as_written, int)
+        else (as_written, None)
+    )
     sentences = [
         cook_time_fact(
-            recipe.get("cook_time_minutes"),
+            cook_time,
             getattr(unified, "stated_max_cook_time_minutes", None),
             getattr(unified, "max_cook_time_minutes", None)
             if getattr(unified, "max_cook_time_is_default", False)
             else None,
         )
     ]
-    servings = getattr(unified, "servings", None)
+    if scale_note:
+        sentences.append(
+            f"That is scaled from {as_written} min as written for {recipe.get('servings_base')}."
+        )
     if servings:
         sentences.append(f"Sized for {servings} serving(s).")
     meal_type = context_signals.get("meal_type")

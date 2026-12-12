@@ -51,6 +51,7 @@ from .recipe_parsing import (
     estimate_cook_time_minutes,
     map_area_to_cuisine,
     map_category_to_meal_type,
+    merge_duplicate_ingredients,
     parse_measure,
     split_steps,
 )
@@ -168,6 +169,9 @@ def build_recipe_row(meal: dict[str, Any]) -> dict[str, Any]:
                 "raw_measure": raw_measure,
             }
         )
+
+    # Tags and importances above were computed per raw line; now collapse lines naming the same ingredient.
+    ingredients = merge_duplicate_ingredients(ingredients)
 
     instructions = meal.get("strInstructions") or ""
     steps = split_steps(instructions)

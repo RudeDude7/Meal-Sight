@@ -95,3 +95,18 @@ so REST and WebSocket cannot drift apart. Decide explicitly what to do with a mi
 tests) and add tests for an allowed origin, a disallowed origin and an absent one. If sessions ever carry user data,
 also bind the session id to the requesting client (for example a short-lived token returned by `POST /api/recommend`
 and required on the upgrade), since the Origin header is not a credential.
+
+## 4. "Water" is a required ingredient line in 36 recipes
+
+**Where:** `backend/mealsight/seed/recipe_parsing.py` (`assign_importances`) and the recipe corpus.
+
+**Description:** TheMealDB lists "Water" as an ingredient, and the seeder gives it the default `important` importance like
+any other line. A pantry has no row for tap water, so every one of those recipes reports water as a missing required
+line. The new gap rule counts it, so it can tip a recipe that is otherwise cookable over its allowance.
+
+**Why deferred:** found while enriching the demo pantry. Adding a "water" pantry row would make the number look better
+without fixing the cause, and a "free ingredients" list (water, ice) is a small design decision about what the matcher
+should treat as always available.
+
+**What a fix would involve:** either mark water `optional` at seeding (and re-derive the Dimension 3 cases that
+mention it), or a short always-available list in the matcher, applied before the missing-line count.

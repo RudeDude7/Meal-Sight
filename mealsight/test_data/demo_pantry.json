@@ -1,5 +1,5 @@
 {
- "_about": "Demo pantry fixture. 'photos' holds raw, uncurated analyze_fridge_photo output for real photos in test_data/images (vision noise such as 'meat look like ham or pork' is deliberately kept). 'staples' are hand-added pantry staples. Applied by scripts/reset_demo_pantry.py. Regenerating 'photos' needs live API calls and is not deterministic; the script itself needs none.",
+ "_about": "Demo pantry fixture, in three parts. (1) 'photos': raw, uncurated analyze_fridge_photo output for real photos in test_data/images; vision noise such as 'meat look like ham or pork' is deliberately kept, because it is what the vision model really returned and the demo (and the evaluation) should run on it, not on a cleaned-up version of it. (2) 'staples': hand-added oils, salt, pepper, flour, sugar and common dried spices. (3) 'kitchen_basics': hand-added in December 2026, after a measurement showed that the photo items plus (2) left almost nothing cookable (9 of 250 recipes, 71 of which needed eggs, 102 garlic): the things a typical home kitchen holds without a particular recipe in mind (eggs, garlic, lemon, rice, pasta, lentils and tinned beans, stock, baking basics, common sauces, dried herbs and spices). They are chosen by that principle, not to reach a target cookable count; see docs/EVALUATION.md for what they unlock. Only (1) came from photos; (2) and (3) were typed by hand. Applied by scripts/reset_demo_pantry.py and, in a deployed container, by the API at startup. The file holds no dates: each row is stamped with the time it is loaded. Regenerating 'photos' needs live API calls and is not deterministic; loading the file needs none.",
  "photos": {
   "photo_05": [
    {
@@ -964,6 +964,216 @@
    "quantity": 1,
    "unit": "jar",
    "category": "condiment",
+   "freshness_status": "fresh",
+   "freshness_observed": false
+  }
+ ],
+ "kitchen_basics": [
+  {
+   "name": "egg",
+   "quantity": 12,
+   "unit": "count",
+   "category": "protein",
+   "freshness_status": "fresh",
+   "freshness_observed": false
+  },
+  {
+   "name": "garlic",
+   "quantity": 1,
+   "unit": "head",
+   "category": "vegetable",
+   "freshness_status": "fresh",
+   "freshness_observed": false
+  },
+  {
+   "name": "lemon",
+   "quantity": 3,
+   "unit": "count",
+   "category": "fruit",
+   "freshness_status": "fresh",
+   "freshness_observed": false
+  },
+  {
+   "name": "rice",
+   "quantity": 1,
+   "unit": "bag",
+   "category": "grain",
+   "freshness_status": "fresh",
+   "freshness_observed": false
+  },
+  {
+   "name": "spaghetti",
+   "quantity": 1,
+   "unit": "pack",
+   "category": "grain",
+   "freshness_status": "fresh",
+   "freshness_observed": false
+  },
+  {
+   "name": "lentil",
+   "quantity": 1,
+   "unit": "bag",
+   "category": "grain",
+   "freshness_status": "fresh",
+   "freshness_observed": false
+  },
+  {
+   "name": "chickpea",
+   "quantity": 2,
+   "unit": "can",
+   "category": "other",
+   "freshness_status": "fresh",
+   "freshness_observed": false
+  },
+  {
+   "name": "kidney bean",
+   "quantity": 2,
+   "unit": "can",
+   "category": "other",
+   "freshness_status": "fresh",
+   "freshness_observed": false
+  },
+  {
+   "name": "baking powder",
+   "quantity": 1,
+   "unit": "tin",
+   "category": "condiment",
+   "freshness_status": "fresh",
+   "freshness_observed": false
+  },
+  {
+   "name": "baking soda",
+   "quantity": 1,
+   "unit": "box",
+   "category": "condiment",
+   "freshness_status": "fresh",
+   "freshness_observed": false
+  },
+  {
+   "name": "brown sugar",
+   "quantity": 1,
+   "unit": "bag",
+   "category": "grain",
+   "freshness_status": "fresh",
+   "freshness_observed": false
+  },
+  {
+   "name": "honey",
+   "quantity": 1,
+   "unit": "jar",
+   "category": "condiment",
+   "freshness_status": "fresh",
+   "freshness_observed": false
+  },
+  {
+   "name": "vanilla extract",
+   "quantity": 1,
+   "unit": "bottle",
+   "category": "condiment",
+   "freshness_status": "fresh",
+   "freshness_observed": false
+  },
+  {
+   "name": "chicken stock",
+   "quantity": 1,
+   "unit": "box",
+   "category": "condiment",
+   "freshness_status": "fresh",
+   "freshness_observed": false
+  },
+  {
+   "name": "vegetable stock",
+   "quantity": 1,
+   "unit": "box",
+   "category": "condiment",
+   "freshness_status": "fresh",
+   "freshness_observed": false
+  },
+  {
+   "name": "beef stock",
+   "quantity": 1,
+   "unit": "box",
+   "category": "condiment",
+   "freshness_status": "fresh",
+   "freshness_observed": false
+  },
+  {
+   "name": "soy sauce",
+   "quantity": 1,
+   "unit": "bottle",
+   "category": "condiment",
+   "freshness_status": "fresh",
+   "freshness_observed": false
+  },
+  {
+   "name": "white wine vinegar",
+   "quantity": 1,
+   "unit": "bottle",
+   "category": "condiment",
+   "freshness_status": "fresh",
+   "freshness_observed": false
+  },
+  {
+   "name": "mustard",
+   "quantity": 1,
+   "unit": "jar",
+   "category": "condiment",
+   "freshness_status": "fresh",
+   "freshness_observed": false
+  },
+  {
+   "name": "bay leaf",
+   "quantity": 1,
+   "unit": "jar",
+   "category": "spice",
+   "freshness_status": "fresh",
+   "freshness_observed": false
+  },
+  {
+   "name": "dried basil",
+   "quantity": 1,
+   "unit": "jar",
+   "category": "spice",
+   "freshness_status": "fresh",
+   "freshness_observed": false
+  },
+  {
+   "name": "dried rosemary",
+   "quantity": 1,
+   "unit": "jar",
+   "category": "spice",
+   "freshness_status": "fresh",
+   "freshness_observed": false
+  },
+  {
+   "name": "allspice",
+   "quantity": 1,
+   "unit": "jar",
+   "category": "spice",
+   "freshness_status": "fresh",
+   "freshness_observed": false
+  },
+  {
+   "name": "nutmeg",
+   "quantity": 1,
+   "unit": "jar",
+   "category": "spice",
+   "freshness_status": "fresh",
+   "freshness_observed": false
+  },
+  {
+   "name": "ground ginger",
+   "quantity": 1,
+   "unit": "jar",
+   "category": "spice",
+   "freshness_status": "fresh",
+   "freshness_observed": false
+  },
+  {
+   "name": "turmeric",
+   "quantity": 1,
+   "unit": "jar",
+   "category": "spice",
    "freshness_status": "fresh",
    "freshness_observed": false
   }

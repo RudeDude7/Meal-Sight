@@ -123,6 +123,22 @@ class Settings(BaseSettings):
     min_ingredient_match: float = 0.5
     substitution_match_weight: float = 0.7
     critical_missing_penalty: float = 0.3
+    # WHEN A RECIPE COUNTS AS COOKABLE (mealsight.matching.matcher.match_recipe). All of:
+    #   1. match score >= min_ingredient_match (0.5);
+    #   2. nothing critical is missing;
+    #   3. the number of missing critical-or-important lines is at most this share of the recipe's
+    #      critical-and-important lines, rounded down, with a minimum allowance of 1. Optional lines count
+    #      toward neither side (a missing pinch of salt is not a gap, and a matched garnish is not coverage).
+    # WHY (3) EXISTS. The score alone let a recipe missing onion, garlic and tomato (all "important") read as
+    # cookable at 0.52, because optional lines and the 0.7 partial-match credit pad the average, and 34 of 250
+    # recipes have no critical line at all, so rule 2 can never block them. Measured on the demo pantry, a
+    # recipe missing half its lines (Chicken Handi, French Onion Soup) sat exactly on the 0.5 bar.
+    # WHY A SHARE AND NOT A FLAT CAP. A cap of "at most 2 missing" treats a 5-line dish (two missing is 40% of
+    # it) and a 16-line stew (two missing is 12%) identically. A share scales the allowance with the recipe:
+    # a third of 5 lines rounds down to 1, a third of 16 to 5. Why a third: a quarter or 30% left only 4 to 6
+    # recipes cookable on the demo pantry; a third (9) still blocks every recipe missing half its lines and
+    # the tortilla case (3 of 8 required lines missing) while keeping dishes missing one or two staples.
+    max_missing_required_share: float = 1 / 3
 
     # --- Freshness ------------------------------------------------------------
     expiring_soon_days: int = 3
@@ -196,6 +212,16 @@ class Settings(BaseSettings):
     # these are settable (MCP_STARTUP_TIMEOUT_SECONDS / MCP_CALL_TIMEOUT_SECONDS) instead of fixed.
     mcp_startup_timeout_seconds: float = 15.0
     mcp_call_timeout_seconds: float = 30.0
+
+    # --- Demo pantry ---------------------------------------------------------------
+    # A deployed demo reloads its pantry from the committed fixture every time the container starts, so the
+    # pantry is always fresh (see mealsight.seed.demo_pantry). Off by default: a developer's own pantry is
+    # never replaced just because the API started. The Docker image turns it on.
+    demo_reset_on_startup: bool = False
+    # A restart of the SAME container (a crash-restart policy keeps the filesystem) within this many hours of
+    # the last reset keeps whatever visitors added. A new container has no marker and always resets.
+    demo_reset_keep_hours: float = 12.0
+    demo_pantry_fixture_path: Path = REPO_ROOT / "test_data" / "demo_pantry.json"
 
     # --- Retry policy -----------------------------------------------------------
     llm_max_retries: int = 3

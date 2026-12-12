@@ -125,3 +125,24 @@ def test_partial_match_scored_at_substitution_weight() -> None:
     result = match_recipe(recipe, pantry, _NO_SUBS, _NO_SYNONYMS)
 
     assert result.match_score == round(settings.substitution_match_weight, 4)
+
+
+def test_bread_only_partially_satisfies_a_recipe_that_wants_a_baguette() -> None:
+    # Same category, not the same ingredient: usable, but possibly not the right loaf. Not a synonym.
+    assert compare_specificity("baguette", "bread") == "partial"
+    result = match_recipe(
+        [RecipeIngredientInput(name="Baguette", importance="important")], ["bread"], _NO_SUBS, _NO_SYNONYMS
+    )
+    assert [p.name for p in result.partial_matches] == ["baguette"]
+    assert result.missing_items == []
+    assert result.match_score == 0.7  # a partial match counts at the substitution weight, not as a full one
+
+
+def test_a_baguette_in_the_pantry_fully_satisfies_a_recipe_that_wants_bread() -> None:
+    assert compare_specificity("bread", "baguette") == "full"
+
+
+def test_related_but_unlisted_breads_are_not_linked() -> None:
+    # Entries are added from evidence, not speculatively (the audit lists the candidates).
+    for recipe, pantry in [("naan bread", "bread"), ("bun", "bread"), ("ciabatta", "bread")]:
+        assert compare_specificity(recipe, pantry) == "none"

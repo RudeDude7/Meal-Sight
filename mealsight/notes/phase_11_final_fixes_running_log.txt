@@ -1,0 +1,182 @@
+PHASE 11: FINAL FIXES, RUNNING LOG
+=====================================================================
+
+PURPOSE. One place that records every fix made after the 10.x notes, in the order it
+was made, so nothing is lost. It is a log, not a study guide: each entry says what
+changed, why, where, and how it was checked. Interview-style detail for the larger
+features lives in their own notes (10.7 for the browser profile and onboarding).
+
+HOW TO APPEND. Add a new numbered entry at the bottom of section 2 (same shape: WHAT /
+WHY / WHERE / CHECKED, a few lines each). Then update, in place and not by adding
+copies: section 3 (numbers), section 4 (open items: strike or delete what is done) and
+section 5 (what the recorded evaluation scores describe). Keep entries short; if one
+needs a page, give it its own notes file and leave a pointer here.
+
+Last updated: 2026-12-11 (entries 1-12).
+
+
+---------------------------------------------------------------------
+1. WHERE THINGS STAND (read this first)
+---------------------------------------------------------------------
+
+ - Backend tests 1049 passed; ruff and mypy --strict clean; frontend typecheck, lint,
+   10 tests, build all pass.
+ - Everything below is uncommitted unless an entry says otherwise.
+ - Only Dimension 3 of the evaluation has been re-measured since the corpus, matcher
+   and demo pantry changed. Dimensions 2, 4, 5 describe the old system (section 5).
+ - The local dev pantry is the earlier 64-row reset, not the 90-row fixture; the dev
+   server is stopped.
+
+
+---------------------------------------------------------------------
+2. LOG (oldest first)
+---------------------------------------------------------------------
+
+1. CLIENT-BLOCKED HEALTH REQUESTS (committed)
+   WHAT: a browser extension that blocks /health (net::ERR_BLOCKED_BY_CLIENT) now
+     shows "requests appear to be blocked", not the cold-start notice forever.
+   WHY: seen in real use on Brave with Shields; the wait notice was misleading.
+   HOW IT TELLS THEM APART: fetch rejects with a TypeError in under 300 ms, we did not
+     abort it, and navigator.onLine is true, three times in a row. A sleeping host
+     holds the request or answers late, so it never matches.
+   WHERE: frontend lib/backendStatus.tsx, BackendWakingNotice.tsx, Home.tsx.
+   CHECKED: simulated with the real BlockedByClient reason in headless Chrome; the
+     held-open control stayed on the cold-start notice. Wording hedged on purpose
+     ("appear to be blocked", no extension named).
+
+2. LIVE DEMO LINK. README.md now links https://meal-sight.vercel.app/ under the
+   badges, with a note that the free backend sleeps when idle.
+
+3. docs/SCOPE_AND_TRADEOFFS.md (new). What the project deliberately does not do and
+   why, by category. Kept separate from KNOWN_ISSUES.md (defects). Linked from the
+   README doc index.
+
+4. BROWSER-LOCAL PROFILE + FIRST-VISIT ONBOARDING (committed; full detail in 10.7)
+   WHAT: per-browser preferences in localStorage, sent with each request and laid over
+     the server profile for that request only (merge node; one merge path).
+
+5. EIGHT DEFECTS FROM ONE REAL RECOMMENDATION. Diagnosed first, then fixed:
+   a. unified_request added to the API result (_RESULT_FIELDS; it was excluded only
+      because the old comment was about raw perception objects). Leaks nothing.
+   b. "None" in ingredient lines: .get(key, "") does not default when the key holds
+      None. generate_output._ingredient_line.
+   c. Empty substitution entries dropped in _fetch_substitutions; the header and the
+      UI section only appear over a non-empty list. (The table really has only 24
+      originals; the call was right.)
+   d. Nutrition missing for the chosen recipe: match_rank computed it for the top 3,
+      the model sees 5. NUTRITION_TOP_K = 5, asserted against reason.CANDIDATES_IN_PROMPT.
+      Cost: ~2-4 ms per call, local, no API use.
+   e. Cook time disagreed (header scaled, context line as written). One function,
+      recipe_engine.scaling.scaled_cook_time, now feeds both. Search filter still
+      uses the base time. RecipeSummary gained servings_base.
+   f. Duplicate recipe lines (58 recipes with exact duplicates, 62 after normalization):
+      merge_duplicate_ingredients in seeding, applied to the committed snapshot too.
+      109 lines removed. Same-unit quantities added, extra uses kept as "notes";
+      unit-less "5 tbs" is not treated as a count. Corpus hash e10cdd72f5a0 ->
+      98dc361f9ff2. d3_24 and d3_26 re-derived by hand.
+   g. Bread -> baguette partial match: GENERIC_PARENT in matching/specificity.py, a
+      short evidence-based list, not a synonym. Audit of other same-category pairs
+      (oil, sugar, cheese, tomato, stock...) is in SCOPE_AND_TRADEOFFS; none added.
+   h. Demo pantry drift: it aged from the deploy date because the reset ran at image
+      build. Now loaded at container start (mealsight/seed/demo_pantry.py, switched on
+      by DEMO_RESET_ON_STARTUP=1 in the Dockerfile). A marker file keeps a same-
+      container restart's data for 12 h; a new container always resets.
+   CHECKED: re-ran the original request in a container: no empty substitution
+     entries, nutrition present for the chosen recipe, no "None", header and context
+     cook time agree; a fresh container had 64 rows, none expired.
+
+6. CLEANUP OF THE LOCAL DEV PANTRY. Stopped the dev server, re-seeded recipes from the
+   snapshot (hash now matches the baseline), reset the pantry (64 rows, none expired).
+
+7. WHY can_cook NEEDED A SECOND RULE (diagnosis, no code). Score >= 0.5 alone let a
+   recipe missing onion, garlic and tomato read cookable (0.52); 34 of 250 recipes have
+   no critical line so nothing blocks them. Compared eight candidate rules before
+   choosing (flat caps, higher thresholds, coverage); results in the entry below.
+
+8. SIZE-SCALED GAP RULE
+   WHAT: cookable also requires missing critical-or-important lines <= one third of
+     the critical-and-important lines, rounded down, minimum 1; optional lines count
+     toward neither side. Summary text says "too many essential ingredients missing
+     (N of M; at most K allowed)".
+   WHY A SHARE, NOT A FLAT CAP: a cap treats a 5-line dish and a 16-line stew alike.
+     A quarter or 30% left only 4-6 recipes cookable; a third left 9.
+   WHERE: settings.max_missing_required_share (reasoning lives there),
+     matching/matcher.py (missing_allowance), eval/provenance.py (in the hash).
+   CHECKED: tests/test_matching/test_gap_rule.py; none of Dimension 3's 27 "can cook"
+     cases flipped.
+
+9. DEMO PANTRY ENRICHED. New hand-added section "kitchen_basics" in
+   test_data/demo_pantry.json (26 items: eggs, garlic, lemon, rice, spaghetti, lentils,
+   tinned beans, baking basics, three stocks, a few sauces, dried herbs and spices),
+   labelled apart from the raw photo items and the older "staples". Chosen as "what a
+   typical kitchen holds"; a first draft of 31 gave 72 cookable, trimmed to 26 by
+   dropping items that did not fit that principle. The loader and eval/runner.py read
+   all three parts.
+
+10. EVAL BASELINE REFRESHED, PARTIALLY. Dimension 3 only (no API calls). Baseline
+    update_reason spells out what was and was not re-measured. See section 5.
+
+11. DOCS UPDATED: README (counts, row count, an "what these numbers describe" caveat),
+    EVALUATION.md section 6 (what each recorded score describes, the stale D2 labels),
+    SCOPE_AND_TRADEOFFS.md, DEPLOYMENT.md (startup pantry load, 90 rows),
+    KNOWN_ISSUES.md #4 (below).
+
+12. NEW KNOWN ISSUE #4: "water" is a required line in 36 recipes and no pantry has a
+    row for it. Found while enriching; deliberately not papered over with a fake
+    water item. Proposed fix: mark it optional at seeding, or add an always-available
+    list in the matcher.
+
+
+---------------------------------------------------------------------
+3. NUMBERS THAT CHANGED (update in place)
+---------------------------------------------------------------------
+
+ Recipe corpus hash ............ e10cdd72f5a0 -> 98dc361f9ff2
+ Recipes changed by dedupe ..... 62 (109 lines removed)
+ Matcher thresholds hash ....... 806f0633de51 -> fcdc0646822e
+ Demo pantry ................... 64 rows -> 90 rows; content c975c014058a ->
+                                 f23f3314d453; fixture file 756090ab287f -> a22be828984b
+ Cookable on the fresh pantry .. 22 (original) -> 23 (after dedupe) -> 9 (after gap
+                                 rule) -> 68 (after enrichment); vegetarian 9 -> 3 -> 33
+ Biggest staple unlocks ........ eggs 26 (38% of the cookable set), garlic 13,
+                                 chicken stock 7, lemon 6, baking powder 6
+ Backend tests ................. 989 -> 1007 -> 1034 -> 1049
+
+
+---------------------------------------------------------------------
+4. OPEN ITEMS (delete when done)
+---------------------------------------------------------------------
+
+ - Re-run Dimensions 2, 4, 5 and refresh the baseline: ~118 provider calls, about an
+   hour at 2 requests/minute; CI needs min_rpm lowered and the 30-minute step timeout
+   raised. Re-derive the stale Dimension 2 labels first (d2_12, d2_15, d2_30, d2_54
+   as refusals; d2_38/39/40/42 as unattainable cuisines).
+ - Local dev pantry still 64 rows: run scripts/reset_demo_pantry.py to get the 90.
+ - KNOWN_ISSUES #4 (water) and the other three entries unfixed.
+ - Meal planner ignores the browser profile (reads the server profile only).
+ - Nothing deployed to Render or Vercel since these changes; CI not yet run on them.
+ - Everything above uncommitted.
+
+
+---------------------------------------------------------------------
+5. WHAT THE RECORDED EVALUATION SCORES DESCRIBE
+---------------------------------------------------------------------
+
+ Dimension 1 (0.488) ... vision only; unaffected by every change in this log.
+ Dimension 3 (1.000) ... re-measured 2026-12-11 on the new corpus, 90-row pantry,
+                         gap rule on.
+ Dimensions 2, 4, 5 .... measured on the ORIGINAL corpus e10cdd72f5a0, the ORIGINAL
+                         64-row pantry, and the matcher before the gap rule. Not
+                         re-measured. Do not quote them as describing the current
+                         system without that caveat (the README carries it).
+
+
+---------------------------------------------------------------------
+6. SMALL FACTS WORTH KEEPING
+---------------------------------------------------------------------
+
+ - Provider limit confirmed live: 2 requests/min, 40,000 tokens/min (preflight).
+ - Test fixtures that touch the synonym or shelf-life caches must reset them
+   (reset_synonym_cache, reset_shelf_life_cache) or later tests read empty tables.
+ - A .ts and a .tsx with the same stem in one folder resolve to the .ts import.
+ - Docker host port 8000 can collide with a running dev server; use another port.

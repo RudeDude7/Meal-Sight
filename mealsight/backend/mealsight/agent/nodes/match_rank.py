@@ -75,10 +75,11 @@ TOP_N_CANDIDATES_TO_MATCH = 10
 # hit user_intelligence's own history store per call.
 CHECK_REPETITION_TOP_K = 5
 
-# Of the final ranked list, how many get calculate_nutrition called —
-# the task's own instruction: top 3 only, to keep the eventual LLM
-# payload small.
-NUTRITION_TOP_K = 3
+# Of the final ranked list, how many get calculate_nutrition called. It must cover every candidate the
+# reasoning step is shown (reason.CANDIDATES_IN_PROMPT, asserted there): the model may choose any of them, and
+# a chosen recipe without figures reads "No nutrition figures were calculated". These are local MCP calls
+# (no provider API usage), a few milliseconds each.
+NUTRITION_TOP_K = 5
 
 # --- composite score weights, sum to 1.0 (before any penalty) ---
 # Dominant term: can we actually make this with what's on hand.

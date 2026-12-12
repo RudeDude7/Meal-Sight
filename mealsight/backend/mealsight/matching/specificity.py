@@ -92,6 +92,18 @@ CUT_VARIETY_TERMS: frozenset[str] = frozenset(
 )
 
 
+# A specific item that is a kind of a broader food, where neither name contains the other's words (so the
+# word-subset rule above cannot see the link): specific item -> the generic food it is a kind of. The pantry
+# holding the GENERIC food only partly satisfies a recipe that wants the specific one ("bread" for a recipe's
+# "baguette": usable, possibly not the right loaf); the pantry holding the SPECIFIC item fully satisfies a
+# recipe that wants the generic ("baguette" is bread). Deliberately a short, explicit list: every entry is a
+# claim that the two are not the same ingredient but one stands in for the other, so entries are added from
+# evidence (a real recipe line), never speculatively. Not a synonym: a synonym would make them identical.
+GENERIC_PARENT: dict[str, str] = {
+    "baguette": "bread",
+}
+
+
 def _forms_a_protected_term(words: frozenset[str]) -> bool:
     return any(set(term) == words for term in PROTECTED_TERMS)
 
@@ -108,6 +120,11 @@ def compare_specificity(recipe_normalized: str, pantry_normalized: str) -> Speci
     pantry_words = frozenset(pantry_normalized.split())
 
     if recipe_words == pantry_words:
+        return "full"
+
+    if GENERIC_PARENT.get(recipe_normalized) == pantry_normalized:
+        return "partial"
+    if GENERIC_PARENT.get(pantry_normalized) == recipe_normalized:
         return "full"
 
     shared = recipe_words & pantry_words

@@ -23,6 +23,8 @@ class RecipeSummary(BaseModel):
     meal_type: str | None
     cook_time_minutes: int | None
     dietary_tags: list[str]
+    # The servings the listed cook time is for. Lets a later step scale the time exactly as scale_recipe does.
+    servings_base: int | None = None
 
 
 class SearchResults(BaseModel):
@@ -87,6 +89,8 @@ class RecipeIngredient(BaseModel):
     unit: str | None
     importance: Importance
     raw_measure: str | None
+    # Extra uses of the same ingredient that could not be added into one quantity ("plus drizzle").
+    notes: list[str] = []
 
 
 class RecipeDetail(BaseModel):
@@ -118,6 +122,7 @@ class ScaledIngredient(BaseModel):
     quantity_display: str | None
     unit: str | None
     importance: Importance
+    notes: list[str] = []
 
 
 class ScaledRecipe(BaseModel):

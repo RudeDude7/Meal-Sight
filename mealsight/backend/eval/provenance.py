@@ -107,6 +107,7 @@ def component_versions() -> dict[str, str]:
                 "uncountable": normalize._UNCOUNTABLE_EXCEPTIONS,
                 "irregular": normalize._IRREGULAR_SINGULARS,
                 "cut_variety": specificity.CUT_VARIETY_TERMS,
+                "generic_parent": specificity.GENERIC_PARENT,
             }
         ),
         "matcher_thresholds": digest(
@@ -114,6 +115,7 @@ def component_versions() -> dict[str, str]:
                 "min_ingredient_match": settings.min_ingredient_match,
                 "substitution_match_weight": settings.substitution_match_weight,
                 "critical_missing_penalty": settings.critical_missing_penalty,
+                "max_missing_required_share": settings.max_missing_required_share,
                 "expired_grace_days": settings.expired_grace_days,
                 "expiring_soon_days": settings.expiring_soon_days,
             }

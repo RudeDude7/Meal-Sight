@@ -1,8 +1,8 @@
 {
   "schema": 1,
-  "recorded_from": "run_1794032750",
-  "recorded_at": "2026-11-07T06:25:51.126837+00:00",
-  "update_reason": "initial baseline: the final five-dimension scorecard of phases 10.1/10.2 (docs/EVALUATION.md)",
+  "recorded_from": "run_1797033362",
+  "recorded_at": "2026-12-11T23:56:15.639549+00:00",
+  "update_reason": "PARTIAL RE-BASELINE, 2026-12-11. Changes since the original baseline (run_1794032750): (a) the recipe corpus was deduplicated (62 recipes, 109 lines; recipe_corpus e10cdd72f5a0 -> 98dc361f9ff2); (b) a bread->baguette partial match was added; (c) can_cook gained the size-scaled gap rule (at most a third of critical-and-important lines missing, matcher_thresholds 806f0633de51 -> fcdc0646822e); (d) the demo pantry fixture gained a hand-added kitchen_basics section (64 -> 90 rows, pantry content c975c014058a -> f23f3314d453; fixture file hash in the scorecard); (e) Dimension 3 cases d3_24 and d3_26 were re-derived for the merged lines. RE-MEASURED in this refresh: Dimension 3 only (32/32, no API calls). NOT re-measured, and their recorded scores still describe the ORIGINAL corpus (e10cdd72f5a0), the ORIGINAL 64-row fixture (fixture sha256 756090ab287f, content c975c014058a), the matcher before (a)-(c), run_1794032750: Dimension 2 (1.0), Dimension 4 (0.9333), Dimension 5 (1.0), because they run the full pipeline and a full run needs about 118 provider calls = about an hour at the key's current 2 requests/minute. Dimension 1 (0.4882) is also not re-run but is unaffected by (a)-(e): it scores the vision model's output on photos against ground truth and reads only the synonym and shelf-life tables, which did not change. Repeat the full manual evaluation (eval-full.yml with min_rpm lowered and the step timeout raised) and refresh again.",
   "how_to_refresh": "python -m eval.compare eval/results/<run>.json --update --reason '<why>' ; review the diff; commit it in the same change as whatever moved the numbers",
   "provenance": {
     "model_ids": {
@@ -22,19 +22,19 @@
       "cuisine_families": "3fd7ca3faa74",
       "avoid_groups": "ce4fbf73ce94",
       "restriction_backstop_patterns": "70c8a0f535df",
-      "matcher_normalization": "bdbd9df24021",
-      "matcher_thresholds": "806f0633de51",
+      "matcher_normalization": "73a2750a8e1a",
+      "matcher_thresholds": "fcdc0646822e",
       "ranking_weights": "32fdb421c1d2"
     },
     "data_versions": {
-      "recipe_corpus": "e10cdd72f5a0",
+      "recipe_corpus": "98dc361f9ff2",
       "ingredient_synonyms": "7b33e1297cb5",
       "substitutions": "feae021fe1d7",
       "nutrition_reference": "270062fe3c2e"
     },
-    "pantry_fixture_sha256": "756090ab287f",
-    "pantry_content_sha256": "c975c014058a",
-    "pantry_rows": 64
+    "pantry_fixture_sha256": "a22be828984b",
+    "pantry_content_sha256": "f23f3314d453",
+    "pantry_rows": 90
   },
   "dimensions": {
     "dimension1_ingredient_recognition": {

@@ -140,6 +140,7 @@ export function CookableResult({ result }: CookableResultProps) {
                 <span>
                   {ing.quantity_display}
                   {ing.unit ? ` ${ing.unit}` : ''} {ing.name}
+                  {ing.notes && ing.notes.length > 0 ? ` (${ing.notes.join('; ')})` : ''}
                 </span>
               </li>
             ))}
@@ -152,6 +153,7 @@ export function CookableResult({ result }: CookableResultProps) {
                 <span>
                   {ing.quantity_display}
                   {ing.unit ? ` ${ing.unit}` : ''} {ing.name}
+                  {ing.notes && ing.notes.length > 0 ? ` (${ing.notes.join('; ')})` : ''}
                 </span>
               </li>
             ))}

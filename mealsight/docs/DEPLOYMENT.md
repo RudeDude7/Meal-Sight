@@ -26,8 +26,9 @@ suggests.
   listens on 7860; first `/livez` at 6.7 s, `/health` healthy with 7, 8 and 11 MCP tools and 250 recipes; a full
   photo-plus-text recommendation completed in 61.8 s over a WebSocket (63 messages, longest gap 2.53 s). With `PORT`
   unset it behaves as before (port 7860, first `/health` at 7.0 s).
-- Keys are passed only as environment variables; the image has no `.env` and no key. The database is built at image
-  build time; the pantry content hash is `c975c014058a` (64 rows).
+- Keys are passed only as environment variables; the image has no `.env` and no key. The recipe database is built at
+  image build time. The pantry is loaded from the fixture when the container starts (90 rows; content hash
+  `f23f3314d453`), not at build time, so it is never older than the container.
 
 ## How it is put together
 
@@ -58,9 +59,17 @@ suggests.
 
 ## Decisions
 
-- **Ephemeral storage: the demo resets.** Free instances lose runtime writes on restart or spin-down. Seeding at build time
-  means every start is the same fresh copy of the image: pantry edits, meal history and profile changes are temporary,
-  and the frontend's demo notice says so. No persistent disk.
+- **Ephemeral storage: the demo resets.** Free instances lose runtime writes on restart or spin-down. Every start is
+  the same fresh copy of the image: pantry edits, meal history and profile changes are temporary, and the frontend's
+  demo notice says so. No persistent disk.
+- **The pantry is loaded at startup, not build.** Pantry expiry counts from each row's `added_date`; loading it at build
+  stamped every row with the deploy date, so a demo aged from its last deploy (chicken, a 2-day item, was waste two
+  days after a deploy). `DEMO_RESET_ON_STARTUP=1` (set in the Dockerfile) makes the API load
+  `test_data/demo_pantry.json` as it starts, before the MCP servers, so every spin-up begins with nothing expired. A
+  restart of the same container within `DEMO_RESET_KEEP_HOURS` (12) keeps what visitors added, found by a marker file
+  written next to the databases; a new container has no marker, so it always resets. On Render a spin-down discards
+  the container, so every wake-up is a cold start and the marker never matters. Unset locally: a developer's own
+  pantry is never replaced by starting the API.
 - **One worker.** The provider rate limiter and the MCP client manager are per process; a second worker would double the
   request rate the provider allows and cause 429s.
 - **`--proxy-headers`.** Render sits behind a proxy; without it every visitor shares one client IP and the per-client

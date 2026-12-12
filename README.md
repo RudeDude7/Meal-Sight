@@ -112,6 +112,8 @@ Five dimensions, 150 cases. Thresholds were fixed before each dimension's first 
 
 **Why Dimension 1 fails.** The 0.60 threshold was set against `mistral-medium-2505` (mean F1 0.64). Mistral retired that model and the medium tier is unavailable on this account's free plan. The best reachable replacement, `ministral-8b-2512`, scores about 0.49 to 0.55 depending on the scorer, and a prompt comparison showed the gap is the model tier, not the wording. Caveats, including that Dimension 2 was re-baselined after its first run (20/30), are in [docs/EVALUATION.md](mealsight/docs/EVALUATION.md).
 
+**What these numbers describe.** Dimension 3 was re-measured on the current corpus and demo pantry. Dimensions 2, 4 and 5 were measured against the earlier, pre-dedupe recipe corpus and the earlier, sparser demo pantry (64 rows, before the hand-added kitchen basics) and a matcher without the missing-ingredient gap rule; they have not been re-run, because a full run is about 118 provider calls, roughly an hour at the provider's current 2 requests per minute. Dimension 1 is vision-only (photo output scored against ground truth) and is unaffected by those changes. Details and the exact hashes: [docs/EVALUATION.md](mealsight/docs/EVALUATION.md) section 6.
+
 CI gates on **regression** against a committed baseline, not on the overall verdict, which would be permanently red. A dimension below its recorded level, or a broken safety invariant, fails. Dimension 3 runs on every pull request ([docs/CI.md](mealsight/docs/CI.md)).
 
 ## Bugs the evaluation found
@@ -148,7 +150,7 @@ Each passed its unit tests: the code was correct and was never called correctly,
 ## Limitations and known gaps
 
 - Single user by design: no authentication. Taste preferences (restrictions, dislikes, household size, cook time, protein, favourite cuisines) are kept per browser in localStorage and sent with each request; the pantry, meal history, grocery list and the rated-meal cuisine scores are one shared set on the server.
-- The demo pantry is thin: 22 of 250 recipes are cookable, so refusals are common and passes speak to this pantry only.
+- The demo pantry is one pantry: 68 of 250 recipes are cookable from it (photo items, spices, and a hand-added section of kitchen basics), so passes speak to this pantry only.
 - Dimension 1 fails and will until a stronger vision model is reachable.
 - The full evaluation cannot complete on the current rate limit, so it is manual-only (`eval-full.yml`). Dimension 3 still gates every PR.
 - The reasoning step can override a correct freshness ranking (`d4_13` fails in every run).
@@ -177,7 +179,7 @@ cd mealsight/backend
 uv sync
 # Build the databases offline from the pinned recipe snapshot (or `uv run mealsight-seed` to fetch live from TheMealDB)
 uv run python -m mealsight.seed.seed_all --from-snapshot
-# Seed the demo pantry (64 rows) from test_data/demo_pantry.json
+# Seed the demo pantry (90 rows) from test_data/demo_pantry.json
 PYTHONPATH=. uv run python ../scripts/reset_demo_pantry.py
 uv run uvicorn mealsight.api.app:app --port 8000
 ```

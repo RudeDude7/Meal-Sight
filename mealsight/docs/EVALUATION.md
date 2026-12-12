@@ -76,7 +76,8 @@ from the real schema before every case and asserted to hold zero rows. Seeded st
 read functions and compared with what the case asked for. The real pantry, user and recipe databases are content-hashed
 (every table's rows, so a WAL checkpoint does not raise a false alarm) before and after each dimension and must be
 unchanged. Dimensions 1 and 2 run against the real seeded demo pantry (`scripts/reset_demo_pantry.py`, fixture
-`756090ab287f`, 64 rows), reset before each full run.
+`756090ab287f`, 64 rows when the recorded scores were measured; the fixture is now 90 rows, `a22be828984b`, see section 6),
+reset before each full run.
 
 **Mutation checks.** To confirm the Dimension 3 cases exercise the paths they claim, the matcher was mutated in thirteen ways
 (no protected terms, weight 1.0 for substitutes, ignoring dietary restrictions, no critical penalty, longer grace, a higher
@@ -203,9 +204,46 @@ These are open, measured, and deliberately not hidden by the passing scores abov
 
 ## 6. Caveats on the evidence
 
-- **The pantry fixture is thin.** Only 22 of the 250 recipes are cookable from the seeded demo pantry, and in Dimension 2 about
-  twenty of the thirty original recommendations came from the same six recipes. A pass is therefore a statement about this
-  pantry, not about pantries in general; a richer fixture would exercise more of the system.
+- **What each recorded score describes (read this before comparing a new run to them).** Three things changed after
+  the five-dimension baseline (run_1794032750) was recorded, and only Dimension 3 has been re-measured since:
+
+  | Dimension | Recorded | Measured on | Re-measured? |
+  |---|---|---|---|
+  | 1 ingredient recognition | 0.488 | vision output vs ground truth; reads only the synonym and shelf-life tables, which did not change | not re-run, **unaffected** by all three changes |
+  | 2 constraint satisfaction | 1.000 (55/55) | original corpus `e10cdd72f5a0`, original 64-row fixture `756090ab287f`, matcher before the gap rule | **no**: describes the old corpus, fixture and matcher |
+  | 3 match accuracy | 1.000 (32/32) | new corpus `98dc361f9ff2`, 90-row fixture `a22be828984b` (pantry content `f23f3314d453`), gap rule on | **yes**, 2026-12-11, no API calls |
+  | 4 freshness | 0.933 | as Dimension 2 | **no** |
+  | 5 personalization | 1.000 | as Dimension 2 | **no** |
+
+  Re-measuring 2, 4 and 5 takes about 118 provider calls, about an hour at this key's 2 requests a minute (the full run
+  was 11 to 17 minutes when the limit was higher); the CI workflow would need `min_rpm` lowered and its 30-minute step
+  timeout raised. Until then the numbers for 2, 4 and 5 are true of the older system, not of the one in the repository.
+- **The recipe corpus was deduplicated after the baseline was first recorded.** TheMealDB lists an ingredient once per
+  use, so 62 of 250 recipes had lines naming one ingredient twice (109 lines in all); a single pantry item satisfied
+  both and inflated the match score (a recipe with five of ten lines matched sat exactly on the 0.5 can-cook bar).
+  Seeding now merges them (`merge_duplicate_ingredients`; the second use is kept as a note). The recipe corpus hash
+  changed from `e10cdd72f5a0` to `98dc361f9ff2`, and Dimension 3 cases d3_24 and d3_26 were re-derived by hand for the
+  merged lines.
+- **`can_cook` gained a size-scaled gap rule.** Cookable now also requires that at most a third of a recipe's
+  critical-and-important lines (rounded down, minimum 1) are missing; optional lines count toward neither side
+  (reasoning at `settings.max_missing_required_share`). On the original 64-row fixture the cookable count went 23
+  (9 vegetarian) before the rule to 9 (3 vegetarian) after it. None of Dimension 3's 27 cases that expect "can cook"
+  changed, so its baseline was unchanged by the rule alone.
+- **The demo pantry gained a hand-added `kitchen_basics` section** (26 items: eggs, garlic, lemon, rice, spaghetti,
+  lentils and tinned beans, baking basics, three stocks, a few sauces, dried herbs and spices), because nine cookable
+  recipes left little to demonstrate. They are what a typical kitchen holds, chosen by that principle and not to reach a
+  number; a first draft of 31 items gave 72 cookable and was trimmed to 26 by dropping items that did not fit the
+  principle (Worcestershire sauce, bread, powdered sugar, corn flour, fresh ginger), giving **68 cookable, 33 of them
+  vegetarian**. Eggs matter most: removing them from the 26 loses 26 recipes (38% of the cookable set), though adding
+  only eggs to the old pantry unlocks 12; garlic loses 13, chicken stock 7, lemon 6, baking powder 6, ground ginger 5,
+  bay leaf 5. 36 recipes carry a required "water" line the pantry cannot satisfy (see KNOWN_ISSUES #4).
+  The photo items remain raw and uncurated; only the two hand-added sections were typed.
+- **Dimension 2's hand labels describe the old fixture.** With the enriched pantry, the four cases labelled as expected
+  refusals (d2_12, d2_15, d2_30, d2_54) have a satisfying cookable recipe, and four of the six cuisines labelled
+  unattainable (d2_38 Japanese, d2_39 Chinese, d2_40 Greek, d2_42 Dutch) now have a cookable recipe of that cuisine. Those labels
+  must be re-derived as the first step of re-running Dimension 2. All 51 cases that expect an answer remain satisfiable.
+- **The pantry fixture is a statement about one pantry.** In Dimension 2 about twenty of the thirty original
+  recommendations came from the same six recipes. A pass says something about this pantry, not about pantries in general.
 - **Dimension 2 was re-baselined after the fact.** Its first full run (run_1793926853) scored 20/30 with 0 violations and 10
   wrongly-refused requests. Three authored expectations (d2_10, d2_12, d2_30) were then found to be wrong against the pantry
   and were corrected, d2_06 (keto) changed by design when keto became a disclosed-but-unenforced restriction, and the pipeline

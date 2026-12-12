@@ -29,6 +29,7 @@ from mealsight.providers.base import SchemaT, TextProvider, TextResponse, Vision
 from mealsight.providers.exceptions import InvalidResponse, ProviderUnavailable
 from mealsight.providers.rate_limiter import RateLimiter
 from mealsight.providers.retry import request_with_retry
+from mealsight.utils.images import normalize_image
 from mealsight.utils.logging import current_trace_id, get_logger
 
 BASE_URL = "https://api.mistral.ai/v1"
@@ -326,6 +327,8 @@ class MistralProvider(TextProvider, VisionProvider):
         *,
         system: str | None = None,
     ) -> TextResponse:
+        # Defence in depth: a multi-frame MPO container is never sent as-is (a no-op for every other image).
+        image_bytes = normalize_image(image_bytes)
         media_type = detect_image_media_type(image_bytes)
         data_url = f"data:{media_type};base64,{base64.b64encode(image_bytes).decode('ascii')}"
 

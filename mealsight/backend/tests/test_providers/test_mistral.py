@@ -234,3 +234,25 @@ async def test_no_resizing_occurs_bytes_round_trip_exactly(provider: MistralProv
     image_url = sent_body["messages"][-1]["content"][1]["image_url"]["url"]
     encoded = image_url.removeprefix("data:image/jpeg;base64,")
     assert base64.b64decode(encoded) == jpeg_bytes
+
+
+@respx.mock
+async def test_a_multi_frame_mpo_is_never_sent_to_the_vision_api_as_is(provider: MistralProvider) -> None:
+    """Handed an iPhone MPO container, the provider still sends exactly one JPEG frame."""
+    from io import BytesIO
+    from pathlib import Path
+
+    from PIL import Image
+
+    mpo = (Path(__file__).resolve().parents[1] / "fixtures" / "iphone_hdr_fridge.jpg").read_bytes()
+    assert Image.open(BytesIO(mpo)).format == "MPO"
+    route = respx.post(CHAT_URL).mock(return_value=_chat_response("banana, milk"))
+
+    await provider.analyze_image(mpo, "what's in this photo?", TEST_MODEL)
+
+    url = json.loads(route.calls[0].request.content)["messages"][-1]["content"][1]["image_url"]["url"]
+    assert url.startswith("data:image/jpeg;base64,")
+    sent = base64.b64decode(url.removeprefix("data:image/jpeg;base64,"))
+    with Image.open(BytesIO(sent)) as img:
+        img.load()
+        assert (img.format, getattr(img, "n_frames", 1)) == ("JPEG", 1)

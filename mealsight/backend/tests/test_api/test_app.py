@@ -252,6 +252,53 @@ async def test_recommend_accepts_multipart_and_returns_202_with_session_id(
     assert body["websocket_url"] == f"/ws/{body['session_id']}"
 
 
+async def test_recommend_accepts_an_iphone_mpo_and_hands_the_pipeline_a_single_frame_jpeg(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from io import BytesIO
+    from pathlib import Path
+
+    from PIL import Image
+
+    seen: dict[str, Any] = {}
+
+    async def fake_run_recommendation(**kwargs: Any) -> dict[str, Any]:
+        seen.update(kwargs)
+        return {"final_response": "ok", "stream_messages": []}
+
+    monkeypatch.setattr(recommend_module, "run_recommendation", fake_run_recommendation)
+    mpo = (Path(__file__).resolve().parents[1] / "fixtures" / "iphone_hdr_fridge.jpg").read_bytes()
+    assert Image.open(BytesIO(mpo)).format == "MPO"
+
+    async with running_client() as (client, _manager):
+        response = await client.post(
+            "/api/recommend", files={"image": ("IMG_0042.jpg", mpo, "image/jpeg")}
+        )
+        await asyncio.sleep(0.1)
+
+    assert response.status_code == 202, response.text
+    sent = seen["image_bytes"]
+    with Image.open(BytesIO(sent)) as img:
+        img.load()
+        assert (img.format, getattr(img, "n_frames", 1)) == ("JPEG", 1)
+
+
+async def test_recommend_still_rejects_an_unsupported_photo_with_wording_that_says_what_to_do() -> None:
+    from io import BytesIO
+
+    from PIL import Image
+
+    gif = BytesIO()
+    Image.new("RGB", (400, 400)).save(gif, format="GIF")
+    async with running_client() as (client, _manager):
+        response = await client.post(
+            "/api/recommend", files={"image": ("photo.jpg", gif.getvalue(), "image/jpeg")}
+        )
+    assert response.status_code == 400
+    message = response.json()["error"]["message"] if "error" in response.json() else response.text
+    assert "GIF" in message and "export or share it as JPEG" in message
+
+
 async def test_recommend_polling_returns_pending_then_complete(monkeypatch: pytest.MonkeyPatch) -> None:
     async def slow_fake_run_recommendation(**kwargs: Any) -> dict[str, Any]:
         await asyncio.sleep(0.1)

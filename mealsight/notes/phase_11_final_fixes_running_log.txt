@@ -12,7 +12,7 @@ copies: section 3 (numbers), section 4 (open items: strike or delete what is don
 section 5 (what the recorded evaluation scores describe). Keep entries short; if one
 needs a page, give it its own notes file and leave a pointer here.
 
-Last updated: 2026-12-12 (entries 1-18).
+Last updated: 2026-12-12 (entries 1-19).
 
 
 ---------------------------------------------------------------------
@@ -274,6 +274,27 @@ Last updated: 2026-12-12 (entries 1-18).
    that forbids writes to the recipes table outside seed/.
  - Docs: SCOPE_AND_TRADEOFFS ("How ratings shape recommendations"), EVALUATION (3a, D5 20 cases),
    README (152 cases, D5 20), eval/README, KNOWN_ISSUES #6, recipes.sql column comment.
+
+
+---------------------------------------------------------------------
+19. IPHONE MPO PHOTOS ACCEPTED (2026-12-12)
+---------------------------------------------------------------------
+ - Cause: validation.validate_image allowed only JPEG/PNG/WEBP by Pillow's format name; an iPhone HDR
+   photo is a .jpg that Pillow calls "MPO". Same allowlist reached from three places (API edge
+   recommend.py, validate_input node, analyze_fridge_photo); other lists: provider magic-byte check
+   (mistral.detect_image_media_type, would have passed an MPO) and the frontend MIME list.
+ - Fix: utils/images.normalize_image extracts the primary frame as single-frame JPEG (EXIF orientation baked
+   in, ICC kept, GPS/other metadata dropped); called in validate_image (to judge the frame), the API edge
+   (state carries JPEG), analyze_fridge_photo and MistralProvider.analyze_image (defence in depth).
+ - Token cost: identical. 2457 prompt tokens for the raw 2-frame container and the extracted frame
+   (tokens follow pixels, not file bytes); the container makes the request body 62% bigger.
+   The rate limiter uses a flat IMAGE_TOKEN_ESTIMATE, so it is unaffected.
+ - Messages reworded (backend and frontend) to say what to do; HEIC gets its own frontend wording.
+   HEIC stays unsupported (docs/SCOPE_AND_TRADEOFFS.md, "Photo formats").
+ - Tests: real MPO fixture tests/fixtures/iphone_hdr_fridge.jpg (written by Pillow's MPO encoder) plus
+   provider-bytes, API-edge, orientation, truncation and message tests; frontend inputLimits tests.
+ - Observation: the user's real pantry had 3 rows during this work (it was 82 earlier). Not caused by
+   this work; recorded so the number is not a surprise.
 
 
 ---------------------------------------------------------------------

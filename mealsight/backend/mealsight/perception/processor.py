@@ -56,6 +56,7 @@ from mealsight.perception.validation import (
 )
 from mealsight.providers import ProviderError, get_audio_provider, get_text_provider, get_vision_provider
 from mealsight.providers.mistral import strip_code_fences
+from mealsight.utils.images import normalize_image
 from mealsight.utils.logging import get_logger
 
 logger = get_logger("mealsight.perception")
@@ -144,6 +145,9 @@ async def analyze_fridge_photo(
     except ImageValidationError as exc:
         logger.warning("vision_perception_image_rejected", reason=str(exc))
         return _empty_perception(str(exc))
+    # Whatever reached this point (the API edge already normalizes, but this function is also called
+    # directly), the provider receives single-frame JPEG bytes and never an MPO container.
+    image_bytes = normalize_image(image_bytes)
 
     global _consecutive_parse_failures
     response_text = ""

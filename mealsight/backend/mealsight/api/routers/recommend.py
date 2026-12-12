@@ -36,6 +36,7 @@ from mealsight.perception.validation import (
     validate_text,
 )
 from mealsight.user_intelligence.client_profile import ClientProfile
+from mealsight.utils.images import normalize_image
 from mealsight.utils.logging import get_logger
 
 logger = get_logger("mealsight.api.recommend")
@@ -187,6 +188,9 @@ async def start_recommendation(
             validate_image(image_bytes)
         except ImageValidationError as exc:
             raise APIError(400, "invalid_image", str(exc)) from exc
+        # An iPhone MPO becomes its primary frame as plain JPEG here, once, so every later stage (the graph
+        # state, the vision call) handles single-frame bytes and never the multi-frame container.
+        image_bytes = normalize_image(image_bytes)
     if audio_bytes:
         try:
             validate_audio(audio_bytes)

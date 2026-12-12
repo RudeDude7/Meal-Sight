@@ -14,6 +14,7 @@ import mutagen
 from PIL import Image, UnidentifiedImageError
 
 from mealsight.config.settings import settings
+from mealsight.utils.images import normalize_image
 
 SUPPORTED_IMAGE_FORMATS: frozenset[str] = frozenset({"JPEG", "PNG", "WEBP"})
 
@@ -22,6 +23,23 @@ SUPPORTED_IMAGE_FORMATS: frozenset[str] = frozenset({"JPEG", "PNG", "WEBP"})
 # SMALL_IMAGE_DIMENSION_PX) — reused as a judgment call, not re-derived
 # from any new data.
 MIN_IMAGE_DIMENSION_PX = 200
+
+
+UNDECODABLE_IMAGE_MESSAGE = (
+    "This file couldn't be read as a photo. Try taking the photo again, or choose a JPEG, PNG or WEBP "
+    "image (on an iPhone, a photo exported or shared as JPEG works)."
+)
+
+
+def unsupported_image_message(image_format: str | None) -> str:
+    """What the user can do about a photo in a format this pipeline does not read. It names the format (it may
+    be a .jpg in disguise to them) and says how to get a readable one, without assuming a phone."""
+    label = f" ({image_format})" if image_format else ""
+    return (
+        f"This photo is saved in a format MealSight can't read{label}. Use a JPEG, PNG or WEBP photo "
+        "instead: choose it again from your photo library, which usually converts it, or export or "
+        "share it as JPEG."
+    )
 
 
 class ImageValidationError(ValueError):
@@ -40,7 +58,8 @@ def validate_image(image_bytes: bytes) -> None:
     (cheapest check, and the one most likely to reject a genuinely huge
     upload before ever asking Pillow to decode it), that the bytes
     actually decode as an image at all, that the decoded format is one
-    of JPEG/PNG/WEBP, and that both dimensions are at least
+    of JPEG/PNG/WEBP (an MPO container from an iPhone counts as JPEG: its
+    primary frame is what gets checked), and that both dimensions are at least
     MIN_IMAGE_DIMENSION_PX.
     """
     size_mb = len(image_bytes) / (1024 * 1024)
@@ -49,17 +68,17 @@ def validate_image(image_bytes: bytes) -> None:
             f"Image is {size_mb:.1f}MB, over the {settings.max_image_size_mb}MB limit."
         )
 
+    # An iPhone MPO is a JPEG; judge (and measure) its primary frame, which is what will be sent.
+    image_bytes = normalize_image(image_bytes)
     try:
         with Image.open(BytesIO(image_bytes)) as img:
             image_format = img.format
             width, height = img.size
     except UnidentifiedImageError as exc:
-        raise ImageValidationError("Image bytes could not be decoded — not a recognizable image.") from exc
+        raise ImageValidationError(UNDECODABLE_IMAGE_MESSAGE) from exc
 
     if image_format not in SUPPORTED_IMAGE_FORMATS:
-        raise ImageValidationError(
-            f"Unsupported image format {image_format!r} — expected one of {sorted(SUPPORTED_IMAGE_FORMATS)}."
-        )
+        raise ImageValidationError(unsupported_image_message(image_format))
 
     if width < MIN_IMAGE_DIMENSION_PX or height < MIN_IMAGE_DIMENSION_PX:
         raise ImageValidationError(

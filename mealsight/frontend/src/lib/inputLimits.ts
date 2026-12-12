@@ -60,12 +60,31 @@ export function validateImageFile(file: File): ValidationResult {
   if (
     !SUPPORTED_IMAGE_MIME_TYPES.includes(file.type as (typeof SUPPORTED_IMAGE_MIME_TYPES)[number])
   ) {
-    return {
-      valid: false,
-      message: 'Unsupported image format — use JPEG, PNG, or WEBP.',
-    }
+    return { valid: false, message: unsupportedImageMessage(file) }
   }
   return { valid: true }
+}
+
+const HEIF_NAME = /\.(heic|heif)$/i
+
+/**
+ * What to tell someone whose photo is in a format MealSight cannot read. iPhone HEIC/HEIF photos are the
+ * common case, and they look like ordinary photos to the person who took them, so they get their own
+ * wording. (An iPhone's HDR "MPO" photo needs none: it carries a .jpg name and an image/jpeg type, and the
+ * server reads it as a JPEG.)
+ */
+export function unsupportedImageMessage(file: File): string {
+  if (HEIF_NAME.test(file.name) || /^image\/hei[cf]/i.test(file.type)) {
+    return (
+      "This photo is in HEIC, the iPhone's space-saving format, which MealSight can't read. " +
+      'Choose it from your photo library instead, which usually converts it to JPEG, or export or ' +
+      'share it as JPEG.'
+    )
+  }
+  return (
+    "This photo's format isn't supported. Use a JPEG, PNG or WEBP photo: choose it again from " +
+    'your photo library, or export or share it as JPEG.'
+  )
 }
 
 export function validateAudioFile(file: File): ValidationResult {

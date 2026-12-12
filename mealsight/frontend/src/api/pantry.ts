@@ -2,6 +2,9 @@ import { apiRequest } from '@/api/client'
 import type {
   ExpiringItem,
   FreshnessFilter,
+  PantryDeleteResult,
+  PantryEditChanges,
+  PantryEditResult,
   PantryItem,
   PantryItemInput,
   PantryUpdateResult,
@@ -33,6 +36,31 @@ export async function updatePantry(
   signal?: AbortSignal,
 ): Promise<PantryUpdateResult> {
   return apiRequest<PantryUpdateResult>('/api/pantry', { method: 'PATCH', body: { items }, signal })
+}
+
+/** PATCH /api/pantry/{item_id}: set absolute values on one row (the collection PATCH above only ever adds). */
+export async function editPantryItem(
+  itemId: number,
+  changes: PantryEditChanges,
+  signal?: AbortSignal,
+): Promise<PantryEditResult> {
+  return apiRequest<PantryEditResult>(`/api/pantry/${itemId}`, {
+    method: 'PATCH',
+    body: changes,
+    signal,
+  })
+}
+
+/** POST /api/pantry/delete: delete rows by id; the result says which were deleted and which were not. */
+export async function deletePantryItems(
+  ids: number[],
+  signal?: AbortSignal,
+): Promise<PantryDeleteResult> {
+  return apiRequest<PantryDeleteResult>('/api/pantry/delete', {
+    method: 'POST',
+    body: { ids },
+    signal,
+  })
 }
 
 /** DELETE /api/pantry/{item_id} */

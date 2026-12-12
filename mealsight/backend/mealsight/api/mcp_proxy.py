@@ -13,7 +13,7 @@ being one of mealsight.mcp_servers.errors' structured shapes
 reports a business-level problem — not_found becomes 404,
 validation_error becomes 400 (the caller's own fault), internal_error
 becomes 502 (the tool ran but failed internally; still not the
-caller's fault to fix).
+caller's fault to fix), conflict becomes 409.
 """
 
 from __future__ import annotations
@@ -35,6 +35,8 @@ def unwrap_mcp_result(result: ToolCallResult) -> dict[str, Any]:
     error = data.get("error")
     if error == "not_found":
         raise APIError(404, "not_found", data.get("message", "Not found."))
+    if error == "conflict":
+        raise APIError(409, "conflict", data.get("message", "That conflicts with what is already there."))
     if error == "validation_error":
         raise APIError(400, "validation_error", data.get("message", "Invalid input."))
     if error == "internal_error":

@@ -36,6 +36,10 @@ class MealSightState(TypedDict):
     # shape mealsight.agent.mcp_client.MCPClientManager.call_tool
     # returns (a tool's own JSON result, already parsed) ---
     pantry_items: NotRequired[list[dict[str, Any]]]
+    # What this run wrote to the pantry from a photo: {identified_count, added_count, updated_count,
+    # added_names, updated_names}; None when it wrote nothing. Reported to the user so a vision mistake is
+    # never written invisibly.
+    pantry_update: NotRequired[dict[str, Any] | None]
     expiring_items: NotRequired[list[dict[str, Any]]]
     # Pantry items further past their estimated shelf life than
     # settings.expired_grace_days: not freshness opportunities but waste.

@@ -5,7 +5,13 @@ building/reading grocery lists. All deterministic, no LLM calls
 anywhere. No MCP wrapper yet — these are called directly for now.
 """
 
-from mealsight.pantry.category import EXPLICIT_CATEGORY_MAP, Category, resolve_category
+from mealsight.pantry.category import (
+    EXPLICIT_CATEGORY_MAP,
+    PANTRY_CATEGORIES,
+    Category,
+    resolve_category,
+)
+from mealsight.pantry.edit import PantryEditError, delete_items_by_id, edit_pantry_item
 from mealsight.pantry.expiring import (
     flag_expiring,
     is_long_expired,
@@ -21,6 +27,9 @@ from mealsight.pantry.grocery import (
     set_grocery_item_checked,
 )
 from mealsight.pantry.models import (
+    DeleteItemOutcome,
+    DeleteItemsResult,
+    EditItemResult,
     ExpiringItem,
     FlaggedPantryItem,
     FreshnessFilter,
@@ -52,6 +61,13 @@ from mealsight.pantry.update import update_pantry
 from mealsight.pantry.waste import WASTE_REASONS, InvalidWasteReasonError, get_waste_stats, log_waste
 
 __all__ = [
+    "PANTRY_CATEGORIES",
+    "DeleteItemOutcome",
+    "DeleteItemsResult",
+    "EditItemResult",
+    "PantryEditError",
+    "delete_items_by_id",
+    "edit_pantry_item",
     "CATEGORY_DEFAULTS",
     "CATEGORY_TO_SECTION",
     "EXPLICIT_CATEGORY_MAP",

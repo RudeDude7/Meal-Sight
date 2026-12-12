@@ -19,6 +19,7 @@ from pydantic import BaseModel, ConfigDict
 
 from mealsight.db import get_pantry_db
 from mealsight.mcp_servers.pantry_manager.serialization import (
+    conflict_error,
     expiring_items_to_dict,
     grocery_list_to_dict,
     internal_error,
@@ -30,7 +31,10 @@ from mealsight.mcp_servers.pantry_manager.serialization import (
     waste_log_result_to_dict,
     waste_stats_to_dict,
 )
+from mealsight.pantry import PantryEditError
 from mealsight.pantry import create_grocery_list as _create_grocery_list
+from mealsight.pantry import delete_items_by_id as _delete_items_by_id
+from mealsight.pantry import edit_pantry_item as _edit_pantry_item
 from mealsight.pantry import flag_expiring as _flag_expiring
 from mealsight.pantry import get_grocery_list as _get_grocery_list
 from mealsight.pantry import get_pantry as _get_pantry
@@ -376,4 +380,54 @@ async def get_waste_stats(time_range: str) -> dict[str, Any]:
         return waste_stats_to_dict(result)
     except Exception:
         logger.error("get_waste_stats_failed", exc_info=True, time_range=time_range)
+        return internal_error()
+
+
+@mcp.tool
+async def edit_pantry_item(item_id: int, changes: dict[str, Any]) -> dict[str, Any]:
+    """Edits one pantry row by its id, setting ABSOLUTE values (unlike update_pantry, which adds a quantity).
+
+    changes may hold any of "name", "quantity", "unit", "category" and only the keys present are changed;
+    quantity may be null for "unknown". A new name is canonicalised exactly as a photo's would be (so
+    "meat look like ham or pork" renamed to "pork" is pork to the matcher, the shelf-life table and the
+    category rules), the category is re-derived from it unless one is given, and the shelf life re-estimated.
+    Renaming to a name another row already has MERGES the two rows; if both have a quantity in different
+    units that is a conflict and nothing changes.
+
+    Returns {"action": "updated"|"merged"|"unchanged", "previous_name", "typed_name", "name",
+    "merged_into_id", "item": {...the row as get_pantry returns it...}}, or a structured not_found,
+    validation_error (naming the field) or conflict error.
+    """
+    try:
+        db = get_pantry_db()
+        return (await _edit_pantry_item(item_id, changes, pantry_db=db)).model_dump(mode="json")
+    except PantryEditError as exc:
+        if exc.code == "not_found":
+            return not_found_error("pantry_item", str(item_id))
+        if exc.code == "conflict":
+            return conflict_error(exc.message)
+        return validation_error(exc.parameter or "changes", exc.message)
+    except Exception:
+        logger.error("edit_pantry_item_failed", exc_info=True, item_id=item_id)
+        return internal_error()
+
+
+@mcp.tool
+async def delete_pantry_items(item_ids: list[int]) -> dict[str, Any]:
+    """Deletes pantry rows by id, each independently, and reports every row's outcome.
+
+    Unlike remove_items this needs no quantity, so a row whose quantity is unknown deletes like any other, and
+    it is a correction (a wrongly identified item), not consumption, so it writes nothing to consumption_log.
+
+    Returns {"outcomes": [{"id", "name", "status": "deleted"|"not_found"|"failed", "error"}...],
+    "deleted_count", "not_found_count", "failed_count"}. A partial failure is possible and is reported
+    per id, never hidden.
+    """
+    if not item_ids:
+        return validation_error("item_ids", "Give at least one id.")
+    try:
+        db = get_pantry_db()
+        return (await _delete_items_by_id(item_ids, pantry_db=db)).model_dump(mode="json")
+    except Exception:
+        logger.error("delete_pantry_items_failed", exc_info=True)
         return internal_error()

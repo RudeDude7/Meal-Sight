@@ -1,4 +1,4 @@
-"""Confirms the eight pantry-manager tools are all registered, described,
+"""Confirms the ten pantry-manager tools are all registered, described,
 and schema'd the way an MCP client (and, later, an agent selecting among
 them) actually needs — using the real FastMCP in-memory client, so this
 exercises the real MCP protocol, not just server.py's Python functions
@@ -19,10 +19,12 @@ EXPECTED_TOOLS: dict[str, set[str]] = {
     "get_grocery_list": {"list_id"},
     "log_waste": {"item_name", "quantity_wasted", "unit", "reason"},
     "get_waste_stats": {"time_range"},
+    "edit_pantry_item": {"item_id", "changes"},
+    "delete_pantry_items": {"item_ids"},
 }
 
 
-async def test_all_eight_tools_are_listed_with_non_empty_descriptions(mcp_client: Client[Any]) -> None:
+async def test_all_ten_tools_are_listed_with_non_empty_descriptions(mcp_client: Client[Any]) -> None:
     tools = await mcp_client.list_tools()
     names = {t.name for t in tools}
 

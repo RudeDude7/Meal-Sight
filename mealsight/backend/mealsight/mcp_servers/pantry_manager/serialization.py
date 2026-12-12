@@ -8,7 +8,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from mealsight.mcp_servers.errors import internal_error, not_found_error, validation_error
+from mealsight.mcp_servers.errors import conflict_error, internal_error, not_found_error, validation_error
 from mealsight.pantry.models import (
     ExpiringItem,
     GroceryList,
@@ -20,6 +20,7 @@ from mealsight.pantry.models import (
 )
 
 __all__ = [
+    "conflict_error",
     "expiring_items_to_dict",
     "grocery_list_to_dict",
     "internal_error",

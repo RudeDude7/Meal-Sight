@@ -12,21 +12,22 @@ copies: section 3 (numbers), section 4 (open items: strike or delete what is don
 section 5 (what the recorded evaluation scores describe). Keep entries short; if one
 needs a page, give it its own notes file and leave a pointer here.
 
-Last updated: 2026-12-12 (entries 1-19).
+Last updated: 2026-12-12 (entries 1-21).
 
 
 ---------------------------------------------------------------------
 1. WHERE THINGS STAND (read this first)
 ---------------------------------------------------------------------
 
- - Backend tests 1095 passed; ruff and mypy --strict clean (163 files); frontend typecheck,
-   lint, prettier check, 17 tests, build all pass (as of entry 18).
- - Last commit: 404445f (the full re-baseline and the D1 tolerance, entries 13-15). Entries 16-18
-   (freshness wording, recipe steps, trace collapse, rating feedback, D5 cases, prettier, docs)
-   are UNCOMMITTED.
+ - Backend tests 1137 passed; ruff and mypy --strict clean (165 files); frontend typecheck,
+   lint, prettier check, 34 tests, build all pass (as of entry 20).
+ - Committed: 404445f (re-baseline, D1 tolerance; entries 13-15), 5b2cdc3 (rating feedback, recipe
+   steps, trace collapse, freshness wording, D5 cases, prettier; entries 16-18) and e9fffa0 (iPhone MPO;
+   entry 19). UNCOMMITTED: entry 20 (pantry editing, bulk delete, Home notices) and this log.
  - All five evaluation dimensions describe the current system (section 5).
- - The user's dev server (port 8000) runs old backend code: restart it to pick up entries 16-18.
-   Their local pantry is 82 rows (8 items consumed through the UI), not drift.
+ - The user's dev server (port 8000) was not running at the last check; restart it to pick up everything
+   after 404445f, including the new pantry_manager tools (the backend and the MCP servers must restart together).
+   Their real pantry has been seen at 90, 82 and 3 rows: all from their own use of the app, not drift.
 
 
 ---------------------------------------------------------------------
@@ -162,7 +163,7 @@ Last updated: 2026-12-12 (entries 1-19).
                                  rule) -> 68 (after enrichment); vegetarian 9 -> 3 -> 33
  Biggest staple unlocks ........ eggs 26 (38% of the cookable set), garlic 13,
                                  chicken stock 7, lemon 6, baking powder 6
- Backend tests ................. 989 -> 1007 -> 1034 -> 1049 -> 1054 -> 1068 -> 1095
+ Backend tests ................. 989 -> 1007 -> 1034 -> 1049 -> 1054 -> 1068 -> 1095 -> 1108 -> 1137
  Recipe steps .................. 1412 -> 2946 (single-step recipes 6 -> 1); snapshot sha 628eb8fa9435 ->
                                  21f7505d4205; eval recipe_corpus hash unchanged
  Ranking weights hash .......... 32fdb421c1d2 -> 88efd6a108e6
@@ -187,7 +188,10 @@ Last updated: 2026-12-12 (entries 1-19).
    could have moved D1 0.488 -> 0.462 is unproven.
  - Nothing deployed to Render or Vercel since these changes; CI not yet run on them (a new
    `npm run format:check` step is in the frontend job).
- - Entries 16-18 uncommitted.
+ - Entry 20 uncommitted. Commit it, then restart the dev server.
+ - KNOWN_ISSUES #7: a corrected pantry name is not remembered (needs a per-user alias table).
+ - Re-scanning a photo adds its quantities to existing rows (update_pantry is add-only): a second scan of
+   the same fridge double-counts. Pre-existing; decide whether a photo should set instead of add.
 
 
 ---------------------------------------------------------------------
@@ -295,6 +299,46 @@ Last updated: 2026-12-12 (entries 1-19).
    provider-bytes, API-edge, orientation, truncation and message tests; frontend inputLimits tests.
  - Observation: the user's real pantry had 3 rows during this work (it was 82 earlier). Not caused by
    this work; recorded so the number is not a surprise.
+
+
+---------------------------------------------------------------------
+20. PANTRY EDITING REBUILT; HOME SAYS WHAT IT ADDED (2026-12-12)
+---------------------------------------------------------------------
+ - Undeletable rows: DELETE /api/pantry/{id} called remove_items with quantity_used = the row's quantity;
+   a NULL quantity (vision reports null when it cannot tell) failed pydantic validation. Not an id or
+   name-resolution problem (0 of 90 seeded names fail to round-trip). Affected: 3 of 90 seeded rows
+   (sugar granulated, or corn, nut unspecified type) and 6 of 21 vision-written rows. The UI swallowed the error.
+   The same hole existed in "Throw out" for an expired row with no quantity (fixed: it deletes by id).
+ - New by-id path: pantry/edit.py (edit_pantry_item, delete_items_by_id), MCP tools edit_pantry_item and
+   delete_pantry_items (pantry_manager now has 10), API PATCH /api/pantry/{id}, POST /api/pantry/delete, and
+   DELETE /api/pantry/{id} now by id. Deleting by id does not write consumption_log (a correction is not
+   consumption). PATCH /api/pantry on the collection stays add-only. New HTTP 409 for conflicts.
+ - Rename = canonicalise (normalize_ingredient + synonyms) exactly like a photo name; category re-derived unless
+   given; shelf life re-estimated; added_date kept. Rename to an existing name MERGES (quantities add if the units
+   agree or one side is unknown; two real quantities in different units = 409, nothing changes; earlier
+   added_date kept). Proof: "meat look like ham or pork" -> "Pork" stored as "pork", shelf life 2 -> 4 days;
+   Skillet Apple Pork Chops pork line missing -> matched, match score 0.8 -> 0.9 (real match_ingredients tool).
+ - Frontend: Pantry page has checkboxes, select-all, bulk remove with a named confirmation, per-row outcomes
+   (partial failure shown, failed rows stay selected), inline edit of name/quantity/unit/category,
+   "quantity unknown" for null, and a Plex Mono date and time. Home has a one-line accuracy note and a post-run
+   "Added N items from your photo ..." notice linking to the Pantry (update_pantry node now returns pantry_update).
+ - Category list is now 8 (added spice, other) in backend PANTRY_CATEGORIES and the frontend list; a test compares them.
+ - KNOWN_ISSUES #7: the correction is not remembered (a later scan can re-add the garbled name).
+ - Observation: re-scanning a photo ADDS its quantities to existing rows (update_pantry is add-only), so a second
+   scan of the same fridge double-counts. Pre-existing; the post-run notice now makes the update visible.
+
+
+---------------------------------------------------------------------
+21. LOG CLEAN-UP (2026-12-12, after entry 20)
+---------------------------------------------------------------------
+ - Entry 20's work was verified live before this note: real seeded pantry, 85-90 rows; multi-select of 5 rows;
+   mid-edit; bulk delete of 4 with one row deleted by "another tab" first -> "Removed 3 of 4 items. Item 29 was
+   already gone."; the three no-quantity rows deleted; a real photo run said "Added 2 items from your photo to
+   your pantry and updated 10 items you already had." The user's own databases were never written; all UI runs
+   used copies on ports 8010/5199 (servers stopped afterwards).
+ - Sections 1, 3 and 4 above were brought up to date (commits, test counts, open items).
+ - Provider-call tally for this stretch: D4-only run (30), D5 full run (40), live rating demos (6), MPO token
+   measurement (2), MPO UI and control runs (about 6), post-pantry photo run (2).
 
 
 ---------------------------------------------------------------------

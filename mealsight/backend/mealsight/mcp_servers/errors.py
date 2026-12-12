@@ -31,6 +31,12 @@ def validation_error(parameter: str, message: str, accepted: list[str] | None = 
     return error
 
 
+def conflict_error(message: str) -> dict[str, Any]:
+    """A structured "this cannot be done as asked because of what already exists" result (HTTP 409): the
+    caller's input was valid but collides with current state, and the message says how to resolve it."""
+    return {"error": "conflict", "message": message}
+
+
 def internal_error(
     message: str = "An unexpected error occurred while processing this request.",
 ) -> dict[str, Any]:

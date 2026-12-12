@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
+import { Link } from 'react-router-dom'
 
 import { postRecommend } from '@/api/recommend'
 import { ApiError } from '@/api/client'
@@ -16,6 +17,8 @@ import { useBackendStatus } from '@/lib/backendStatusContext'
 import { profileToRequestField } from '@/lib/browserProfile'
 import { useBrowserProfile } from '@/lib/browserProfileContext'
 import { MAX_TEXT_LENGTH } from '@/lib/inputLimits'
+import { INPUT_ACCURACY_NOTE, describePantryUpdate } from '@/lib/pantryNotice'
+import { Ticket } from '@/components/primitives/Ticket'
 
 type AppState = 'idle' | 'submitting' | 'streaming' | 'complete' | 'error'
 
@@ -104,6 +107,7 @@ export function Home() {
   // "considered everything, nothing was cookable" (reason.py) — never
   // inferred from final_response being empty or absent.
   const recommendationAvailable = ws.result?.top_recommendation?.available
+  const pantryUpdateText = describePantryUpdate(ws.result?.pantry_update)
 
   // showInputs and showStream are mutually exclusive by construction
   // (idle/submitting vs. streaming/complete/error never overlap) — a
@@ -128,6 +132,13 @@ export function Home() {
           <div className="mt-6 flex flex-col gap-6">
             <PhotoInput file={photo} onChange={setPhoto} disabled={isBusy} />
             <VoiceInput file={audio} onChange={setAudio} disabled={isBusy} />
+            <p className="text-label text-ink-600" data-testid="input-accuracy-note">
+              {INPUT_ACCURACY_NOTE} Check what it found on the{' '}
+              <Link to="/pantry" className="underline hover:text-ink-900">
+                Pantry page
+              </Link>
+              , where you can correct or remove anything.
+            </p>
             <TextInput value={text} onChange={setText} disabled={isBusy} />
           </div>
 
@@ -186,6 +197,20 @@ export function Home() {
           {appState === 'error' && ws.error && (
             <div className="mt-4 rounded-sm border border-signal-negative/20 bg-signal-negative/10 px-3 py-2 text-body-lg text-signal-negative">
               {ws.error}
+            </div>
+          )}
+
+          {appState === 'complete' && pantryUpdateText && (
+            <div className="mt-4" data-testid="pantry-update-notice">
+              <Ticket padding="compact" className="border-signal-info">
+                <p className="text-body-lg text-ink-900">
+                  {pantryUpdateText} The photo reading can be wrong, so{' '}
+                  <Link to="/pantry" className="underline hover:text-ink-600">
+                    review them on the Pantry page
+                  </Link>
+                  .
+                </p>
+              </Ticket>
             </div>
           )}
 

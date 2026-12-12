@@ -521,6 +521,58 @@ async def test_update_pantry_skips_update_but_still_flags_expiring_when_vision_e
     assert result["expiring_items"] == [{"name": "spinach"}]
 
 
+async def test_update_pantry_reports_what_the_photo_wrote_so_it_is_never_written_invisibly() -> None:
+    mcp = FakeMCP(
+        {
+            ("pantry_manager", "update_pantry"): ToolCallResult(
+                success=True,
+                data={
+                    "added_count": 2,
+                    "updated_count": 1,
+                    "flagged_count": 0,
+                    "details": [
+                        {"name": "onions", "canonical_name": "onion", "action": "added"},
+                        {
+                            "name": "meat look like pork",
+                            "canonical_name": "meat look like pork",
+                            "action": "added",
+                        },
+                        {"name": "apple", "canonical_name": "apple", "action": "updated"},
+                    ],
+                    "flagged_items": [],
+                },
+            ),
+            ("pantry_manager", "flag_expiring"): ToolCallResult(success=True, data={"items": [], "count": 0}),
+            ("pantry_manager", "get_pantry"): ToolCallResult(success=True, data={"items": [], "count": 0}),
+        }
+    )
+    result = await update_pantry(
+        {
+            "vision_result": _vision([_vision_item(), _vision_item("apple"), _vision_item("kiwi")]),
+            "stream_messages": [],
+        },
+        _runtime(mcp),
+    )
+    assert result["pantry_update"] == {
+        "identified_count": 3,
+        "added_count": 2,
+        "updated_count": 1,
+        "added_names": ["onion", "meat look like pork"],
+        "updated_names": ["apple"],
+    }
+
+
+async def test_update_pantry_reports_nothing_written_when_there_was_no_photo() -> None:
+    mcp = FakeMCP(
+        {
+            ("pantry_manager", "flag_expiring"): ToolCallResult(success=True, data={"items": [], "count": 0}),
+            ("pantry_manager", "get_pantry"): ToolCallResult(success=True, data={"items": [], "count": 0}),
+        }
+    )
+    result = await update_pantry({"stream_messages": []}, _runtime(mcp))
+    assert result["pantry_update"] is None
+
+
 async def test_update_pantry_separates_long_expired_items_into_waste_candidates() -> None:
     mcp = FakeMCP(
         {

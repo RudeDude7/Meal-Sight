@@ -41,6 +41,18 @@ from mealsight.seed.recipe_parsing import DAIRY_TERMS, PROTEIN_TERMS
 
 Category = str  # protein | vegetable | fruit | dairy | grain | condiment | spice | other
 
+# The eight values resolve_category can return: the only categories a user may pick when editing an item.
+PANTRY_CATEGORIES: tuple[str, ...] = (
+    "protein",
+    "vegetable",
+    "fruit",
+    "dairy",
+    "grain",
+    "condiment",
+    "spice",
+    "other",
+)
+
 # Specific ingredients the keyword rules below would either miss
 # entirely or misclassify — checked before any keyword rule runs.
 EXPLICIT_CATEGORY_MAP: dict[str, Category] = {

@@ -31,10 +31,13 @@ logger = get_logger("mealsight.agent.nodes.update_pantry")
 NODE_NAME = "update_pantry"
 
 
-async def _apply_pantry_update(state: MealSightState, runtime: Runtime[AgentContext]) -> list[str]:
+async def _apply_pantry_update(
+    state: MealSightState, runtime: Runtime[AgentContext]
+) -> tuple[list[str], dict[str, Any] | None]:
+    """The stream messages, and what this run wrote from the photo (None when it wrote nothing)."""
     vision = state.get("vision_result")
     if vision is None or not vision.identified_items:
-        return [f"[{NODE_NAME}] No new items from a photo this run — checking the existing pantry."]
+        return [f"[{NODE_NAME}] No new items from a photo this run — checking the existing pantry."], None
 
     pantry_items = to_pantry_item_inputs(vision)
     result = await runtime.context.mcp.call_tool(
@@ -43,9 +46,17 @@ async def _apply_pantry_update(state: MealSightState, runtime: Runtime[AgentCont
         {"items": [item.model_dump(mode="json") for item in pantry_items]},
     )
     if not (result.success and isinstance(result.data, dict)):
-        return [f"[{NODE_NAME}] Couldn't update the pantry: {result.error or 'unknown error'}."]
+        return [f"[{NODE_NAME}] Couldn't update the pantry: {result.error or 'unknown error'}."], None
 
     data = result.data
+    details = data.get("details") or []
+    written = {
+        "identified_count": len(vision.identified_items),
+        "added_count": int(data.get("added_count", 0)),
+        "updated_count": int(data.get("updated_count", 0)),
+        "added_names": [str(d.get("canonical_name")) for d in details if d.get("action") == "added"],
+        "updated_names": [str(d.get("canonical_name")) for d in details if d.get("action") == "updated"],
+    }
     messages = [
         f"[{NODE_NAME}] Pantry updated: {data.get('added_count', 0)} new item(s), "
         f"{data.get('updated_count', 0)} quantity update(s)."
@@ -54,7 +65,7 @@ async def _apply_pantry_update(state: MealSightState, runtime: Runtime[AgentCont
     if flagged:
         names = ", ".join(item.get("name", "?") for item in flagged)
         messages.append(f"[{NODE_NAME}] {len(flagged)} pantry item(s) haven't been seen in a while: {names}.")
-    return messages
+    return messages, written
 
 
 async def _check_expiring(
@@ -97,8 +108,9 @@ async def update_pantry(state: MealSightState, runtime: Runtime[AgentContext]) -
         logger.info("node_skipped", node=NODE_NAME, reason="terminal state")
         return {"stream_messages": [f"[{NODE_NAME}] Skipped — no usable input."]}
 
+    pantry_update: dict[str, Any] | None = None
     try:
-        update_messages = await _apply_pantry_update(state, runtime)
+        update_messages, pantry_update = await _apply_pantry_update(state, runtime)
     except Exception:
         logger.error("update_pantry_write_unexpected_failure", exc_info=True)
         update_messages = [f"[{NODE_NAME}] Pantry update failed unexpectedly."]
@@ -124,5 +136,6 @@ async def update_pantry(state: MealSightState, runtime: Runtime[AgentContext]) -
         "expiring_items": expiring_items,
         "waste_candidates": waste_candidates,
         "pantry_items": pantry_items,
+        "pantry_update": pantry_update,
         "stream_messages": [*update_messages, *expiring_messages, *pantry_messages],
     }

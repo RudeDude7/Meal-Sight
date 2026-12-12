@@ -69,6 +69,7 @@ _RESULT_FIELDS = (
     "matched_ingredients",
     "substitutions",
     "waste_candidates",
+    "pantry_update",
 )
 
 

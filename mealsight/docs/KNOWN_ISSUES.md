@@ -141,3 +141,18 @@ there needs the same asymmetric treatment and its own tests, and no evaluation d
 **What a fix would involve:** pass `recipe_ratings` into the planner's candidate scoring through
 `match_rank.recipe_rating_adjustment` (one function, so the two cannot disagree), and test a plan that avoids a
 1-star recipe while another cookable recipe exists.
+
+## 7. A renamed vision name comes back on the next scan
+
+**Description:** Renaming a garbled row ("meat look like ham or pork" to "pork") fixes that row for good: it is stored
+under the canonical name, so matching, shelf life and category all use "pork". But nothing remembers the correction. If a
+later photo again reads the same item as "meat look like ham or pork", `update_pantry` sees a name it has no synonym for
+and adds a new garbled row beside the corrected one. The Home page now says how many items each photo added, so it is
+visible, but it is not prevented.
+
+**Why deferred:** the obvious fix, writing the correction into the synonym table, would put user data in `recipes.db`,
+which is the pinned, hashed reference corpus. The right home is a per-user alias table in `pantry.db` that
+`update_pantry` consults before canonicalising, with the same lookup in the photo-perception path.
+
+**What a fix would involve:** a `pantry_aliases(raw_name, canonical_name)` table written by `edit_pantry_item` on a rename,
+read by `update_pantry` and `analyze_fridge_photo`, plus a way to list and undo aliases.

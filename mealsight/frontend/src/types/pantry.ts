@@ -161,3 +161,40 @@ export interface WasteStats {
   trend: WasteTrend
   active_insights: string[]
 }
+
+/** The fields PATCH /api/pantry/{id} may set. A field left out is left alone; `quantity: null` means "unknown". */
+export interface PantryEditChanges {
+  name?: string
+  quantity?: number | null
+  unit?: string | null
+  category?: string
+}
+
+/**
+ * What an edit did. `name` is the STORED (canonical) name, which can differ from what was typed:
+ * "Pork Loin" is stored as "pork". "merged" means the new name already belonged to another row and the two
+ * became one (merged_into_id is the survivor, and `item` is the survivor).
+ */
+export interface PantryEditResult {
+  action: 'updated' | 'merged' | 'unchanged'
+  previous_name: string
+  typed_name: string | null
+  name: string
+  merged_into_id: number | null
+  item: PantryItem
+}
+
+export interface PantryDeleteOutcome {
+  id: number
+  name: string | null
+  status: 'deleted' | 'not_found' | 'failed'
+  error: string | null
+}
+
+/** POST /api/pantry/delete: every row's outcome, so a partial failure is reported row by row. */
+export interface PantryDeleteResult {
+  outcomes: PantryDeleteOutcome[]
+  deleted_count: number
+  not_found_count: number
+  failed_count: number
+}

@@ -70,6 +70,8 @@ DEFAULT_INVENTORY: dict[str, list[str]] = {
         "get_grocery_list",
         "log_waste",
         "get_waste_stats",
+        "edit_pantry_item",
+        "delete_pantry_items",
     ],
     "user_intelligence": [
         "get_user_profile",
@@ -271,9 +273,7 @@ async def test_recommend_accepts_an_iphone_mpo_and_hands_the_pipeline_a_single_f
     assert Image.open(BytesIO(mpo)).format == "MPO"
 
     async with running_client() as (client, _manager):
-        response = await client.post(
-            "/api/recommend", files={"image": ("IMG_0042.jpg", mpo, "image/jpeg")}
-        )
+        response = await client.post("/api/recommend", files={"image": ("IMG_0042.jpg", mpo, "image/jpeg")})
         await asyncio.sleep(0.1)
 
     assert response.status_code == 202, response.text
@@ -383,14 +383,17 @@ async def test_pantry_get_proxies_mcp_data() -> None:
     assert response.json() == {"items": [{"id": 1, "name": "onion"}], "count": 1}
 
 
-async def test_pantry_delete_resolves_id_then_removes() -> None:
+async def test_pantry_delete_goes_by_id_and_needs_no_quantity() -> None:
     manager = FakeManager(
         responses={
-            ("pantry_manager", "get_pantry"): ToolCallResult(
-                success=True, data={"items": [{"id": 7, "name": "garlic", "quantity": 3.0}], "count": 1}
-            ),
-            ("pantry_manager", "remove_items"): ToolCallResult(
-                success=True, data={"details": [{"name": "garlic", "found": True, "deleted": True}]}
+            ("pantry_manager", "delete_pantry_items"): ToolCallResult(
+                success=True,
+                data={
+                    "outcomes": [{"id": 7, "name": "blueberry", "status": "deleted", "error": None}],
+                    "deleted_count": 1,
+                    "not_found_count": 0,
+                    "failed_count": 0,
+                },
             ),
         }
     )
@@ -398,8 +401,78 @@ async def test_pantry_delete_resolves_id_then_removes() -> None:
         response = await client.delete("/api/pantry/7")
 
     assert response.status_code == 200
-    remove_call = next(args for _, tool, args in manager.calls if tool == "remove_items")
-    assert remove_call["items"] == [{"name": "garlic", "quantity_used": 3.0}]
+    assert [t for _, t, _ in manager.calls] == ["delete_pantry_items"], "no get_pantry, no remove_items"
+    assert next(args for _, t, args in manager.calls if t == "delete_pantry_items") == {"item_ids": [7]}
+
+
+async def test_pantry_delete_of_a_missing_row_is_a_404() -> None:
+    manager = FakeManager(
+        responses={
+            ("pantry_manager", "delete_pantry_items"): ToolCallResult(
+                success=True,
+                data={
+                    "outcomes": [{"id": 9, "name": None, "status": "not_found", "error": None}],
+                    "deleted_count": 0,
+                    "not_found_count": 1,
+                    "failed_count": 0,
+                },
+            ),
+        }
+    )
+    async with running_client(manager) as (client, _manager):
+        response = await client.delete("/api/pantry/9")
+    assert response.status_code == 404
+
+
+async def test_pantry_bulk_delete_returns_every_rows_outcome_including_failures() -> None:
+    data = {
+        "outcomes": [
+            {"id": 1, "name": "apple", "status": "deleted", "error": None},
+            {"id": 2, "name": None, "status": "not_found", "error": None},
+            {"id": 3, "name": None, "status": "failed", "error": "database is locked"},
+        ],
+        "deleted_count": 1,
+        "not_found_count": 1,
+        "failed_count": 1,
+    }
+    manager = FakeManager(
+        responses={("pantry_manager", "delete_pantry_items"): ToolCallResult(success=True, data=data)}
+    )
+    async with running_client(manager) as (client, _manager):
+        response = await client.post("/api/pantry/delete", json={"ids": [1, 2, 3]})
+
+    assert response.status_code == 200
+    assert response.json() == data, "a partial failure is returned as it happened, never summarised away"
+
+
+async def test_pantry_edit_sends_only_the_fields_the_client_sent() -> None:
+    edited = {"action": "updated", "name": "pork", "item": {"id": 4, "name": "pork"}}
+    manager = FakeManager(
+        responses={("pantry_manager", "edit_pantry_item"): ToolCallResult(success=True, data=edited)}
+    )
+    async with running_client(manager) as (client, _manager):
+        renamed = await client.patch("/api/pantry/4", json={"name": "pork"})
+        cleared = await client.patch("/api/pantry/4", json={"quantity": None})
+
+    assert renamed.status_code == 200 and cleared.status_code == 200
+    calls = [args for _, t, args in manager.calls if t == "edit_pantry_item"]
+    assert calls[0] == {"item_id": 4, "changes": {"name": "pork"}}
+    # null means "unknown"; leaving a field out means "leave it".
+    assert calls[1] == {"item_id": 4, "changes": {"quantity": None}}
+
+
+async def test_pantry_edit_conflict_and_validation_map_to_409_and_400() -> None:
+    manager = FakeManager(
+        responses={
+            ("pantry_manager", "edit_pantry_item"): ToolCallResult(
+                success=True, data={"error": "conflict", "message": "Change the unit so they match."}
+            )
+        }
+    )
+    async with running_client(manager) as (client, _manager):
+        conflict = await client.patch("/api/pantry/4", json={"name": "pork"})
+    assert conflict.status_code == 409
+    assert "unit" in conflict.text
 
 
 async def test_recipes_get_by_id_proxies_mcp_data() -> None:

@@ -287,3 +287,39 @@ class WasteStats(BaseModel):
     most_wasted: list[MostWastedItem]
     trend: WasteTrend
     active_insights: list[str]
+
+
+class EditItemResult(BaseModel):
+    """What edit_pantry_item did. `name` is the STORED (canonical) name, which can differ from what the
+    user typed: typed_name is what they typed and previous_name what the row was called before. action is
+    "merged" when the new name already belonged to another row and the two became one (merged_into_id is
+    the survivor)."""
+
+    model_config = ConfigDict(frozen=True)
+
+    action: Literal["updated", "merged", "unchanged"]
+    previous_name: str
+    typed_name: str | None
+    name: str
+    merged_into_id: int | None
+    item: PantryItem
+
+
+class DeleteItemOutcome(BaseModel):
+    model_config = ConfigDict(frozen=True)
+
+    id: int
+    name: str | None
+    status: Literal["deleted", "not_found", "failed"]
+    error: str | None = None
+
+
+class DeleteItemsResult(BaseModel):
+    """Per-row outcome of a delete by id, so a partial failure is reported row by row and never hidden."""
+
+    model_config = ConfigDict(frozen=True)
+
+    outcomes: list[DeleteItemOutcome]
+    deleted_count: int
+    not_found_count: int
+    failed_count: int

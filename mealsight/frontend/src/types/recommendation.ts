@@ -131,7 +131,20 @@ export interface UnifiedRequest {
   modalities_received: string[]
 }
 
+/**
+ * What this run wrote to the pantry from a photo (mealsight/agent/nodes/update_pantry.py). Null or absent when
+ * the run wrote nothing. Reported so a vision mistake is never written invisibly.
+ */
+export interface PantryUpdateSummary {
+  identified_count: number
+  added_count: number
+  updated_count: number
+  added_names: string[]
+  updated_names: string[]
+}
+
 export interface RecommendationResult {
+  pantry_update?: PantryUpdateSummary | null
   unified_request?: UnifiedRequest
   final_response?: string
   top_recommendation?: TopRecommendation

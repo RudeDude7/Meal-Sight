@@ -36,6 +36,20 @@ class PantryItemPayload(BaseModel):
     freshness_status: str = "fresh"
 
 
+class PantryItemEditRequest(BaseModel):
+    """Absolute edits to one row. Only the fields actually sent are changed (so `quantity: null` means
+    "unknown" while leaving `quantity` out means "leave it")."""
+
+    name: str | None = None
+    quantity: float | None = None
+    unit: str | None = None
+    category: str | None = None
+
+
+class PantryBulkDeleteRequest(BaseModel):
+    ids: list[int]
+
+
 class PantryUpdateRequest(BaseModel):
     items: list[PantryItemPayload]
 
@@ -73,17 +87,37 @@ async def get_expiring_pantry_items(
     return unwrap_mcp_result(result)
 
 
-@router.delete("/{item_id}")
-async def delete_pantry_item(item_id: int, manager: MCPManagerDep) -> dict[str, Any]:
-    pantry_result = unwrap_mcp_result(await manager.call_tool("pantry_manager", "get_pantry", {}))
-    items = pantry_result.get("items", [])
-    match = next((item for item in items if item.get("id") == item_id), None)
-    if match is None:
-        raise APIError(404, "not_found", f"No pantry item found with id {item_id}.")
-
+@router.patch("/{item_id}")
+async def edit_pantry_item(
+    item_id: int, body: PantryItemEditRequest, manager: MCPManagerDep
+) -> dict[str, Any]:
+    """Sets absolute values on one row (name, quantity, unit, category). PATCH /api/pantry, on the collection,
+    stays add-only: it is for sightings, where "add this much more" is the right meaning."""
+    changes = {field: getattr(body, field) for field in body.model_fields_set}
     result = await manager.call_tool(
-        "pantry_manager",
-        "remove_items",
-        {"items": [{"name": match["name"], "quantity_used": match["quantity"]}]},
+        "pantry_manager", "edit_pantry_item", {"item_id": item_id, "changes": changes}
     )
     return unwrap_mcp_result(result)
+
+
+@router.post("/delete")
+async def delete_pantry_items(body: PantryBulkDeleteRequest, manager: MCPManagerDep) -> dict[str, Any]:
+    """Deletes the given rows by id and returns each row's outcome (deleted, not_found, failed), so a
+    partial failure is visible to the caller."""
+    result = await manager.call_tool("pantry_manager", "delete_pantry_items", {"item_ids": body.ids})
+    return unwrap_mcp_result(result)
+
+
+@router.delete("/{item_id}")
+async def delete_pantry_item(item_id: int, manager: MCPManagerDep) -> dict[str, Any]:
+    """Deletes one row by id. Resolves by id and not by name-plus-quantity, so a row whose quantity is
+    unknown (vision often cannot tell) deletes like any other."""
+    result = unwrap_mcp_result(
+        await manager.call_tool("pantry_manager", "delete_pantry_items", {"item_ids": [item_id]})
+    )
+    outcome = result["outcomes"][0]
+    if outcome["status"] == "not_found":
+        raise APIError(404, "not_found", f"No pantry item found with id {item_id}.")
+    if outcome["status"] == "failed":
+        raise APIError(500, "delete_failed", f"Could not delete this item: {outcome.get('error')}")
+    return result

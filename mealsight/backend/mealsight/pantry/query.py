@@ -91,3 +91,8 @@ async def get_pantry(
         items.append(item)
 
     return items
+
+
+def row_to_item(row: Any) -> PantryItem:
+    """One pantry row as a PantryItem with days_remaining computed against the current clock."""
+    return _row_to_item(row, datetime.utcnow())

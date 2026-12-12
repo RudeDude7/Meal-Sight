@@ -76,6 +76,8 @@ EXPECTED_TOOLS: dict[ServerName, frozenset[str]] = {
             "get_grocery_list",
             "log_waste",
             "get_waste_stats",
+            "edit_pantry_item",
+            "delete_pantry_items",
         }
     ),
     "user_intelligence": frozenset(

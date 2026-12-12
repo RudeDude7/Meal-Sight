@@ -173,3 +173,16 @@ for a can. Choosing "sealed" as the default would instead hide real spoilage for
 **What a fix would involve:** either ask once ("sealed or opened?") for items in these categories and store it, or default
 canned and jarred items to the pantry figure and show the opened figure only after the user says it was opened. Until
 then the practical answer is to set the date from the pack on any canned or jarred item.
+
+## 9. The Home photo path still double-counts a re-scanned fridge
+
+**Description:** A photo on the Home page is merged by `update_pantry`, which adds quantities. Photographing the same
+fridge twice therefore adds everything twice, and nothing tells the user it happened beyond the new "added N items" line.
+The grocery capture flow on the Pantry page avoids this (it shows what is already stocked, asks add or replace, and spends
+a single-use ticket); the Home path was deliberately left alone, because speed matters there.
+
+**Why deferred:** a sighting and a purchase are different statements, and the Home path cannot tell which one a photo is.
+Setting the quantity instead of adding would be wrong for a purchase and right for an inventory check.
+
+**What a fix would involve:** treat a Home photo as an observation (set or reconcile quantities), keep "add" for confirmed
+purchases, and let the user say which a photo is. Until then, use the Pantry page when adding stock.

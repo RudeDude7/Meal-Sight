@@ -17,6 +17,7 @@ from mealsight.agent.mcp_client import MCPClientManager
 from mealsight.api.errors import APIError
 from mealsight.api.idempotency import IdempotencyStore
 from mealsight.api.rate_limit import SubmissionRateLimiter
+from mealsight.api.scans import ScanStore
 from mealsight.api.sessions import SessionStore
 from mealsight.api.startup import McpStartup
 
@@ -57,6 +58,14 @@ def get_rate_limiter(request: Request) -> SubmissionRateLimiter:
     return request.app.state.rate_limiter  # type: ignore[no-any-return]
 
 
+def get_scans(request: Request) -> ScanStore:
+    # Created on first use as well as at startup, so a test app (which builds its own state) still works.
+    store = getattr(request.app.state, "scans", None)
+    if store is None:
+        store = request.app.state.scans = ScanStore()
+    return store
+
+
 def get_health_http_client(request: Request) -> httpx.AsyncClient:
     return request.app.state.health_http_client  # type: ignore[no-any-return]
 
@@ -82,6 +91,7 @@ def get_sessions_ws(websocket: WebSocket) -> SessionStore:
 MCPManagerDep = Annotated[MCPClientManager, Depends(get_mcp_manager)]
 IdempotencyDep = Annotated[IdempotencyStore, Depends(get_idempotency_store)]
 SessionsDep = Annotated[SessionStore, Depends(get_sessions)]
+ScansDep = Annotated[ScanStore, Depends(get_scans)]
 RateLimiterDep = Annotated[SubmissionRateLimiter, Depends(get_rate_limiter)]
 HealthHttpClientDep = Annotated[httpx.AsyncClient, Depends(get_health_http_client)]
 SessionsWSDep = Annotated[SessionStore, Depends(get_sessions_ws)]

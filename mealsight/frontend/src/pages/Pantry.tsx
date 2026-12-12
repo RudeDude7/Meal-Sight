@@ -18,6 +18,7 @@ import { Stamp } from '@/components/primitives/Stamp'
 import { Ticket } from '@/components/primitives/Ticket'
 import { AddPantryItemForm } from '@/components/pantry/AddPantryItemForm'
 import { CurrentDateTime } from '@/components/pantry/CurrentDateTime'
+import { GroceryCapture } from '@/components/pantry/GroceryCapture'
 import { PantryItemRow } from '@/components/pantry/PantryItemRow'
 import { WhatCanIMake } from '@/components/pantry/WhatCanIMake'
 import { isExpired } from '@/lib/expiry'
@@ -307,6 +308,15 @@ export function Pantry() {
       <div className="flex flex-wrap items-baseline justify-between gap-2">
         <h1 className="text-title text-ink-900">Pantry</h1>
         <CurrentDateTime onDayChange={() => void load()} />
+      </div>
+
+      <div className="mt-6">
+        <GroceryCapture
+          onConfirmed={(summary) => {
+            setNotice({ tone: summary.tone, text: summary.text, lines: summary.lines })
+            void load()
+          }}
+        />
       </div>
 
       {notice && (

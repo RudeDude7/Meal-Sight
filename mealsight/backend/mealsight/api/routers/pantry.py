@@ -18,12 +18,18 @@ from __future__ import annotations
 
 from typing import Any
 
-from fastapi import APIRouter
+from fastapi import APIRouter, Form, Request, UploadFile
 from pydantic import BaseModel
 
-from mealsight.api.dependencies import MCPManagerDep
+from mealsight.api.dependencies import MCPManagerDep, RateLimiterDep, ScansDep
 from mealsight.api.errors import APIError
 from mealsight.api.mcp_proxy import unwrap_mcp_result
+from mealsight.config.settings import settings
+from mealsight.pantry import ConfirmItem, DetectedItem, propose_items
+from mealsight.pantry.expiry import ExpiryInputError, resolve_timezone
+from mealsight.perception.processor import VISION_UNAVAILABLE_NOTE, analyze_fridge_photo
+from mealsight.perception.validation import ImageValidationError, validate_image
+from mealsight.utils.images import normalize_image
 
 router = APIRouter(prefix="/api/pantry", tags=["pantry"])
 
@@ -138,4 +144,110 @@ async def delete_pantry_item(item_id: int, manager: MCPManagerDep) -> dict[str, 
         raise APIError(404, "not_found", f"No pantry item found with id {item_id}.")
     if outcome["status"] == "failed":
         raise APIError(500, "delete_failed", f"Could not delete this item: {outcome.get('error')}")
+    return result
+
+
+class PantryConfirmRequest(BaseModel):
+    scan_id: str
+    items: list[ConfirmItem]
+    timezone: str | None = None
+
+
+@router.post("/scan")
+async def scan_groceries(
+    request: Request,
+    scans: ScansDep,
+    rate_limiter: RateLimiterDep,
+    image: UploadFile,
+    timezone: str | None = Form(default=None),
+) -> dict[str, Any]:
+    """Reads a photo of groceries and PROPOSES pantry items. Writes nothing.
+
+    This is the deliberate counterpart of the Home page, which merges what vision finds straight into
+        the pantry. It uses the same perception code (analyze_fridge_photo: validation, MPO handling,
+        the vision call, canonical names, categories) and stops there: the response is editable
+        proposals, each carrying what vision reported (null stays null), the category and shelf-life
+        estimate from the reference table, and what the pantry already holds under that name. `scan_id`
+        is a single-use ticket that POST /api/pantry/confirm spends.
+
+    "Found nothing" and "could not be read" are told apart: `vision_failed` is true only when the vision
+        provider was unreachable or its answer unusable; `note` carries whichever explanation applies.
+    """
+    limit = int((settings.max_image_size_mb + 1) * 1024 * 1024)
+    declared = request.headers.get("content-length")
+    if declared is not None and int(declared) > limit:
+        raise APIError(
+            413, "payload_too_large", f"The photo is over the {settings.max_image_size_mb}MB limit."
+        )
+    client_ip = request.client.host if request.client else "unknown"
+    if not rate_limiter.check(client_ip):
+        raise APIError(429, "rate_limited", "Too many photos in a minute. Wait a moment and try again.")
+    if timezone:
+        try:
+            resolve_timezone(timezone)
+        except ExpiryInputError as exc:
+            raise APIError(400, "invalid_timezone", str(exc)) from exc
+
+    raw = await image.read()
+    if not raw:
+        raise APIError(400, "no_image", "No photo was sent.")
+    try:
+        validate_image(raw)
+    except ImageValidationError as exc:
+        raise APIError(400, "invalid_image", str(exc)) from exc
+    photo = normalize_image(raw)
+
+    perception = await analyze_fridge_photo(photo)
+    detected = [
+        DetectedItem(
+            name=item.name,
+            quantity=item.quantity,
+            unit=item.unit,
+            category=item.category,
+            freshness=item.freshness,
+            confidence=item.confidence,
+        )
+        for item in perception.identified_items
+    ]
+    proposal = await propose_items(detected, timezone=timezone or None)
+    return {
+        **proposal.model_dump(mode="json"),
+        "scan_id": scans.issue(),
+        "note": perception.notes,
+        "photo_quality": perception.photo_quality,
+        "vision_failed": not detected and perception.notes == VISION_UNAVAILABLE_NOTE,
+    }
+
+
+@router.post("/confirm")
+async def confirm_groceries(
+    body: PantryConfirmRequest, manager: MCPManagerDep, scans: ScansDep
+) -> dict[str, Any]:
+    """Writes the items the user reviewed, and reports each item's outcome.
+
+    `scan_id` must be an unspent ticket from POST /api/pantry/scan, and is spent here whether or not
+        every item succeeds, so the same groceries cannot be added twice. When some items fail, the
+        response carries `next_scan_id`: a fresh ticket for confirming just the ones that failed, after
+        the user has fixed them.
+    """
+    if body.timezone:
+        try:
+            resolve_timezone(body.timezone)
+        except ExpiryInputError as exc:
+            raise APIError(400, "invalid_timezone", str(exc)) from exc
+    if not scans.spend(body.scan_id):
+        raise APIError(
+            409,
+            "scan_already_used",
+            "These groceries were already added, or the scan has expired. Photograph them again to add more.",
+        )
+    result = unwrap_mcp_result(
+        await manager.call_tool(
+            "pantry_manager",
+            "confirm_pantry_items",
+            {"items": [item.model_dump() for item in body.items], "timezone": body.timezone},
+        )
+    )
+    if result.get("failed_count"):
+        result["next_scan_id"] = scans.issue()
     return result

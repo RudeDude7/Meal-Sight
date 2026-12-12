@@ -11,6 +11,8 @@ export interface MealPlanRequest {
   dietary_restrictions?: string[]
   max_cook_time_minutes?: number
   avoid_ingredients?: string[]
+  /** The viewer's IANA timezone, so expiry is counted on the calendar the Pantry page shows. */
+  timezone?: string
 }
 
 export interface MealPlanDay {

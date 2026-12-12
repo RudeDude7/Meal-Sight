@@ -5,6 +5,16 @@ building/reading grocery lists. All deterministic, no LLM calls
 anywhere. No MCP wrapper yet — these are called directly for now.
 """
 
+from mealsight.pantry.capture import (
+    ConfirmItem,
+    ConfirmOutcome,
+    ConfirmResult,
+    DetectedItem,
+    ProposedItem,
+    ScanProposal,
+    confirm_items,
+    propose_items,
+)
 from mealsight.pantry.category import (
     EXPLICIT_CATEGORY_MAP,
     PANTRY_CATEGORIES,
@@ -61,6 +71,14 @@ from mealsight.pantry.update import update_pantry
 from mealsight.pantry.waste import WASTE_REASONS, InvalidWasteReasonError, get_waste_stats, log_waste
 
 __all__ = [
+    "ConfirmItem",
+    "ConfirmOutcome",
+    "ConfirmResult",
+    "DetectedItem",
+    "ProposedItem",
+    "ScanProposal",
+    "confirm_items",
+    "propose_items",
     "PANTRY_CATEGORIES",
     "DeleteItemOutcome",
     "DeleteItemsResult",

@@ -53,6 +53,30 @@ The project is a single-user demo on free tiers. Everything below follows from t
 - **Shelf-life figures are category-level estimates** from typical food-safety guidance, used to flag an item that is
   getting old, not to certify that it is safe.
 
+## Two ways a photo reaches the pantry
+
+- **Home: fast, unreviewed.** A photo on the Home page is read by vision and merged into the pantry immediately, because
+  it serves "what can I cook right now" and speed matters there. The page now says how many items it added and links to
+  the Pantry, but it does not ask first.
+- **Pantry: deliberate, confirmed.** "Add groceries from a photo" is for coming back from the shop. Vision *proposes*
+  items; each becomes an editable form (name, quantity, unit, category and the expiry fields), pre-filled with what vision
+  found and the shelf-life table's estimate, and blank wherever vision found nothing. The user corrects, removes what is
+  wrong, adds what was missed, and confirms. **Nothing is written until then.** Vision scores F1 0.462 on this corpus, so
+  roughly half of what it reports is wrong, which is why this path exists.
+- **Add, not replace, by default.** What was just bought comes on top of what is already there, so a confirmed quantity is
+  added to existing stock. Replacing would silently erase the rest of the stock. Each item that already exists shows the
+  arithmetic ("Already in your pantry: 6 count. Adding 4 makes 10") and an add/replace choice, because correcting a count is
+  a different statement from buying more.
+- **One scan, one purchase.** Each scan issues a single-use ticket that confirming spends, so a second press of Confirm or a
+  replayed request cannot add the same groceries twice. Photographing the same fridge again is a fresh scan, and the
+  existing-stock line is what makes the double count visible before it happens. The Home path has no such guard
+  (KNOWN_ISSUES #9).
+- **Both paths share the reading and the merge:** `analyze_fridge_photo` (validation, MPO handling, the vision call,
+  canonical names, categories) and `update_pantry` (the merge, the shelf-life estimate). Only what is genuinely different
+  is separate: turning a reading into proposals, applying confirmed items, and the confirmation screen.
+- **Photograph one item at a time.** A single clear item is read far more accurately than a shelf. The page says so in one
+  line, and says it again (once) only when a scan returns eight or more items.
+
 ## How expiry works
 
 - **Three sources, never blurred.** An item's expiry date is **printed** (the user typed the date from the pack),

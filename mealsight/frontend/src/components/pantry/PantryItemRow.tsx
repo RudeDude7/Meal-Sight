@@ -1,17 +1,16 @@
 import { useState } from 'react'
 
 import { ApiError } from '@/api/client'
+import { ExpiryEditor } from '@/components/pantry/ExpiryEditor'
 import { Button } from '@/components/primitives/Button'
 import { Stamp } from '@/components/primitives/Stamp'
 import { Ticket } from '@/components/primitives/Ticket'
 import { Well } from '@/components/primitives/Well'
 import { PANTRY_CATEGORIES } from '@/lib/pantryCategories'
 import { describeExpiry, isExpired } from '@/lib/expiry'
+import { expiryChangesFrom, expiryDraftFrom, type ExpiryDraft } from '@/lib/expiryDraft'
 import { daysSinceLastSeen, isStale } from '@/lib/pantryStatus'
 import type { ExpiringItem, PantryEditChanges, PantryItem } from '@/types/pantry'
-
-type ExpiryMode = 'estimated' | 'printed' | 'derived'
-const DURATION_UNITS = ['days', 'weeks', 'months', 'years'] as const
 
 interface PantryItemRowProps {
   item: PantryItem
@@ -68,15 +67,7 @@ export function PantryItemRow({
   )
   const [unitDraft, setUnitDraft] = useState(item.unit ?? '')
   const [categoryDraft, setCategoryDraft] = useState(item.category)
-  const [expiryMode, setExpiryMode] = useState<ExpiryMode>(item.expiry_source)
-  const [printedDraft, setPrintedDraft] = useState(
-    item.expiry_source === 'printed' ? (item.expiry_date ?? '') : '',
-  )
-  const [madeDraft, setMadeDraft] = useState(item.manufactured_date ?? '')
-  const [durationValueDraft, setDurationValueDraft] = useState(
-    item.duration_value === null ? '' : String(item.duration_value),
-  )
-  const [durationUnitDraft, setDurationUnitDraft] = useState(item.duration_unit ?? 'months')
+  const [expiryDraft, setExpiryDraft] = useState<ExpiryDraft>(() => expiryDraftFrom(item))
   const [saving, setSaving] = useState(false)
   const [editError, setEditError] = useState<string | null>(null)
   const [confirmingRemove, setConfirmingRemove] = useState(false)
@@ -97,11 +88,7 @@ export function PantryItemRow({
     setQuantityDraft(item.quantity === null ? '' : String(item.quantity))
     setUnitDraft(item.unit ?? '')
     setCategoryDraft(item.category)
-    setExpiryMode(item.expiry_source)
-    setPrintedDraft(item.expiry_source === 'printed' ? (item.expiry_date ?? '') : '')
-    setMadeDraft(item.manufactured_date ?? '')
-    setDurationValueDraft(item.duration_value === null ? '' : String(item.duration_value))
-    setDurationUnitDraft(item.duration_unit ?? 'months')
+    setExpiryDraft(expiryDraftFrom(item))
     setEditError(null)
     setEditing(true)
   }
@@ -118,34 +105,14 @@ export function PantryItemRow({
     if ((unitDraft.trim() || null) !== item.unit) changes.unit = unitDraft.trim() || null
     if (categoryDraft !== item.category) changes.category = categoryDraft
 
-    // Expiry: only send what changed. "estimated" means "no date of my own", which clears a printed or derived one.
-    if (expiryMode === 'estimated') {
-      if (item.expiry_source !== 'estimated') changes.expiry_date = null
-    } else if (expiryMode === 'printed') {
-      if (!printedDraft) {
-        setEditError('Enter the expiry date printed on the pack, or choose "Estimated".')
-        return
-      }
-      if (item.expiry_source !== 'printed' || printedDraft !== item.expiry_date) {
-        changes.expiry_date = printedDraft
-      }
-    } else {
-      const duration = Number(durationValueDraft)
-      if (!madeDraft || !Number.isInteger(duration) || duration < 1) {
-        setEditError('Enter the date it was made and how long it lasts, as a whole number.')
-        return
-      }
-      const same =
-        item.expiry_source === 'derived' &&
-        madeDraft === item.manufactured_date &&
-        duration === item.duration_value &&
-        durationUnitDraft === item.duration_unit
-      if (!same) {
-        changes.manufactured_date = madeDraft
-        changes.duration_value = duration
-        changes.duration_unit = durationUnitDraft
-      }
+    // Expiry: only what changed. "Estimated" means "no date of my own", which clears a printed or derived one.
+    const expiry = expiryChangesFrom(expiryDraft, item)
+    if (expiry.error) {
+      setEditError(expiry.error)
+      return
     }
+    Object.assign(changes, expiry.changes)
+
     if (Object.keys(changes).length === 0) {
       setEditing(false)
       return
@@ -257,76 +224,12 @@ export function PantryItemRow({
               </Button>
             </div>
           </div>
-          <div className="flex flex-wrap items-end gap-3">
-            <label className="flex flex-col gap-1">
-              <span className="text-label text-ink-600">Expiry</span>
-              <select
-                value={expiryMode}
-                onChange={(event) => setExpiryMode(event.target.value as ExpiryMode)}
-                disabled={saving}
-                className={fieldClass}
-                aria-label={`Expiry source for ${item.name}`}
-              >
-                <option value="estimated">Estimated (a guess from a table)</option>
-                <option value="printed">Date printed on the pack</option>
-                <option value="derived">Made on a date, lasts a set time</option>
-              </select>
-            </label>
-            {expiryMode === 'printed' && (
-              <label className="flex flex-col gap-1">
-                <span className="text-label text-ink-600">Expiry date</span>
-                <input
-                  type="date"
-                  value={printedDraft}
-                  onChange={(event) => setPrintedDraft(event.target.value)}
-                  disabled={saving}
-                  className={`${fieldClass} font-mono`}
-                  aria-label={`Expiry date for ${item.name}`}
-                />
-              </label>
-            )}
-            {expiryMode === 'derived' && (
-              <>
-                <label className="flex flex-col gap-1">
-                  <span className="text-label text-ink-600">Made on</span>
-                  <input
-                    type="date"
-                    value={madeDraft}
-                    onChange={(event) => setMadeDraft(event.target.value)}
-                    disabled={saving}
-                    className={`${fieldClass} font-mono`}
-                    aria-label={`Manufacture date for ${item.name}`}
-                  />
-                </label>
-                <label className="flex flex-col gap-1">
-                  <span className="text-label text-ink-600">Lasts</span>
-                  <input
-                    type="number"
-                    min={1}
-                    step={1}
-                    value={durationValueDraft}
-                    onChange={(event) => setDurationValueDraft(event.target.value)}
-                    disabled={saving}
-                    className={`${fieldClass} w-20 font-mono`}
-                    aria-label={`Duration for ${item.name}`}
-                  />
-                </label>
-                <select
-                  value={durationUnitDraft}
-                  onChange={(event) => setDurationUnitDraft(event.target.value)}
-                  disabled={saving}
-                  className={fieldClass}
-                  aria-label={`Duration unit for ${item.name}`}
-                >
-                  {DURATION_UNITS.map((unit) => (
-                    <option key={unit} value={unit}>
-                      {unit}
-                    </option>
-                  ))}
-                </select>
-              </>
-            )}
-          </div>
+          <ExpiryEditor
+            draft={expiryDraft}
+            onChange={setExpiryDraft}
+            disabled={saving}
+            label={item.name}
+          />
           <p className="text-label text-steel-400">
             Renaming sets what the system treats this as: its category, shelf life and recipe
             matching follow the new name, and an item that already exists is merged into.

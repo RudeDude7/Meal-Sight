@@ -22,6 +22,7 @@ from pydantic import BaseModel
 from mealsight.agent.meal_planner import generate_meal_plan
 from mealsight.api.dependencies import MCPManagerDep
 from mealsight.api.errors import APIError
+from mealsight.pantry.expiry import ExpiryInputError, resolve_timezone
 from mealsight.planning import PlanConstraintsUnsatisfiable
 
 router = APIRouter(prefix="/api/meal-plan", tags=["meal-plan"])
@@ -33,10 +34,17 @@ class MealPlanRequest(BaseModel):
     dietary_restrictions: list[str] | None = None
     max_cook_time_minutes: int | None = None
     avoid_ingredients: list[str] | None = None
+    # The viewer's IANA timezone, so expiry is counted on the calendar the Pantry page shows.
+    timezone: str | None = None
 
 
 @router.post("")
 async def create_meal_plan(body: MealPlanRequest, manager: MCPManagerDep) -> dict[str, Any]:
+    if body.timezone:
+        try:
+            resolve_timezone(body.timezone)
+        except ExpiryInputError as exc:
+            raise APIError(400, "invalid_timezone", str(exc)) from exc
     try:
         return await generate_meal_plan(
             days=body.days,
@@ -45,6 +53,7 @@ async def create_meal_plan(body: MealPlanRequest, manager: MCPManagerDep) -> dic
             max_cook_time_minutes=body.max_cook_time_minutes,
             avoid_ingredients=body.avoid_ingredients,
             manager=manager,
+            timezone=body.timezone or None,
         )
     except ValueError as exc:
         raise APIError(400, "validation_error", str(exc)) from exc

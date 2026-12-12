@@ -1,8 +1,11 @@
-import { apiRequest } from '@/api/client'
+import { apiRequest, apiRequestMultipart } from '@/api/client'
 import { clientTimezone } from '@/lib/timezone'
 import type {
+  ConfirmItemInput,
+  ConfirmResult,
   ExpiringItem,
   FreshnessFilter,
+  GroceryScan,
   PantryDeleteResult,
   PantryEditChanges,
   PantryEditResult,
@@ -94,6 +97,30 @@ export async function getExpiringPantryItems(
       ...(daysThreshold !== undefined ? { days_threshold: daysThreshold } : {}),
       timezone: clientTimezone(),
     },
+    signal,
+  })
+}
+
+/**
+ * POST /api/pantry/scan: photograph groceries, and get back items vision PROPOSES. Writes nothing. The Home page
+ * merges what vision finds straight into the pantry; this is the deliberate counterpart, for a shopping trip.
+ */
+export async function scanGroceries(photo: File, signal?: AbortSignal): Promise<GroceryScan> {
+  const formData = new FormData()
+  formData.set('image', photo)
+  formData.set('timezone', clientTimezone())
+  return apiRequestMultipart<GroceryScan>('/api/pantry/scan', formData, signal)
+}
+
+/** POST /api/pantry/confirm: write the items the user reviewed. The ticket is spent whatever the outcome. */
+export async function confirmGroceries(
+  scanId: string,
+  items: ConfirmItemInput[],
+  signal?: AbortSignal,
+): Promise<ConfirmResult> {
+  return apiRequest<ConfirmResult>('/api/pantry/confirm', {
+    method: 'POST',
+    body: { scan_id: scanId, items, timezone: clientTimezone() },
     signal,
   })
 }

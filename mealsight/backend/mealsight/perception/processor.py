@@ -74,6 +74,8 @@ RAW_RESPONSE_LOG_CHARS = 200
 _consecutive_parse_failures = 0
 
 _UNAVAILABLE_NOTE = "Vision analysis was unavailable — continuing without photo-derived pantry items."
+# Public: the grocery-capture endpoint tells "the model found nothing" from "the model could not be reached".
+VISION_UNAVAILABLE_NOTE = _UNAVAILABLE_NOTE
 
 
 def _empty_perception(note: str) -> VisionPerception:

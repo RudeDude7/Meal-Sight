@@ -72,6 +72,7 @@ DEFAULT_INVENTORY: dict[str, list[str]] = {
         "get_waste_stats",
         "edit_pantry_item",
         "delete_pantry_items",
+        "confirm_pantry_items",
     ],
     "user_intelligence": [
         "get_user_profile",
@@ -428,6 +429,218 @@ async def test_recommend_hands_the_viewers_timezone_to_the_run_and_rejects_a_bad
 
     assert ok.status_code == 202 and seen["timezone"] == "America/New_York"
     assert bad.status_code == 400 and "timezone" in bad.text
+
+
+pantry_router_module = importlib.import_module("mealsight.api.routers.pantry")
+
+
+def _vision(*names: str, note: str | None = None) -> Any:
+    from mealsight.perception.models import IdentifiedItem, VisionPerception
+
+    items = [
+        IdentifiedItem(
+            name=n, quantity=2.0, unit="count", category="fruit", freshness=None, confidence="high"
+        )
+        for n in names
+    ]
+    return VisionPerception(
+        identified_items=items, total_items_found=len(items), photo_quality="clear", notes=note
+    )
+
+
+def _fake_proposal(names: list[str]) -> Any:
+    from datetime import date
+
+    from mealsight.pantry.capture import ProposedItem, ScanProposal
+
+    items = [
+        ProposedItem(
+            name=n,
+            quantity=2.0,
+            unit="count",
+            category="fruit",
+            freshness=None,
+            confidence="high",
+            estimated_shelf_days=7,
+            estimated_expiry_date=date(2026, 12, 19),
+            existing=None,
+        )
+        for n in names
+    ]
+    return ScanProposal(
+        items=items,
+        identified_count=len(items),
+        crowded=len(items) >= 8,
+        as_of_date=date(2026, 12, 12),
+        timezone="UTC",
+    )
+
+
+def _patch_scan(monkeypatch: pytest.MonkeyPatch, names: list[str], note: str | None = None) -> None:
+    async def fake_analyze(_photo: bytes, **_kw: Any) -> Any:
+        return _vision(*names, note=note)
+
+    async def fake_propose(detected: Any, **_kw: Any) -> Any:
+        return _fake_proposal([d.name for d in detected])
+
+    monkeypatch.setattr(pantry_router_module, "analyze_fridge_photo", fake_analyze)
+    monkeypatch.setattr(pantry_router_module, "propose_items", fake_propose)
+
+
+async def test_a_scan_proposes_items_and_a_ticket_and_writes_nothing(monkeypatch: pytest.MonkeyPatch) -> None:
+    _patch_scan(monkeypatch, ["banana", "lime"])
+    manager = FakeManager()
+    async with running_client(manager) as (client, _manager):
+        response = await client.post(
+            "/api/pantry/scan", files={"image": ("shop.png", _tiny_png_bytes(), "image/png")}
+        )
+
+    body = response.json()
+    assert response.status_code == 200, response.text
+    assert [i["name"] for i in body["items"]] == ["banana", "lime"]
+    assert body["scan_id"] and body["vision_failed"] is False and body["crowded"] is False
+    assert manager.calls == [], "a scan makes no pantry call at all: nothing is written"
+
+
+async def test_a_scan_that_finds_nothing_is_not_a_failure_but_an_unreachable_model_is(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from mealsight.perception.processor import VISION_UNAVAILABLE_NOTE
+
+    png = {"image": ("shop.png", _tiny_png_bytes(), "image/png")}
+    _patch_scan(monkeypatch, [], note="No food visible.")
+    async with running_client() as (client, _manager):
+        nothing = (await client.post("/api/pantry/scan", files=png)).json()
+    assert (
+        nothing["items"] == [] and nothing["vision_failed"] is False and nothing["note"] == "No food visible."
+    )
+    assert nothing["scan_id"], "an empty scan still gets a ticket, so the user can add items by hand"
+
+    _patch_scan(monkeypatch, [], note=VISION_UNAVAILABLE_NOTE)
+    async with running_client() as (client, _manager):
+        down = (await client.post("/api/pantry/scan", files=png)).json()
+    assert down["vision_failed"] is True
+
+
+async def test_a_crowded_scan_is_flagged_and_still_returns_every_item(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _patch_scan(monkeypatch, [f"item{i}" for i in range(20)])
+    async with running_client() as (client, _manager):
+        body = (
+            await client.post("/api/pantry/scan", files={"image": ("s.png", _tiny_png_bytes(), "image/png")})
+        ).json()
+    assert len(body["items"]) == 20 and body["crowded"] is True
+
+
+async def test_a_scan_rejects_an_unreadable_photo_before_any_vision_call(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    called: list[bool] = []
+
+    async def should_not_run(*_a: Any, **_k: Any) -> Any:
+        called.append(True)
+
+    monkeypatch.setattr(pantry_router_module, "analyze_fridge_photo", should_not_run)
+    async with running_client() as (client, _manager):
+        response = await client.post(
+            "/api/pantry/scan", files={"image": ("x.jpg", b"not an image", "image/jpeg")}
+        )
+    assert response.status_code == 400 and called == []
+
+
+async def test_confirm_spends_the_ticket_so_the_same_groceries_cannot_be_added_twice(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _patch_scan(monkeypatch, ["banana"])
+    done = {
+        "outcomes": [
+            {
+                "name": "banana",
+                "stored_name": "banana",
+                "status": "added",
+                "quantity_after": 2.0,
+                "error": None,
+            }
+        ],
+        "added_count": 1,
+        "increased_count": 0,
+        "replaced_count": 0,
+        "failed_count": 0,
+    }
+    manager = FakeManager(
+        responses={("pantry_manager", "confirm_pantry_items"): ToolCallResult(success=True, data=done)}
+    )
+    async with running_client(manager) as (client, _manager):
+        scan = (
+            await client.post("/api/pantry/scan", files={"image": ("s.png", _tiny_png_bytes(), "image/png")})
+        ).json()
+        body = {
+            "scan_id": scan["scan_id"],
+            "items": [{"name": "banana", "quantity": 2, "unit": "count", "category": "fruit"}],
+        }
+        first = await client.post("/api/pantry/confirm", json=body)
+        second = await client.post("/api/pantry/confirm", json=body)
+        stranger = await client.post("/api/pantry/confirm", json={**body, "scan_id": "never-issued"})
+
+    assert first.status_code == 200 and "next_scan_id" not in first.json()
+    assert second.status_code == 409 and second.json()["code"] == "scan_already_used"
+    assert stranger.status_code == 409
+    writes = [t for _, t, _ in manager.calls if t == "confirm_pantry_items"]
+    assert len(writes) == 1, "only the first confirmation reached the pantry"
+
+
+async def test_a_partial_failure_hands_back_a_fresh_ticket_for_just_the_failed_items(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _patch_scan(monkeypatch, ["flour", "kiwi"])
+    partial = {
+        "outcomes": [
+            {
+                "name": "flour",
+                "stored_name": None,
+                "status": "failed",
+                "quantity_after": None,
+                "error": "unit conflict",
+            },
+            {"name": "kiwi", "stored_name": "kiwi", "status": "added", "quantity_after": 2.0, "error": None},
+        ],
+        "added_count": 1,
+        "increased_count": 0,
+        "replaced_count": 0,
+        "failed_count": 1,
+    }
+    manager = FakeManager(
+        responses={("pantry_manager", "confirm_pantry_items"): ToolCallResult(success=True, data=partial)}
+    )
+    item = {"name": "flour", "quantity": 1, "unit": "bag", "category": "grain"}
+    async with running_client(manager) as (client, _manager):
+        scan = (
+            await client.post("/api/pantry/scan", files={"image": ("s.png", _tiny_png_bytes(), "image/png")})
+        ).json()
+        result = (
+            await client.post("/api/pantry/confirm", json={"scan_id": scan["scan_id"], "items": [item]})
+        ).json()
+        retry = await client.post(
+            "/api/pantry/confirm", json={"scan_id": result["next_scan_id"], "items": [item]}
+        )
+
+    assert result["failed_count"] == 1 and result["next_scan_id"] != scan["scan_id"]
+    assert retry.status_code == 200, "the fresh ticket lets the user fix and retry only what failed"
+
+
+async def test_confirm_rejects_a_bad_timezone_before_spending_the_ticket(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _patch_scan(monkeypatch, ["banana"])
+    async with running_client() as (client, _manager):
+        scan = (
+            await client.post("/api/pantry/scan", files={"image": ("s.png", _tiny_png_bytes(), "image/png")})
+        ).json()
+        bad = await client.post(
+            "/api/pantry/confirm", json={"scan_id": scan["scan_id"], "items": [], "timezone": "Mars/Base"}
+        )
+    assert bad.status_code == 400
 
 
 async def test_pantry_delete_goes_by_id_and_needs_no_quantity() -> None:

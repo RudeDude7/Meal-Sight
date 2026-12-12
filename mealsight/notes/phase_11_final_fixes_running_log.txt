@@ -12,19 +12,20 @@ copies: section 3 (numbers), section 4 (open items: strike or delete what is don
 section 5 (what the recorded evaluation scores describe). Keep entries short; if one
 needs a page, give it its own notes file and leave a pointer here.
 
-Last updated: 2026-12-12 (entries 1-23).
+Last updated: 2026-12-12 (entries 1-25).
 
 
 ---------------------------------------------------------------------
 1. WHERE THINGS STAND (read this first)
 ---------------------------------------------------------------------
 
- - Backend tests 1182 passed; ruff and mypy --strict clean (166 files); frontend typecheck,
-   lint, prettier check, 46 tests, build all pass (as of entry 22).
+ - Backend tests 1216 passed; ruff and mypy --strict clean (168 files); frontend typecheck,
+   lint, prettier check, 72 tests, build all pass (as of entry 24).
  - Committed: 404445f (re-baseline, D1 tolerance; entries 13-15), 5b2cdc3 (rating feedback, recipe
    steps, trace collapse, freshness wording, D5 cases, prettier; entries 16-18), e9fffa0 (iPhone MPO;
-   entry 19) and 5f49108 (pantry editing, bulk delete, Home notices; entry 20). UNCOMMITTED (35 files):
-   entry 22 (the expiry model, expired panel, timezone fix, shelf-life data, the restored SCOPE doc) and this log.
+   entry 19), 5f49108 (pantry editing, bulk delete, Home notices; entry 20) and d52aa3c (expiry model,
+   timezone-correct days, restored SCOPE doc; entry 22). UNCOMMITTED (31 files): entry 24 (grocery
+   capture flow, meal planner timezone, shared expiry editor, KNOWN_ISSUES #9) and this log.
  - All five evaluation dimensions describe the current system (section 5).
  - The user's dev server (port 8000) was not running at the last check; restart it to pick up everything
    after 404445f, including the new pantry_manager tools (the backend and the MCP servers must restart together).
@@ -164,7 +165,7 @@ Last updated: 2026-12-12 (entries 1-23).
                                  rule) -> 68 (after enrichment); vegetarian 9 -> 3 -> 33
  Biggest staple unlocks ........ eggs 26 (38% of the cookable set), garlic 13,
                                  chicken stock 7, lemon 6, baking powder 6
- Backend tests ................. 989 -> 1007 -> 1034 -> 1049 -> 1054 -> 1068 -> 1095 -> 1108 -> 1137 -> 1182
+ Backend tests ................. 989 -> 1007 -> 1034 -> 1049 -> 1054 -> 1068 -> 1095 -> 1108 -> 1137 -> 1182 -> 1216
  Recipe steps .................. 1412 -> 2946 (single-step recipes 6 -> 1); snapshot sha 628eb8fa9435 ->
                                  21f7505d4205; eval recipe_corpus hash unchanged
  Ranking weights hash .......... 32fdb421c1d2 -> 88efd6a108e6
@@ -189,15 +190,17 @@ Last updated: 2026-12-12 (entries 1-23).
    could have moved D1 0.488 -> 0.462 is unproven.
  - Nothing deployed to Render or Vercel since these changes; CI not yet run on them (a new
    `npm run format:check` step is in the frontend job).
- - Entry 22 uncommitted. Commit it, then restart the dev server: the new pantry columns migrate and the
-   revised shelf-life rows load on the next MCP server start.
+ - Entry 24 uncommitted. Commit it, then restart the dev server: the new pantry columns migrate, the revised
+   shelf-life rows load, and the new MCP tools (pantry_manager now has 11) register, all on the next start.
  - KNOWN_ISSUES #8: sealed vs opened shelf lives share one default (16 rows); the fix needs a decision.
- - Meal planner still counts expiry in UTC (no browser timezone sent to it yet).
- - Not done from the expiry brief: setting a date when ADDING an item (only editing an existing one);
-   the add form has no expiry field.
+ - [Done, entry 24] The meal planner now counts expiry in the viewer's timezone.
+ - [Done for photos, entry 24] A date can be set when adding groceries from a photo (the capture form has the
+   expiry editor). The manual AddPantryItemForm at the bottom of the page still has no expiry field.
  - KNOWN_ISSUES #7: a corrected pantry name is not remembered (needs a per-user alias table).
- - Re-scanning a photo adds its quantities to existing rows (update_pantry is add-only): a second scan of
-   the same fridge double-counts. Pre-existing; decide whether a photo should set instead of add.
+ - The HOME photo path still double-counts a re-scanned fridge (update_pantry is add-only): KNOWN_ISSUES #9. The
+   Pantry capture flow avoids it. Decide whether a Home photo should reconcile instead of add.
+ - Not built: the capture flow has no live camera-per-item guided mode (it only advises "one item at a time");
+   and a renamed vision name is still not remembered for later scans (KNOWN_ISSUES #7).
 
 
 ---------------------------------------------------------------------
@@ -395,6 +398,53 @@ Last updated: 2026-12-12 (entries 1-23).
    with expiry controls; expired panel with 8 staged items (5 shown + "Show all 8"); one-click throw out; timezone
    comparison UTC / America/New_York / Pacific/Kiritimati (10d, 10d, 9d for a printed 22 Dec date). The user's own
    databases were not written; servers were stopped afterwards.
+
+
+---------------------------------------------------------------------
+24. GROCERY CAPTURE ON THE PANTRY PAGE; MEAL PLANNER TIMEZONE (2026-12-12)
+---------------------------------------------------------------------
+ - Flow: POST /api/pantry/scan (photo -> proposals + single-use scan_id, writes NOTHING) and POST /api/pantry/confirm
+   (reviewed items -> per-item outcomes). Frontend: GroceryCapture on the Pantry page; each proposed item is an editable
+   form (Well in a Ticket) with every stored field including the expiry editor (extracted from the row into a shared
+   ExpiryEditor + lib/expiryDraft.ts). Remove an item ("Not this"), add one vision missed, add/replace per existing item.
+ - Add vs replace: DEFAULT ADD (a purchase goes on top of stock); per-item REPLACE for correcting a count. Both are shown
+   with the arithmetic ("Already in your pantry: 6 count. Adding 4 makes 10"). A unit that conflicts with the stored one
+   fails that item alone with a message that names the fix.
+ - Double counting: this flow shows existing stock, spends a single-use ticket (confirming twice cannot add twice), and a
+   partial failure issues a FRESH ticket for retrying only the failed items. The Home path is unchanged and still
+   double-counts a re-scanned fridge (KNOWN_ISSUES #9). Renaming a form drops its "already in your pantry" line (it described
+   the old name): found in the first real run and fixed.
+ - Shared with Home: analyze_fridge_photo (validate_image, MPO normalize_image, vision call, canonical names, categories) and
+   update_pantry (the merge). Separate: capture.propose_items / confirm_items, ScanStore, MCP tool confirm_pantry_items (pantry_manager
+   now has 11), the two routes, the confirmation UI.
+ - Empty / crowded: nothing found -> "I couldn't find any items..." plus a blank form to add by hand (vision_failed is told
+   apart from found-nothing); eight or more items -> a one-time note that crowded photos are less accurate, and ALL items shown
+   (real run: 11 items, crowded note; tested at exactly 20).
+ - Bug caught by a test: a new item with a bad expiry date was inserted before the date was refused (half-written row). Dates are
+   now validated before any write (edit.validate_expiry_changes).
+ - Meal planner timezone: generate_meal_plan(timezone=...) -> _gather_context -> get_pantry / flag_expiring; POST /api/meal-plan
+   accepts `timezone` (validated); the frontend sends it. Test (frozen clock, 8pm 12 Dec New York = 1am 13 Dec UTC, real MCP
+   tools): the Pantry page says 4 days and the plan does not chase it; with only the planner on UTC it would (3 days). Both agree
+   once both carry the zone.
+ - Real run (scratch copy, real vision, 11 items from photo_03): nothing written by the scan (90 rows before and after); after
+   corrections: tomato 6->10 (add), carrot 6->12 + printed date 2026-12-30, banana 4->3 (replace), romaine lettuce new (renamed
+   from "salad greens"), butter 1->2, oats new with a derived date (2027-11-01); removed strawberry, potato, sweet potato, onion,
+   mixed vegetable, green bean unwritten. 90 -> 92 rows. The user's databases were not written.
+ - Counts: backend 1216 tests, frontend 72. My rewrap helper (ast-based, docstrings only) replaced an earlier line-based one that
+   once mangled an f-string.
+
+
+---------------------------------------------------------------------
+25. LOG CLEAN-UP (2026-12-12, after entry 24)
+---------------------------------------------------------------------
+ - Sections 1, 3 and 4 brought up to date: commits through d52aa3c, 1216 backend / 72 frontend tests, open items.
+ - Provider calls in the capture work: about 5 vision calls (three scans of photo_03 while debugging the demo, one blank-wall
+   scan, plus the earlier first run); the meal planner check used none.
+ - Method notes worth keeping: (1) my first real run found the stale "already in your pantry" line after a rename, so the whole
+   flow was reset and rerun clean; (2) vision is not deterministic: the same photo gave butter with a unit once and without
+   the next time, so scripted demos must tolerate different proposals; (3) docstring rewrapping now uses an ast-based helper
+   (scratchpad rewrap_doc.py), which never touches code.
+ - SCOPE_AND_TRADEOFFS.md grew a section ("Two ways a photo reaches the pantry") and is 15,014 bytes, sections intact.
 
 
 ---------------------------------------------------------------------

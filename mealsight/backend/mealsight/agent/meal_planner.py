@@ -106,11 +106,14 @@ def _all_ingredient_names(match_data: dict[str, Any]) -> list[str]:
 
 
 async def _gather_context(
-    manager: MCPClientManager,
+    manager: MCPClientManager, timezone: str | None = None
 ) -> tuple[list[str], set[str], dict[str, float], list[str], list[str]]:
+    """The pantry, what is expiring, and the saved profile. `timezone` is the viewer's IANA zone, so
+    "expiring" counts days on the same calendar the Pantry page shows (UTC when omitted)."""
+    tz_args: dict[str, Any] = {"timezone": timezone} if timezone else {}
     pantry_result, expiring_result, profile_result = await asyncio.gather(
-        manager.call_tool("pantry_manager", "get_pantry", {}),
-        manager.call_tool("pantry_manager", "flag_expiring", {}),
+        manager.call_tool("pantry_manager", "get_pantry", tz_args),
+        manager.call_tool("pantry_manager", "flag_expiring", tz_args),
         manager.call_tool("user_intelligence", "get_user_profile", {}),
     )
 
@@ -371,8 +374,13 @@ async def generate_meal_plan(
     use_overlap_optimization: bool = True,
     manager: MCPClientManager | None = None,
     trace_id: str | None = None,
+    timezone: str | None = None,
 ) -> dict[str, Any]:
-    """Runs one full multi-day meal plan end to end. Mirrors run_
+    """Runs one full multi-day meal plan end to end.
+
+    timezone is the viewer's IANA zone (the one the pantry endpoints carry), so the plan's idea of what is
+    expiring agrees with the Pantry page; omitted, expiry is counted in UTC.
+ Mirrors run_
     recommendation's own manager-reuse contract exactly: pass an
     already-started MCPClientManager (mealsight.api holds one for the
     process lifetime) to reuse its live subprocesses, or omit it to
@@ -408,7 +416,7 @@ async def generate_meal_plan(
             cuisine_preferences,
             saved_restrictions,
             disliked,
-        ) = await _gather_context(active_manager)
+        ) = await _gather_context(active_manager, timezone)
         merged_restrictions = list(
             dict.fromkeys([*(r.lower().replace("_", "-") for r in dietary_restrictions), *saved_restrictions])
         )

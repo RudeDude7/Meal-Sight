@@ -168,6 +168,15 @@ def _expiry_columns(cleaned: Mapping[str, Any], today: date) -> dict[str, Any] |
     return None
 
 
+def validate_expiry_changes(changes: Mapping[str, Any], today: date) -> None:
+    """Raises PantryEditError if these expiry changes would be refused, without touching anything.
+
+    Callers that write a row and THEN set its expiry call this first, so a bad date cannot leave a
+    half-written row behind."""
+    cleaned = _clean_changes(changes)
+    _expiry_columns(cleaned, today)
+
+
 def _row_expiry(columns: Mapping[str, Any], added: str, shelf_days: int | None, tz: ZoneInfo) -> date | None:
     """The effective expiry date for a set of expiry columns on a row added at `added` (UTC timestamp)."""
     if columns["expiry_source"] in ("printed", "derived") and columns["expiry_date"]:

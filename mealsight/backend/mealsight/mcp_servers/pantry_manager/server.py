@@ -31,7 +31,8 @@ from mealsight.mcp_servers.pantry_manager.serialization import (
     waste_log_result_to_dict,
     waste_stats_to_dict,
 )
-from mealsight.pantry import PantryEditError
+from mealsight.pantry import ConfirmItem, PantryEditError
+from mealsight.pantry import confirm_items as _confirm_items
 from mealsight.pantry import create_grocery_list as _create_grocery_list
 from mealsight.pantry import delete_items_by_id as _delete_items_by_id
 from mealsight.pantry import edit_pantry_item as _edit_pantry_item
@@ -463,4 +464,34 @@ async def delete_pantry_items(item_ids: list[int]) -> dict[str, Any]:
         return (await _delete_items_by_id(item_ids, pantry_db=db)).model_dump(mode="json")
     except Exception:
         logger.error("delete_pantry_items_failed", exc_info=True)
+        return internal_error()
+
+
+@mcp.tool
+async def confirm_pantry_items(items: list[ConfirmItem], timezone: str | None = None) -> dict[str, Any]:
+    """Writes groceries the user has reviewed and confirmed, each independently, and reports each one's
+    outcome.
+
+This is the confirmed counterpart of update_pantry. update_pantry merges whatever a photo showed,
+    unreviewed (the Home page). This tool is for items a person has just checked and corrected: each
+    item carries name, quantity, unit, category and optional expiry fields, and "mode": "add" (the
+    default: the quantity is ADDED to what is already in the pantry, because what was just bought
+    comes on top of what is there) or "replace" (the quantity is SET to exactly this, for correcting
+    a count). Expiry is either "expiry_date" (the date printed on the pack) or "manufactured_date"
+    with "duration_value" and "duration_unit".
+
+Returns {"outcomes": [{"name", "stored_name", "status": "added"|"increased"|"replaced"|"failed",
+    "quantity_after", "error"}...], "added_count", "increased_count", "replaced_count",
+    "failed_count"}. An item that cannot be written (for example a unit that conflicts with the one
+    stored) fails alone and says why; the others are still written. Returns a structured
+    validation_error for an unusable timezone or more than 100 items.
+    """
+    try:
+        db = get_pantry_db()
+        result = await _confirm_items(items, pantry_db=db, timezone=timezone)
+        return result.model_dump(mode="json")
+    except PantryEditError as exc:
+        return validation_error(exc.parameter or "items", exc.message)
+    except Exception:
+        logger.error("confirm_pantry_items_failed", exc_info=True)
         return internal_error()

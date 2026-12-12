@@ -1,0 +1,378 @@
+"""Grocery capture: propose items from what vision saw, then write only what the user confirmed.
+
+The Home page reads a photo and merges what vision found straight into the pantry, because it serves
+"what can I cook right now" and speed matters. Vision is wrong about half the time on this corpus,
+so this is the second, deliberate path, for "I just got back from the shop": vision PROPOSES
+(nothing is written), the user corrects and confirms, and only then is anything written. Both paths
+read the photo with the same perception code (mealsight.perception.processor.analyze_fridge_photo)
+and write through the same merge (update_pantry); this module holds only what is genuinely separate:
+turning a perception into editable proposals, and applying confirmed items.
+
+Confirmed items are a statement about what was just BOUGHT, so by default a confirmed quantity is
+ADDED to what is already in the pantry. Each item can instead be marked "replace" (set the quantity
+to exactly this), which is the right choice when the user is correcting a count rather than adding
+stock. Neither is ever silent: the proposal says what is already there.
+
+Deterministic, no LLM calls here (the vision call happens before this module is used).
+"""
+
+from __future__ import annotations
+
+import math
+from collections.abc import Mapping, Sequence
+from dataclasses import dataclass
+from datetime import date, timedelta
+from typing import Any, Literal
+
+from pydantic import BaseModel, ConfigDict
+
+from mealsight.db import get_pantry_db, get_recipe_db
+from mealsight.db.connection import Database
+from mealsight.matching.normalize import normalize_ingredient
+from mealsight.matching.synonyms import load_synonym_map, resolve_canonical
+from mealsight.pantry.category import PANTRY_CATEGORIES
+from mealsight.pantry.edit import PantryEditError, edit_pantry_item, validate_expiry_changes
+from mealsight.pantry.expiry import ExpiryInputError, resolve_timezone, today_in
+from mealsight.pantry.models import PantryItemInput
+from mealsight.pantry.shelf_life import load_shelf_life_map, resolve_shelf_life
+from mealsight.pantry.update import update_pantry
+from mealsight.utils.logging import get_logger
+
+logger = get_logger("mealsight.pantry.capture")
+
+# A photo that yields this many items is a cluttered shelf, which vision reads far less accurately
+# than one clear item; the UI says so (once) and the proposals are still all shown.
+CROWDED_ITEM_COUNT = 8
+# A hard ceiling on one confirmation, so a request cannot ask for thousands of writes.
+MAX_CONFIRM_ITEMS = 100
+MAX_NAME_LENGTH = 80
+MAX_UNIT_LENGTH = 24
+
+
+@dataclass(frozen=True)
+class DetectedItem:
+    """One thing vision reported, as plain data (the perception package's own types are not imported here)."""
+
+    name: str
+    quantity: float | None
+    unit: str | None
+    category: str
+    freshness: str | None = None
+    confidence: str | None = None
+
+
+class ExistingStock(BaseModel):
+    """What the pantry already holds under the same (canonical) name."""
+
+    model_config = ConfigDict(frozen=True)
+
+    id: int
+    quantity: float | None
+    unit: str | None
+    added_date: str
+
+
+class ProposedItem(BaseModel):
+    """One editable form's worth of pre-filled fields. Anything vision did not report is None, not a guess;
+    the shelf-life estimate is offered as an estimate (estimated_expiry_date), never written as a
+    printed date.
+    """
+
+    model_config = ConfigDict(frozen=True)
+
+    name: str
+    quantity: float | None
+    unit: str | None
+    category: str
+    freshness: str | None
+    confidence: str | None
+    estimated_shelf_days: int
+    estimated_expiry_date: date
+    existing: ExistingStock | None
+
+
+class ScanProposal(BaseModel):
+    model_config = ConfigDict(frozen=True)
+
+    items: list[ProposedItem]
+    identified_count: int
+    crowded: bool
+    as_of_date: date
+    timezone: str
+
+
+class ConfirmItem(BaseModel):
+    """One reviewed item. mode "add" adds `quantity` to what is already in the pantry; "replace" sets it."""
+
+    model_config = ConfigDict(frozen=True)
+
+    name: str
+    quantity: float | None = None
+    unit: str | None = None
+    category: str = "other"
+    mode: Literal["add", "replace"] = "add"
+    expiry_date: str | None = None
+    manufactured_date: str | None = None
+    duration_value: int | None = None
+    duration_unit: str | None = None
+
+
+class ConfirmOutcome(BaseModel):
+    model_config = ConfigDict(frozen=True)
+
+    name: str
+    stored_name: str | None
+    status: Literal["added", "increased", "replaced", "failed"]
+    quantity_after: float | None = None
+    error: str | None = None
+
+
+class ConfirmResult(BaseModel):
+    """Per-item outcomes, so a partial failure is reported item by item and never hidden."""
+
+    model_config = ConfigDict(frozen=True)
+
+    outcomes: list[ConfirmOutcome]
+    added_count: int
+    increased_count: int
+    replaced_count: int
+    failed_count: int
+
+
+def _merge_duplicates(items: Sequence[DetectedItem]) -> list[DetectedItem]:
+    """Vision sometimes lists one ingredient twice under spellings that canonicalise to the same name
+    ("tomato", "tomatoes"). One form per ingredient: quantities add when both are known and the
+    units agree; otherwise the first reading is kept and nothing is invented.
+    """
+    merged: dict[str, DetectedItem] = {}
+    for item in items:
+        kept = merged.get(item.name)
+        if kept is None:
+            merged[item.name] = item
+        elif (
+            kept.quantity is not None and item.quantity is not None and (kept.unit or "") == (item.unit or "")
+        ):
+            merged[item.name] = DetectedItem(
+                kept.name,
+                kept.quantity + item.quantity,
+                kept.unit,
+                kept.category,
+                kept.freshness,
+                kept.confidence,
+            )
+    return list(merged.values())
+
+
+async def propose_items(
+    detected: Sequence[DetectedItem],
+    *,
+    pantry_db: Database | None = None,
+    timezone: str | None = None,
+    today: date | None = None,
+) -> ScanProposal:
+    """Editable proposals for what vision found. Writes nothing.
+
+    Each carries what vision reported (null stays null), the category and shelf-life estimate from the
+        reference table (offered as an estimate), and what the pantry already holds under that name, so
+        the user sees exactly what confirming would add to.
+    """
+    pantry_db = pantry_db or get_pantry_db()
+    tz = resolve_timezone(timezone)
+    today = today or today_in(tz)
+    shelf_life_map = await load_shelf_life_map(pantry_db)
+    proposals: list[ProposedItem] = []
+    for item in _merge_duplicates(detected):
+        shelf_days = resolve_shelf_life(item.name, item.category, shelf_life_map)
+        row = await pantry_db.fetch_one(
+            "SELECT id, quantity, unit, added_date FROM pantry WHERE name = ?", (item.name,)
+        )
+        proposals.append(
+            ProposedItem(
+                name=item.name,
+                quantity=item.quantity,
+                unit=item.unit,
+                category=item.category,
+                freshness=item.freshness,
+                confidence=item.confidence,
+                estimated_shelf_days=shelf_days,
+                estimated_expiry_date=today + timedelta(days=shelf_days),
+                existing=(
+                    ExistingStock(
+                        id=int(row["id"]),
+                        quantity=row["quantity"],
+                        unit=row["unit"],
+                        added_date=str(row["added_date"]),
+                    )
+                    if row is not None
+                    else None
+                ),
+            )
+        )
+    return ScanProposal(
+        items=proposals,
+        identified_count=len(proposals),
+        crowded=len(proposals) >= CROWDED_ITEM_COUNT,
+        as_of_date=today,
+        timezone=tz.key,
+    )
+
+
+def _check(item: ConfirmItem) -> tuple[str, float | None, str | None, str]:
+    """The cleaned (name, quantity, unit, category) of one confirmed item, or PantryEditError naming the
+    field.
+    """
+    name = " ".join(item.name.split())
+    if not name:
+        raise PantryEditError("invalid", "Every item needs a name.", "name")
+    if len(name) > MAX_NAME_LENGTH:
+        raise PantryEditError("invalid", f"Keep the name under {MAX_NAME_LENGTH} characters.", "name")
+    quantity = item.quantity
+    if quantity is not None and (not math.isfinite(quantity) or quantity <= 0):
+        raise PantryEditError(
+            "invalid", "Quantity must be more than 0 (leave it blank if you don't know).", "quantity"
+        )
+    unit = " ".join((item.unit or "").split()) or None
+    if unit is not None and len(unit) > MAX_UNIT_LENGTH:
+        raise PantryEditError("invalid", f"Keep the unit under {MAX_UNIT_LENGTH} characters.", "unit")
+    category = (item.category or "other").strip().lower()
+    if category not in PANTRY_CATEGORIES:
+        raise PantryEditError(
+            "invalid", f"Category must be one of {', '.join(PANTRY_CATEGORIES)}.", "category"
+        )
+    return name, quantity, unit, category
+
+
+def _expiry_changes(item: ConfirmItem) -> dict[str, Any]:
+    """The expiry edit this item asks for ({} when it asks for none): the same shapes edit_pantry_item
+    takes.
+    """
+    if item.expiry_date:
+        return {"expiry_date": item.expiry_date}
+    if item.manufactured_date or item.duration_value or item.duration_unit:
+        return {
+            "manufactured_date": item.manufactured_date,
+            "duration_value": item.duration_value,
+            "duration_unit": item.duration_unit,
+        }
+    return {}
+
+
+async def _confirm_one(
+    item: ConfirmItem,
+    pantry_db: Database,
+    synonyms: Mapping[str, str],
+    timezone: str | None,
+    today: date,
+) -> ConfirmOutcome:
+    name, quantity, unit, category = _check(item)
+    canonical = resolve_canonical(normalize_ingredient(name), synonyms)
+    if not canonical:
+        raise PantryEditError("invalid", "That name does not contain an ingredient.", "name")
+    expiry = _expiry_changes(item)
+    if expiry:
+        validate_expiry_changes(expiry, today)  # before any write: a bad date must not leave a row behind
+    existing = await pantry_db.fetch_one("SELECT * FROM pantry WHERE name = ?", (canonical,))
+
+    if existing is None:
+        # A new ingredient goes in through the same merge the Home path uses; the estimate is assigned there.
+        await update_pantry(
+            [PantryItemInput(name=name, quantity=quantity, unit=unit, category=category)],
+            pantry_db=pantry_db,
+            synonym_map=synonyms,
+        )
+        status: Literal["added", "increased", "replaced"] = "added"
+        row = await pantry_db.fetch_one("SELECT id FROM pantry WHERE name = ?", (canonical,))
+        row_id = int(row["id"]) if row is not None else None
+    elif item.mode == "replace":
+        changes: dict[str, Any] = {"quantity": quantity, "category": category}
+        if unit is not None:
+            changes["unit"] = unit
+        result = await edit_pantry_item(
+            int(existing["id"]),
+            {**changes, **expiry},
+            pantry_db=pantry_db,
+            synonym_map=synonyms,
+            timezone=timezone,
+            today=today,
+        )
+        return ConfirmOutcome(
+            name=name, stored_name=canonical, status="replaced", quantity_after=result.item.quantity
+        )
+    else:
+        counted_both = quantity is not None and existing["quantity"] is not None
+        if counted_both and unit and existing["unit"] and unit.lower() != str(existing["unit"]).lower():
+            raise PantryEditError(
+                "conflict",
+                f"Your pantry counts {canonical} in {existing['unit']} and this is {unit}. Change the unit "
+                "so they match, or choose Replace.",
+            )
+        await update_pantry(
+            [PantryItemInput(name=name, quantity=quantity, unit=unit, category=category)],
+            pantry_db=pantry_db,
+            synonym_map=synonyms,
+        )
+        if unit is not None and not existing["unit"]:
+            await pantry_db.execute("UPDATE pantry SET unit = ? WHERE id = ?", (unit, existing["id"]))
+        status = "increased"
+        row_id = int(existing["id"])
+
+    if expiry and row_id is not None:
+        await edit_pantry_item(
+            row_id, expiry, pantry_db=pantry_db, synonym_map=synonyms, timezone=timezone, today=today
+        )
+    final = await pantry_db.fetch_one("SELECT quantity FROM pantry WHERE name = ?", (canonical,))
+    return ConfirmOutcome(
+        name=name,
+        stored_name=canonical,
+        status=status,
+        quantity_after=final["quantity"] if final is not None else None,
+    )
+
+
+async def confirm_items(
+    items: Sequence[ConfirmItem],
+    *,
+    pantry_db: Database | None = None,
+    synonym_map: Mapping[str, str] | None = None,
+    timezone: str | None = None,
+    today: date | None = None,
+) -> ConfirmResult:
+    """Writes the reviewed items, each independently, and reports every item's outcome.
+
+    A new ingredient is inserted through update_pantry (the merge the Home path uses). An ingredient
+        already in the pantry gets the quantity ADDED (mode "add", the default: what was just bought
+        comes on top of what is there) or SET (mode "replace"). Printed or derived expiry dates are
+        applied with edit_pantry_item. An item that cannot be written (a unit that conflicts with what
+        is stored, a bad date) fails alone and says why; the rest are still written.
+    """
+    pantry_db = pantry_db or get_pantry_db()
+    if len(items) > MAX_CONFIRM_ITEMS:
+        raise PantryEditError("invalid", f"Confirm at most {MAX_CONFIRM_ITEMS} items at a time.", "items")
+    try:
+        today = today or today_in(resolve_timezone(timezone))
+    except ExpiryInputError as exc:
+        raise PantryEditError("invalid", str(exc), "timezone") from exc
+    synonyms = synonym_map if synonym_map is not None else await load_synonym_map(get_recipe_db())
+
+    outcomes: list[ConfirmOutcome] = []
+    for item in items:
+        try:
+            outcomes.append(await _confirm_one(item, pantry_db, synonyms, timezone, today))
+        except PantryEditError as exc:
+            outcomes.append(
+                ConfirmOutcome(name=item.name, stored_name=None, status="failed", error=exc.message)
+            )
+        except Exception as exc:  # noqa: BLE001 - one bad item must not hide the others' results
+            logger.error("pantry_confirm_item_failed", name=item.name, exc_info=True)
+            outcomes.append(
+                ConfirmOutcome(
+                    name=item.name, stored_name=None, status="failed", error=str(exc) or type(exc).__name__
+                )
+            )
+    return ConfirmResult(
+        outcomes=outcomes,
+        added_count=sum(o.status == "added" for o in outcomes),
+        increased_count=sum(o.status == "increased" for o in outcomes),
+        replaced_count=sum(o.status == "replaced" for o in outcomes),
+        failed_count=sum(o.status == "failed" for o in outcomes),
+    )

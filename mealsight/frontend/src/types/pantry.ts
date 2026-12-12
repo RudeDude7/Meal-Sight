@@ -214,3 +214,71 @@ export interface PantryDeleteResult {
   not_found_count: number
   failed_count: number
 }
+
+/** What the pantry already holds under a proposed item's name. */
+export interface ExistingStock {
+  id: number
+  quantity: number | null
+  unit: string | null
+  added_date: string
+}
+
+/** One item vision proposed. Null means vision did not report it; nothing is guessed. */
+export interface ProposedItem {
+  name: string
+  quantity: number | null
+  unit: string | null
+  category: string
+  freshness: string | null
+  confidence: 'high' | 'medium' | 'low' | null
+  /** The shelf-life table's estimate, offered as an estimate and never written as a printed date. */
+  estimated_shelf_days: number
+  estimated_expiry_date: string
+  existing: ExistingStock | null
+}
+
+/** POST /api/pantry/scan: proposals and a single-use ticket. Nothing has been written. */
+export interface GroceryScan {
+  items: ProposedItem[]
+  identified_count: number
+  /** Enough items that the photo is a cluttered shelf, which vision reads far less accurately. */
+  crowded: boolean
+  as_of_date: string
+  timezone: string
+  scan_id: string
+  note: string | null
+  photo_quality: string
+  /** True only when the vision service could not be reached or its answer was unusable. */
+  vision_failed: boolean
+}
+
+/** One reviewed item. mode "add" puts the quantity on top of what is there; "replace" sets it. */
+export interface ConfirmItemInput {
+  name: string
+  quantity: number | null
+  unit: string | null
+  category: string
+  mode: 'add' | 'replace'
+  expiry_date?: string | null
+  manufactured_date?: string | null
+  duration_value?: number | null
+  duration_unit?: string | null
+}
+
+export interface ConfirmOutcome {
+  name: string
+  stored_name: string | null
+  status: 'added' | 'increased' | 'replaced' | 'failed'
+  quantity_after: number | null
+  error: string | null
+}
+
+/** POST /api/pantry/confirm: every item's outcome. next_scan_id is a fresh ticket for retrying failures. */
+export interface ConfirmResult {
+  outcomes: ConfirmOutcome[]
+  added_count: number
+  increased_count: number
+  replaced_count: number
+  failed_count: number
+  next_scan_id?: string
+}

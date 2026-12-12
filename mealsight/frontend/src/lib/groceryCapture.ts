@@ -26,7 +26,13 @@ export interface CaptureForm {
   proposedExisting: ExistingStock | null
   /** "Estimated ~7 days (Dec 19, 2026)": shown beside the Estimated source, so nothing is silently assumed. */
   estimateHint: string | null
-  lowConfidence: boolean
+  /** Vision hedged ("meat likely pork"): the wording, not the unreliable confidence field, decides. */
+  uncertain: boolean
+  /** What vision wrote, sent back on confirm so the row keeps it and a rename can be remembered. */
+  visionText: string | null
+  visionConfidence: string | null
+  /** Set when a remembered correction already changed the proposed name. */
+  correctedFrom: string | null
   /** Why the last attempt to save this item failed. */
   error: string | null
 }
@@ -48,7 +54,10 @@ export function blankForm(): CaptureForm {
     proposedName: '',
     proposedExisting: null,
     estimateHint: null,
-    lowConfidence: false,
+    uncertain: false,
+    visionText: null,
+    visionConfidence: null,
+    correctedFrom: null,
     error: null,
   }
 }
@@ -87,7 +96,10 @@ export function formsFromScan(scan: GroceryScan): CaptureForm[] {
     proposedName: item.name,
     proposedExisting: item.existing,
     estimateHint: `Estimated ~${item.estimated_shelf_days} days (${formatExpiryDate(item.estimated_expiry_date)})`,
-    lowConfidence: item.confidence === 'low',
+    uncertain: item.uncertain === true || item.confidence === 'low',
+    visionText: item.vision_text ?? null,
+    visionConfidence: item.confidence,
+    correctedFrom: item.corrected_from ?? null,
     error: null,
   }))
 }
@@ -112,6 +124,8 @@ export function toConfirmItem(form: CaptureForm): ConfirmItemInput {
     unit: form.unit.trim() === '' ? null : form.unit.trim(),
     category: form.category,
     mode: form.existing === null ? 'add' : form.mode,
+    vision_text: form.visionText,
+    vision_confidence: form.visionConfidence,
     ...expiryChangesFrom(form.expiry, null).changes,
   }
 }

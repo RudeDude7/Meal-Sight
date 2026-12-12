@@ -111,8 +111,20 @@ export function CaptureItemForm({
           >
             Not this
           </Button>
-          {form.lowConfidence && <Stamp signal="info">vision wasn’t sure</Stamp>}
+          {form.uncertain && <Stamp signal="info">vision wasn’t sure</Stamp>}
         </div>
+
+        {form.correctedFrom !== null && (
+          <p className="text-label text-ink-700" data-testid="corrected-line">
+            Corrected from “{form.correctedFrom}”, because you renamed it before. Change the name to
+            undo.
+          </p>
+        )}
+        {form.correctedFrom === null && form.uncertain && form.visionText !== null && (
+          <p className="text-label text-ink-700" data-testid="vision-wrote-line">
+            Vision wrote “{form.visionText}”. If you rename it, the next photo will remember.
+          </p>
+        )}
 
         <ExpiryEditor
           draft={form.expiry}

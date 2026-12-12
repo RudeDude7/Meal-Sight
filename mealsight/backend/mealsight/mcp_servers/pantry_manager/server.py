@@ -32,6 +32,7 @@ from mealsight.mcp_servers.pantry_manager.serialization import (
     waste_stats_to_dict,
 )
 from mealsight.pantry import ConfirmItem, PantryEditError
+from mealsight.pantry import aliases as _aliases
 from mealsight.pantry import confirm_items as _confirm_items
 from mealsight.pantry import create_grocery_list as _create_grocery_list
 from mealsight.pantry import delete_items_by_id as _delete_items_by_id
@@ -464,6 +465,34 @@ async def delete_pantry_items(item_ids: list[int]) -> dict[str, Any]:
         return (await _delete_items_by_id(item_ids, pantry_db=db)).model_dump(mode="json")
     except Exception:
         logger.error("delete_pantry_items_failed", exc_info=True)
+        return internal_error()
+
+
+@mcp.tool
+async def list_pantry_aliases() -> dict[str, Any]:
+    """Lists the corrections this installation remembers for hedged photo readings.
+
+    Each is {"vision_key", "vision_text", "name", "updated_at"}: when vision writes `vision_text`, the pantry
+    says `name` instead. Created by renaming a hedged item; they never affect recipe matching.
+    """
+    try:
+        aliases = await _aliases.list_aliases(get_pantry_db())
+        return {"aliases": [a.model_dump(mode="json") for a in aliases]}
+    except Exception:
+        logger.error("list_pantry_aliases_failed", exc_info=True)
+        return internal_error()
+
+
+@mcp.tool
+async def forget_pantry_alias(vision_key: str) -> dict[str, Any]:
+    """Forgets one remembered correction, so the next photo shows what vision wrote again.
+
+    Returns {"forgotten": true|false}; false means there was no such correction.
+    """
+    try:
+        return {"forgotten": await _aliases.forget_alias(get_pantry_db(), vision_key)}
+    except Exception:
+        logger.error("forget_pantry_alias_failed", exc_info=True)
         return internal_error()
 
 

@@ -8,6 +8,7 @@ import type {
   GroceryScan,
   PantryDeleteResult,
   PantryEditChanges,
+  PantryAlias,
   PantryEditResult,
   PantryItem,
   PantryItemInput,
@@ -70,6 +71,19 @@ export async function deletePantryItems(
   return apiRequest<PantryDeleteResult>('/api/pantry/delete', {
     method: 'POST',
     body: { ids },
+    signal,
+  })
+}
+
+/** GET /api/pantry/aliases: the corrections remembered for hedged photo readings. */
+export async function listAliases(signal?: AbortSignal): Promise<{ aliases: PantryAlias[] }> {
+  return apiRequest<{ aliases: PantryAlias[] }>('/api/pantry/aliases', { signal })
+}
+
+/** DELETE /api/pantry/aliases/{vision_key}: forget one remembered correction. */
+export async function forgetAlias(visionKey: string, signal?: AbortSignal): Promise<void> {
+  await apiRequest(`/api/pantry/aliases/${encodeURIComponent(visionKey)}`, {
+    method: 'DELETE',
     signal,
   })
 }

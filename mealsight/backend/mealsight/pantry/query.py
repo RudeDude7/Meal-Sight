@@ -47,6 +47,9 @@ def _row_to_item(row: Any, today: date, tz: ZoneInfo) -> PantryItem:
         manufactured_date=date.fromisoformat(manufactured) if manufactured and source == "derived" else None,
         duration_value=row["duration_value"] if source == "derived" else None,
         duration_unit=row["duration_unit"] if source == "derived" else None,
+        vision_text=row["vision_text"],
+        vision_confidence=row["vision_confidence"],
+        vision_uncertain=bool(row["vision_uncertain"]),
     )
 
 

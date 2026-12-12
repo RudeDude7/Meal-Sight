@@ -67,7 +67,32 @@ describe('forms from a scan', () => {
 
   it('flags low-confidence items', () => {
     const [form] = formsFromScan(scanOf(proposed({ confidence: 'low' })))
-    expect(form?.lowConfidence).toBe(true)
+    expect(form?.uncertain).toBe(true)
+  })
+
+  it('flags a hedged reading by its wording, whatever the confidence field says', () => {
+    const [form] = formsFromScan(
+      scanOf(proposed({ confidence: 'high', uncertain: true, vision_text: 'meat likely pork' })),
+    )
+    expect(form?.uncertain).toBe(true)
+    expect(form?.visionText).toBe('meat likely pork')
+  })
+
+  it('shows a remembered correction as one, and sends vision’s own words back on confirm', () => {
+    const [form] = formsFromScan(
+      scanOf(
+        proposed({
+          name: 'ham',
+          uncertain: true,
+          vision_text: 'meat likely pork',
+          corrected_from: 'meat likely pork',
+        }),
+      ),
+    )
+    expect(form?.correctedFrom).toBe('meat likely pork')
+    const sent = toConfirmItem(form as NonNullable<typeof form>)
+    expect(sent.vision_text).toBe('meat likely pork')
+    expect(sent.name).toBe('ham')
   })
 
   it('gives every form its own key', () => {

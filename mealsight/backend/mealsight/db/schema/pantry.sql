@@ -26,7 +26,30 @@ CREATE TABLE IF NOT EXISTS pantry (
     expiry_source TEXT NOT NULL DEFAULT 'estimated',
     manufactured_date TEXT,
     duration_value INTEGER,
-    duration_unit TEXT
+    duration_unit TEXT,
+    -- What vision actually wrote for this row, kept even when the displayed name is cleaned or corrected.
+    -- vision_uncertain is 1 when that text was hedged ("meat likely pork"); see utils/vision_uncertainty.py.
+    vision_text TEXT,
+    vision_confidence TEXT,
+    vision_uncertain INTEGER NOT NULL DEFAULT 0
+);
+
+-- Per-installation corrections: "when vision writes THIS hedged phrase, the user meant THAT". Applied when a
+-- photo is read (mealsight/pantry/aliases.py), never to recipe matching, and never written into recipes.db.
+CREATE TABLE IF NOT EXISTS pantry_aliases (
+    vision_key TEXT PRIMARY KEY,
+    vision_text TEXT NOT NULL,
+    name TEXT NOT NULL,
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE TABLE IF NOT EXISTS pantry_alias_history (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    vision_key TEXT NOT NULL,
+    name TEXT,
+    action TEXT NOT NULL,
+    changed_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
 );
 
 CREATE TABLE IF NOT EXISTS shelf_life_reference (

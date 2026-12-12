@@ -142,20 +142,24 @@ there needs the same asymmetric treatment and its own tests, and no evaluation d
 `match_rank.recipe_rating_adjustment` (one function, so the two cannot disagree), and test a plan that avoids a
 1-star recipe while another cookable recipe exists.
 
-## 7. A renamed vision name comes back on the next scan
+## 7. A renamed vision name comes back on the next scan (partly resolved 2026-12-12)
 
-**Description:** Renaming a garbled row ("meat look like ham or pork" to "pork") fixes that row for good: it is stored
-under the canonical name, so matching, shelf life and category all use "pork". But nothing remembers the correction. If a
-later photo again reads the same item as "meat look like ham or pork", `update_pantry` sees a name it has no synonym for
-and adds a new garbled row beside the corrected one. The Home page now says how many items each photo added, so it is
-visible, but it is not prevented.
+**What is fixed:** renaming a row whose name vision hedged ("meat look like ham or pork") now stores a per-installation alias
+in `pantry.db` (`pantry_aliases`). The next photo that reads the same thing is corrected when the photo is read, on both
+the Home path and the Pantry capture screen (which says "Corrected from ..."). Aliases are listed on the Pantry page with a
+Forget button, renaming back to what vision wrote removes one, and a second rename replaces the first (history is kept in
+`pantry_alias_history`). Nothing is written to `recipes.db`.
 
-**Why deferred:** the obvious fix, writing the correction into the synonym table, would put user data in `recipes.db`,
-which is the pinned, hashed reference corpus. The right home is a per-user alias table in `pantry.db` that
-`update_pantry` consults before canonicalising, with the same lookup in the photo-perception path.
+**What is still true:** an alias matches a reading by its content words in any order, with hedging and packaging words
+ignored. Vision re-words hedged answers between runs of the SAME photo, so a correction only applies when it repeats. In
+one live check on one photo (four hedged items renamed, then two more scans) 2 of 4 corrections applied on the first
+re-scan and 1 of 4 on the second. Only hedged readings with something specific in them can be corrected: a name vision
+said nothing about ("meat unspecified type") is numbered ("unidentified meat 1", "unidentified meat 2") but never aliased,
+and a confident name that is simply wrong ("tomato" that was a red pepper) is not remembered, because that one correction
+would then rewrite every future tomato.
 
-**What a fix would involve:** a `pantry_aliases(raw_name, canonical_name)` table written by `edit_pantry_item` on a rename,
-read by `update_pantry` and `analyze_fridge_photo`, plus a way to list and undo aliases.
+**What a fix would involve:** ask the vision model for a closed set of names, or compare a hedged reading with the
+user's earlier corrections by meaning (a sentence-embedding match) rather than by words.
 
 ## 8. Sealed and opened shelf lives share one default (16 reference rows)
 

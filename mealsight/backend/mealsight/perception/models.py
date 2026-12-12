@@ -78,6 +78,12 @@ class IdentifiedItem(BaseModel):
     category: str
     freshness: str | None
     confidence: Confidence
+    # What the model wrote, before any cleaning. `uncertain` is true when that text was hedged.
+    # `corrected_from` is set when the name shown is a remembered correction of that text (see
+    # mealsight.pantry.aliases).
+    vision_text: str | None = None
+    uncertain: bool = False
+    corrected_from: str | None = None
 
 
 class VisionPerception(BaseModel):

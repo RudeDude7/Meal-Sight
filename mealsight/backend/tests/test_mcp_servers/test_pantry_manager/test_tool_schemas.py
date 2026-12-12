@@ -22,10 +22,12 @@ EXPECTED_TOOLS: dict[str, set[str]] = {
     "edit_pantry_item": {"item_id", "changes", "timezone"},
     "delete_pantry_items": {"item_ids"},
     "confirm_pantry_items": {"items", "timezone"},
+    "list_pantry_aliases": set(),
+    "forget_pantry_alias": {"vision_key"},
 }
 
 
-async def test_all_eleven_tools_are_listed_with_non_empty_descriptions(mcp_client: Client[Any]) -> None:
+async def test_all_thirteen_tools_are_listed_with_non_empty_descriptions(mcp_client: Client[Any]) -> None:
     tools = await mcp_client.list_tools()
     names = {t.name for t in tools}
 

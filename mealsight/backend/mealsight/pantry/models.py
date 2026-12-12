@@ -30,6 +30,10 @@ class PantryItemInput(BaseModel):
     # fallback is not evidence of anything, so update_pantry must not
     # treat it as such.
     freshness_observed: bool = False
+    # What vision wrote for this item, kept on the row even when the displayed name was cleaned or corrected.
+    vision_text: str | None = None
+    vision_confidence: str | None = None
+    vision_uncertain: bool = False
 
 
 class PantryItem(BaseModel):
@@ -60,6 +64,9 @@ class PantryItem(BaseModel):
     manufactured_date: date | None = None
     duration_value: int | None = None
     duration_unit: str | None = None
+    vision_text: str | None = None
+    vision_confidence: str | None = None
+    vision_uncertain: bool = False
 
 
 class PantryChangeDetail(BaseModel):

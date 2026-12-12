@@ -77,6 +77,26 @@ The project is a single-user demo on free tiers. Everything below follows from t
 - **Photograph one item at a time.** A single clear item is read far more accurately than a shelf. The page says so in one
   line, and says it again (once) only when a scan returns eight or more items.
 
+## Unidentified vision output, and corrections that stick
+
+**How "vision was unsure" is detected.** By the wording of the name, not by the `confidence` field. Measured on real vision
+output (112 items over 9 benchmark photos, plus 49 over 3 earlier): confidence was never "low", and it gave "high" to
+hedged answers ("pre-sliced ham or meat", "dried beans or lentils") and "medium" to plain correct ones ("blueberries",
+"cucumber"). What the model does reliably when unsure is say so in the name ("likely", "looks like", "unspecified", "X or Y").
+`mealsight/utils/vision_uncertainty.py` reads that, and believes a "low" confidence only as a tiebreaker.
+
+**What is done with it.** A hedged name that still says something specific is kept as vision wrote it. A name that says
+nothing ("meat unspecified type") becomes "unidentified meat", numbered when there is more than one in the batch or
+already in the pantry ("unidentified meat 1", "unidentified meat 2"). Vision's own words are kept on the row (`vision_text`,
+`vision_confidence`, `vision_uncertain`) and shown as "Vision wrote ..." beside it.
+
+**Remembered corrections are a per-installation alias, not a synonym.** Stored in `pantry.db` and applied when a photo is
+read (so the capture screen shows the corrected name before anything is written), never at merge time (merge also serves
+hand edits, and an alias applied there could not be undone by renaming). They never influence recipe matching and never
+enter `recipes.db`: that corpus is pinned reference data, and one person's correction of one blurry photo must not change
+what an ingredient means for recipes. The latest rename wins, renaming back removes the alias, and the Pantry page lists
+every alias with a Forget button.
+
 ## How expiry works
 
 - **Three sources, never blurred.** An item's expiry date is **printed** (the user typed the date from the pack),

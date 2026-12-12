@@ -12,20 +12,21 @@ copies: section 3 (numbers), section 4 (open items: strike or delete what is don
 section 5 (what the recorded evaluation scores describe). Keep entries short; if one
 needs a page, give it its own notes file and leave a pointer here.
 
-Last updated: 2026-12-12 (entries 1-25).
+Last updated: 2026-12-12 (entries 1-26).
 
 
 ---------------------------------------------------------------------
 1. WHERE THINGS STAND (read this first)
 ---------------------------------------------------------------------
 
- - Backend tests 1216 passed; ruff and mypy --strict clean (168 files); frontend typecheck,
-   lint, prettier check, 72 tests, build all pass (as of entry 24).
+ - Backend tests 1243 passed; ruff and mypy --strict clean (150 source files); frontend typecheck,
+   eslint, 74 tests, build all pass (as of entry 26).
  - Committed: 404445f (re-baseline, D1 tolerance; entries 13-15), 5b2cdc3 (rating feedback, recipe
    steps, trace collapse, freshness wording, D5 cases, prettier; entries 16-18), e9fffa0 (iPhone MPO;
    entry 19), 5f49108 (pantry editing, bulk delete, Home notices; entry 20) and d52aa3c (expiry model,
-   timezone-correct days, restored SCOPE doc; entry 22). UNCOMMITTED (31 files): entry 24 (grocery
-   capture flow, meal planner timezone, shared expiry editor, KNOWN_ISSUES #9) and this log.
+   timezone-correct days, restored SCOPE doc; entry 22) and 1a57cab (grocery capture flow, meal
+   planner timezone; entry 24). UNCOMMITTED (28 files): entry 26 (unidentified vision output, remembered
+   corrections) and this log.
  - All five evaluation dimensions describe the current system (section 5).
  - The user's dev server (port 8000) was not running at the last check; restart it to pick up everything
    after 404445f, including the new pantry_manager tools (the backend and the MCP servers must restart together).
@@ -165,7 +166,7 @@ Last updated: 2026-12-12 (entries 1-25).
                                  rule) -> 68 (after enrichment); vegetarian 9 -> 3 -> 33
  Biggest staple unlocks ........ eggs 26 (38% of the cookable set), garlic 13,
                                  chicken stock 7, lemon 6, baking powder 6
- Backend tests ................. 989 -> 1007 -> 1034 -> 1049 -> 1054 -> 1068 -> 1095 -> 1108 -> 1137 -> 1182 -> 1216
+ Backend tests ................. 989 -> 1007 -> 1034 -> 1049 -> 1054 -> 1068 -> 1095 -> 1108 -> 1137 -> 1182 -> 1216 -> 1243
  Recipe steps .................. 1412 -> 2946 (single-step recipes 6 -> 1); snapshot sha 628eb8fa9435 ->
                                  21f7505d4205; eval recipe_corpus hash unchanged
  Ranking weights hash .......... 32fdb421c1d2 -> 88efd6a108e6
@@ -445,6 +446,39 @@ Last updated: 2026-12-12 (entries 1-25).
    the next time, so scripted demos must tolerate different proposals; (3) docstring rewrapping now uses an ast-based helper
    (scratchpad rewrap_doc.py), which never touches code.
  - SCOPE_AND_TRADEOFFS.md grew a section ("Two ways a photo reaches the pantry") and is 15,014 bytes, sections intact.
+
+
+---------------------------------------------------------------------
+26. UNIDENTIFIED VISION OUTPUT AND REMEMBERED CORRECTIONS (2026-12-12, after entry 25)
+---------------------------------------------------------------------
+ - Detection: hedged wording, not the confidence field (real data: confidence never "low", "high" on hedged names, "medium"
+   on plain ones). Code in mealsight/utils/vision_uncertainty.py (not perception/, to avoid an import cycle with pantry).
+ - Generic names ("meat unspecified type") become "unidentified meat", numbered across the batch and the pantry. Vision's
+   words are kept on the row (vision_text / vision_confidence / vision_uncertain, added by the idempotent column migration).
+ - pantry_aliases + pantry_alias_history tables; mealsight/pantry/aliases.py. Created on rename of a hedged, non-generic
+   row (edit_pantry_item) and on capture confirm; applied in analyze_fridge_photo (so Home and capture both get it);
+   NOT applied at merge. Key is a content-word signature (order, hedging, packaging ignored) because vision re-words hedged
+   answers between runs. Two MCP tools (list_pantry_aliases, forget_pantry_alias, so 13 in total), GET/DELETE
+   /api/pantry/aliases, a Remembered corrections list on the Pantry page, "Vision wrote" / "Corrected from" lines.
+ - Live check (real vision, temp database, never the user's): photo_12, 4 hedged items renamed; re-scan 1 corrected 2 of them,
+   re-scan 2 corrected 1: vision's phrasing moves between runs. Recorded as the remaining limit in KNOWN_ISSUES 7.
+ - Known rough edge: normalize_ingredient turns "pre-sliced ham or meat" into "pre ham or meat" (it drops "sliced"); old, not
+   changed here. Home re-scans add NEW "unidentified meat n" rows (unknowns never merge), by design.
+ - Counts: backend 1243 tests, frontend 74. The user's databases were not written.
+ - CHECKED (details): confidence evidence = 112 real items over 9 of 30 photos (the collection stopped at 9): high 98 /
+   medium 14, never low; 14 hedged by wording, 5 of them "high"; blueberries x3, cucumber, salad mix were "medium".
+   Detector bugs found and fixed on that data: low confidence alone must not empty a specific name ("pork" stayed
+   "pork"); "unspecified brand" is not a hedge about identity; "peaches or similar" is a guess, not generic.
+   First live alias check FAILED to apply (exact-phrase key; vision re-worded the same photo's ham/meat item every run),
+   which is why the key became a content-word signature. A circular import (perception <-> pantry.aliases) moved the
+   detector to utils/. Rename-twice (latest wins, history kept) and rename-back (alias removed) are unit tests; rename-back
+   was also seen live. Tool inventories now 13 (the MCP tool-schema test, API inventory test).
+ - Files: new pantry/aliases.py, utils/vision_uncertainty.py, tests test_aliases.py + test_uncertainty.py, frontend
+   RememberedCorrections.tsx; changed pantry.sql/db/init.py (3 columns + 2 tables), update/edit/capture/query/models,
+   perception processor/models, pantry router and MCP server, capture form, pantry row, types, api.
+ - STILL OPEN: aliases only hit when vision repeats a reading (KNOWN_ISSUES 7); Home path applies them silently; a Home
+   re-scan adds new "unidentified X n" rows. Uncommitted: this entry's work (28 files). Restart the dev server
+   (backend and MCP servers together) for the new tools and columns.
 
 
 ---------------------------------------------------------------------

@@ -20,6 +20,7 @@ import { AddPantryItemForm } from '@/components/pantry/AddPantryItemForm'
 import { CurrentDateTime } from '@/components/pantry/CurrentDateTime'
 import { GroceryCapture } from '@/components/pantry/GroceryCapture'
 import { PantryItemRow } from '@/components/pantry/PantryItemRow'
+import { RememberedCorrections } from '@/components/pantry/RememberedCorrections'
 import { WhatCanIMake } from '@/components/pantry/WhatCanIMake'
 import { isExpired } from '@/lib/expiry'
 import { isStale } from '@/lib/pantryStatus'
@@ -534,6 +535,10 @@ export function Pantry() {
           </div>
         </>
       ) : null}
+
+      <div className="mt-8">
+        <RememberedCorrections refreshKey={items} />
+      </div>
 
       <div className="mt-8">
         <AddPantryItemForm onAdd={handleAdd} />

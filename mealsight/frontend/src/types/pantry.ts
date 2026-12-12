@@ -41,6 +41,9 @@ export interface PantryItem {
   manufactured_date: string | null
   duration_value: number | null
   duration_unit: string | null
+  /** What vision wrote for this row, kept even when the shown name was corrected. Null for hand-added rows. */
+  vision_text?: string | null
+  vision_uncertain?: boolean
 }
 
 export interface PantryChangeDetail {
@@ -235,6 +238,18 @@ export interface ProposedItem {
   estimated_shelf_days: number
   estimated_expiry_date: string
   existing: ExistingStock | null
+  /** Vision's own words; `uncertain` when it hedged; `corrected_from` when a remembered correction renamed it. */
+  vision_text?: string | null
+  uncertain?: boolean
+  corrected_from?: string | null
+}
+
+/** A remembered correction: when vision writes `vision_text`, the pantry says `name`. */
+export interface PantryAlias {
+  vision_key: string
+  vision_text: string
+  name: string
+  updated_at: string
 }
 
 /** POST /api/pantry/scan: proposals and a single-use ticket. Nothing has been written. */
@@ -263,6 +278,8 @@ export interface ConfirmItemInput {
   manufactured_date?: string | null
   duration_value?: number | null
   duration_unit?: string | null
+  vision_text?: string | null
+  vision_confidence?: string | null
 }
 
 export interface ConfirmOutcome {

@@ -134,6 +134,12 @@ async def update_pantry(
                     "last_seen_date = CURRENT_TIMESTAMP WHERE id = ?",
                     (new_quantity, status, existing["id"]),
                 )
+            if item.vision_text:
+                await pantry_db.execute(
+                    "UPDATE pantry SET vision_text = ?, vision_confidence = ?, vision_uncertain = ? "
+                    "WHERE id = ? AND vision_text IS NULL",
+                    (item.vision_text, item.vision_confidence, int(item.vision_uncertain), existing["id"]),
+                )
             updated_count += 1
             details.append(
                 PantryChangeDetail(
@@ -146,10 +152,21 @@ async def update_pantry(
                 """
                 INSERT INTO pantry (
                     name, quantity, unit, category, freshness_status,
-                    estimated_shelf_days, added_date, last_seen_date, source
-                ) VALUES (?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, 'photo')
+                    estimated_shelf_days, added_date, last_seen_date, source,
+                    vision_text, vision_confidence, vision_uncertain
+                ) VALUES (?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, 'photo', ?, ?, ?)
                 """,
-                (canonical, item.quantity, item.unit, item.category, item.freshness_status, shelf_days),
+                (
+                    canonical,
+                    item.quantity,
+                    item.unit,
+                    item.category,
+                    item.freshness_status,
+                    shelf_days,
+                    item.vision_text,
+                    item.vision_confidence,
+                    int(item.vision_uncertain),
+                ),
             )
             added_count += 1
             details.append(

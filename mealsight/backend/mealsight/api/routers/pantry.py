@@ -132,6 +132,23 @@ async def delete_pantry_items(body: PantryBulkDeleteRequest, manager: MCPManager
     return unwrap_mcp_result(result)
 
 
+@router.get("/aliases")
+async def list_aliases(manager: MCPManagerDep) -> dict[str, Any]:
+    """The corrections remembered for hedged photo readings."""
+    return unwrap_mcp_result(await manager.call_tool("pantry_manager", "list_pantry_aliases", {}))
+
+
+@router.delete("/aliases/{vision_key}")
+async def forget_alias(vision_key: str, manager: MCPManagerDep) -> dict[str, Any]:
+    """Forgets one remembered correction."""
+    result = unwrap_mcp_result(
+        await manager.call_tool("pantry_manager", "forget_pantry_alias", {"vision_key": vision_key})
+    )
+    if not result.get("forgotten"):
+        raise APIError(404, "not_found", "No remembered correction with that key.")
+    return result
+
+
 @router.delete("/{item_id}")
 async def delete_pantry_item(item_id: int, manager: MCPManagerDep) -> dict[str, Any]:
     """Deletes one row by id. Resolves by id and not by name-plus-quantity, so a row whose quantity is
@@ -206,6 +223,9 @@ async def scan_groceries(
             category=item.category,
             freshness=item.freshness,
             confidence=item.confidence,
+            vision_text=item.vision_text,
+            uncertain=item.uncertain,
+            corrected_from=item.corrected_from,
         )
         for item in perception.identified_items
     ]

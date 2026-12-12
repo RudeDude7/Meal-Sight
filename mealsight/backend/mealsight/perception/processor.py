@@ -31,6 +31,7 @@ from mealsight.db.connection import Database
 from mealsight.matching.avoid import implied_dietary_tags
 from mealsight.matching.normalize import normalize_ingredient
 from mealsight.matching.synonyms import load_synonym_map, resolve_canonical
+from mealsight.pantry.aliases import alias_key, load_alias_map
 from mealsight.pantry.category import resolve_category
 from mealsight.pantry.models import PantryItemInput
 from mealsight.pantry.shelf_life import load_shelf_life_map
@@ -58,6 +59,12 @@ from mealsight.providers import ProviderError, get_audio_provider, get_text_prov
 from mealsight.providers.mistral import strip_code_fences
 from mealsight.utils.images import normalize_image
 from mealsight.utils.logging import get_logger
+from mealsight.utils.vision_uncertainty import (
+    NameAnalysis,
+    analyse_vision_name,
+    generic_name,
+    number_generic_names,
+)
 
 logger = get_logger("mealsight.perception")
 
@@ -174,18 +181,42 @@ async def analyze_fridge_photo(
         synonym_map = await load_synonym_map(recipe_db or get_recipe_db())
     shelf_life_map = await load_shelf_life_map(pantry_db)
 
-    items: list[IdentifiedItem] = []
+    aliases = await load_alias_map(pantry_db)
+    # (name, corrected_from, analysis) per item; generic names are numbered afterwards, in one pass.
+    staged: list[tuple[str, str | None, NameAnalysis]] = []
     for raw_item in raw.identified_items:
-        canonical = resolve_canonical(normalize_ingredient(raw_item.name), synonym_map)
-        category = resolve_category(canonical, shelf_life_map)
+        analysis = analyse_vision_name(raw_item.name)
+        key = alias_key(raw_item.name)
+        if analysis.uncertain and key in aliases:
+            staged.append((aliases[key], raw_item.name, analysis))
+        elif analysis.generic:
+            staged.append((generic_name(analysis), None, analysis))
+        else:
+            staged.append(
+                (resolve_canonical(normalize_ingredient(raw_item.name), synonym_map), None, analysis)
+            )
+
+    generic_positions = [i for i, (_, _, a) in enumerate(staged) if a.generic and staged[i][1] is None]
+    if generic_positions:
+        stems = [staged[i][0] for i in generic_positions]
+        taken_rows = await pantry_db.fetch_all("SELECT name FROM pantry WHERE name LIKE 'unidentified%'")
+        numbered = number_generic_names(stems, {str(r["name"]) for r in taken_rows})
+        for position, name in zip(generic_positions, numbered, strict=True):
+            staged[position] = (name, None, staged[position][2])
+
+    items: list[IdentifiedItem] = []
+    for raw_item, (name, corrected_from, analysis) in zip(raw.identified_items, staged, strict=True):
         items.append(
             IdentifiedItem(
-                name=canonical,
+                name=name,
                 quantity=raw_item.quantity,
                 unit=raw_item.unit,
-                category=category,
+                category=resolve_category(name, shelf_life_map),
                 freshness=raw_item.freshness,
                 confidence=raw_item.confidence,
+                vision_text=raw_item.name,
+                uncertain=analysis.uncertain,
+                corrected_from=corrected_from,
             )
         )
 
@@ -208,19 +239,17 @@ def to_pantry_item_inputs(perception: VisionPerception) -> list[PantryItemInput]
     never guessed at here either."""
     inputs: list[PantryItemInput] = []
     for item in perception.identified_items:
-        if item.freshness is None:
-            observed = PantryItemInput(
-                name=item.name, quantity=item.quantity, unit=item.unit, category=item.category
-            )
-        else:
-            observed = PantryItemInput(
-                name=item.name,
-                quantity=item.quantity,
-                unit=item.unit,
-                category=item.category,
-                freshness_status=item.freshness,
-                freshness_observed=True,
-            )
+        observed = PantryItemInput(
+            name=item.name,
+            quantity=item.quantity,
+            unit=item.unit,
+            category=item.category,
+            freshness_status=item.freshness if item.freshness is not None else "fresh",
+            freshness_observed=item.freshness is not None,
+            vision_text=item.vision_text,
+            vision_confidence=item.confidence,
+            vision_uncertain=item.uncertain,
+        )
         inputs.append(observed)
     return inputs
 

@@ -267,6 +267,11 @@ export function PantryItemRow({
               {!expiring && !expired && stale && <Stamp signal="info">unsure if still have</Stamp>}
             </div>
             <p className="text-label text-steel-400">{item.category}</p>
+            {item.vision_uncertain === true && item.vision_text && (
+              <p className="text-label text-steel-400" data-testid="vision-text">
+                Vision wrote “{item.vision_text}”
+              </p>
+            )}
             {/* The expiry line says where the date came from: what the pack says, or a guess. */}
             <p
               className={['text-label', onPack ? 'font-mono text-ink-900' : 'text-steel-400'].join(

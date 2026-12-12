@@ -26,6 +26,7 @@ from mealsight.db.connection import Database
 from mealsight.matching.normalize import normalize_ingredient
 from mealsight.matching.synonyms import load_synonym_map, resolve_canonical
 from mealsight.pantry._datetime_utils import parse_sqlite_timestamp
+from mealsight.pantry.aliases import record_correction
 from mealsight.pantry.category import PANTRY_CATEGORIES, resolve_category
 from mealsight.pantry.expiry import (
     ExpiryInputError,
@@ -240,6 +241,9 @@ async def edit_pantry_item(
     if typed_name is not None and not new_name:
         raise PantryEditError("invalid", "That name does not contain an ingredient.", "name")
     renamed = new_name != previous_name
+    if renamed and row["vision_uncertain"]:
+        # A correction of something vision was unsure about is remembered (and renaming back forgets it).
+        await record_correction(pantry_db, row["vision_text"], new_name, synonym_map)
 
     quantity = cleaned["quantity"] if "quantity" in cleaned else row["quantity"]
     unit = cleaned["unit"] if "unit" in cleaned else row["unit"]

@@ -49,6 +49,9 @@ _ADDED_COLUMNS: dict[str, dict[str, str]] = {
         "manufactured_date": "TEXT",
         "duration_value": "INTEGER",
         "duration_unit": "TEXT",
+        "vision_text": "TEXT",
+        "vision_confidence": "TEXT",
+        "vision_uncertain": "INTEGER NOT NULL DEFAULT 0",
     },
 }
 

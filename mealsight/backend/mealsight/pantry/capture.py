@@ -30,6 +30,7 @@ from mealsight.db import get_pantry_db, get_recipe_db
 from mealsight.db.connection import Database
 from mealsight.matching.normalize import normalize_ingredient
 from mealsight.matching.synonyms import load_synonym_map, resolve_canonical
+from mealsight.pantry.aliases import record_correction
 from mealsight.pantry.category import PANTRY_CATEGORIES
 from mealsight.pantry.edit import PantryEditError, edit_pantry_item, validate_expiry_changes
 from mealsight.pantry.expiry import ExpiryInputError, resolve_timezone, today_in
@@ -37,6 +38,7 @@ from mealsight.pantry.models import PantryItemInput
 from mealsight.pantry.shelf_life import load_shelf_life_map, resolve_shelf_life
 from mealsight.pantry.update import update_pantry
 from mealsight.utils.logging import get_logger
+from mealsight.utils.vision_uncertainty import analyse_vision_name
 
 logger = get_logger("mealsight.pantry.capture")
 
@@ -59,6 +61,9 @@ class DetectedItem:
     category: str
     freshness: str | None = None
     confidence: str | None = None
+    vision_text: str | None = None
+    uncertain: bool = False
+    corrected_from: str | None = None
 
 
 class ExistingStock(BaseModel):
@@ -89,6 +94,10 @@ class ProposedItem(BaseModel):
     estimated_shelf_days: int
     estimated_expiry_date: date
     existing: ExistingStock | None
+    # Vision's own words, shown when vision hedged or when a remembered correction changed the name.
+    vision_text: str | None = None
+    uncertain: bool = False
+    corrected_from: str | None = None
 
 
 class ScanProposal(BaseModel):
@@ -115,6 +124,9 @@ class ConfirmItem(BaseModel):
     manufactured_date: str | None = None
     duration_value: int | None = None
     duration_unit: str | None = None
+    # What vision wrote for this item (kept on the row); a rename of a hedged phrase is remembered.
+    vision_text: str | None = None
+    vision_confidence: str | None = None
 
 
 class ConfirmOutcome(BaseModel):
@@ -159,6 +171,9 @@ def _merge_duplicates(items: Sequence[DetectedItem]) -> list[DetectedItem]:
                 kept.category,
                 kept.freshness,
                 kept.confidence,
+                kept.vision_text,
+                kept.uncertain,
+                kept.corrected_from,
             )
     return list(merged.values())
 
@@ -194,6 +209,9 @@ async def propose_items(
                 category=item.category,
                 freshness=item.freshness,
                 confidence=item.confidence,
+                vision_text=item.vision_text,
+                uncertain=item.uncertain,
+                corrected_from=item.corrected_from,
                 estimated_shelf_days=shelf_days,
                 estimated_expiry_date=today + timedelta(days=shelf_days),
                 existing=(
@@ -257,6 +275,21 @@ def _expiry_changes(item: ConfirmItem) -> dict[str, Any]:
     return {}
 
 
+def _input(
+    name: str, quantity: float | None, unit: str | None, category: str, item: ConfirmItem
+) -> PantryItemInput:
+    uncertain = bool(item.vision_text) and analyse_vision_name(item.vision_text or "").uncertain
+    return PantryItemInput(
+        name=name,
+        quantity=quantity,
+        unit=unit,
+        category=category,
+        vision_text=item.vision_text,
+        vision_confidence=item.vision_confidence,
+        vision_uncertain=uncertain,
+    )
+
+
 async def _confirm_one(
     item: ConfirmItem,
     pantry_db: Database,
@@ -271,12 +304,14 @@ async def _confirm_one(
     expiry = _expiry_changes(item)
     if expiry:
         validate_expiry_changes(expiry, today)  # before any write: a bad date must not leave a row behind
+    # What the user settled on for something vision hedged about is remembered for the next photo.
+    await record_correction(pantry_db, item.vision_text, canonical, synonyms)
     existing = await pantry_db.fetch_one("SELECT * FROM pantry WHERE name = ?", (canonical,))
 
     if existing is None:
         # A new ingredient goes in through the same merge the Home path uses; the estimate is assigned there.
         await update_pantry(
-            [PantryItemInput(name=name, quantity=quantity, unit=unit, category=category)],
+            [_input(name, quantity, unit, category, item)],
             pantry_db=pantry_db,
             synonym_map=synonyms,
         )
@@ -307,7 +342,7 @@ async def _confirm_one(
                 "so they match, or choose Replace.",
             )
         await update_pantry(
-            [PantryItemInput(name=name, quantity=quantity, unit=unit, category=category)],
+            [_input(name, quantity, unit, category, item)],
             pantry_db=pantry_db,
             synonym_map=synonyms,
         )

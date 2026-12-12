@@ -73,6 +73,8 @@ DEFAULT_INVENTORY: dict[str, list[str]] = {
         "edit_pantry_item",
         "delete_pantry_items",
         "confirm_pantry_items",
+        "list_pantry_aliases",
+        "forget_pantry_alias",
     ],
     "user_intelligence": [
         "get_user_profile",

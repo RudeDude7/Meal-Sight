@@ -5,18 +5,20 @@ it, what it currently says, and where it is weak. It is the summary; per-run det
 corrections live in [`backend/eval/README.md`](../backend/eval/README.md), and every run's full machine-readable
 result is in `backend/eval/results/`.
 
-**Current result (run_1794032750, 2026-11-07): overall FAIL.** Four of five dimensions pass. Dimension 1 (ingredient
-recognition from photos) fails at 0.488 against its 0.60 threshold, and that failure is understood (see below).
+**Current result (re-baselined 2026-12-11 from run_1797042539 and run_1797045392): overall FAIL.** Four of five dimensions pass.
+Dimension 1 (ingredient recognition from photos) fails at 0.462 against its 0.60 threshold, and that failure is understood
+(see below). Every dimension was measured on the current corpus, matcher and 90-row demo pantry (section 3a); section 3 is
+the original run, kept as the historical record.
 
 | # | Dimension | Cases | Score | Threshold | Result |
 |---|---|---|---|---|---|
-| 1 | Ingredient recognition | 30 photos | 0.488 (F1) | 0.60 | **FAIL** |
+| 1 | Ingredient recognition | 30 photos | 0.462 (F1) | 0.60 | **FAIL** |
 | 2 | Constraint satisfaction | 55 | 1.000 | 1.00 (hard), 0.50 (soft) | PASS |
 | 3 | Match accuracy | 32 | 1.000 | 1.00 | PASS |
 | 4 | Freshness prioritization | 15 | 0.933 | 0.80 | PASS |
 | 5 | Personalization | 18 | 1.000 | 0.80 | PASS |
 
-Total for the combined run: 118 model calls, 425,642 tokens, 680 s of dimension wall-clock (about 11.3 minutes).
+Total for the combined run: 118 "calls" as the harness counts them, 425,642 tokens, 680 s of dimension wall-clock (about 11.3 minutes). The harness counts one call per vision photo (Dimension 1) and one per PIPELINE RUN for Dimensions 2, 4 and 5; each run makes two provider calls (extraction, then the final choice; a logged text-only run shows `llm_calls=2`), so the real provider-call total is about 205 (30 + 2 x 55 + 2 x 15 + 2 x 18, less any run that refuses before the final choice).
 
 ---
 
@@ -76,7 +78,7 @@ from the real schema before every case and asserted to hold zero rows. Seeded st
 read functions and compared with what the case asked for. The real pantry, user and recipe databases are content-hashed
 (every table's rows, so a WAL checkpoint does not raise a false alarm) before and after each dimension and must be
 unchanged. Dimensions 1 and 2 run against the real seeded demo pantry (`scripts/reset_demo_pantry.py`, fixture
-`756090ab287f`, 64 rows when the recorded scores were measured; the fixture is now 90 rows, `a22be828984b`, see section 6),
+`a22be828984b`, 90 rows; the original run used `756090ab287f`, 64 rows, see sections 3 and 6),
 reset before each full run.
 
 **Mutation checks.** To confirm the Dimension 3 cases exercise the paths they claim, the matcher was mutated in thirteen ways
@@ -99,7 +101,10 @@ and 3, 0.50 for the soft cuisine score, 0.60 for Dimension 1, and 0.80 for Dimen
 
 ---
 
-## 3. Final results (run_1794032750)
+## 3. Original results (run_1794032750)
+
+This is the first full run, kept as the historical record. It was measured on the original corpus and 64-row pantry; the
+current numbers are in section 3a.
 
 Single pass of all five dimensions, 2026-11-07, commit `b200bbb6` with a dirty working tree (diff hash `ccaedf3d5472`),
 `ministral-8b-2512` for vision, reasoning and extraction.
@@ -163,9 +168,54 @@ git:                b200bbb632335be6abd6468916937875cef7921f, dirty, diff sha256
 
 ---
 
+## 3a. Current results (re-baselined 2026-12-11)
+
+Three things changed after run_1794032750: the recipe corpus was deduplicated, `can_cook` gained the one-third gap rule,
+and the demo pantry gained its `kitchen_basics` section. All five dimensions have now been re-measured on the changed system
+and the committed baseline describes it (`eval/baseline/baseline.json`; each dimension records the run and data it was
+measured on under `measured_in`).
+
+| Dimension | Score | Run | Measured on |
+|---|---|---|---|
+| 1 ingredient recognition | 0.462 (was 0.488) | run_1797042539 | corpus `98dc361f9ff2`, 90-row fixture `a22be828984b` (content `f23f3314d453`), matcher `fcdc0646822e` |
+| 2 constraint satisfaction | 1.000 (55/55) | run_1797042539 | as above |
+| 3 match accuracy | 1.000 (32/32) | run_1797042539 | as above |
+| 4 freshness prioritization | 0.933 (14/15) | run_1797045392 (Dimension 4 only) | as above |
+| 5 personalization | 1.000 (18/18) | run_1797042539 | as above |
+
+- **Dimension 1 moved 0.488 to 0.462 although nothing it reads changed.** It scores the vision model's output against the
+  ground-truth CSV. Its inputs are the 30 photos, the vision prompt (`29437d278060`), the model (`ministral-8b-2512`) and
+  the synonym table (`7b33e1297cb5`, used to canonicalise names) and the shelf-life table (a category label, not scored).
+  Every one of those is byte-identical to the 2026-11-07 runs; it does not read the recipe corpus or the pantry. The only
+  commit to the code it calls since then (`bbc28d6`) touched the rate limiter, retry and a heartbeat, not the request.
+  Both runs had 30/30 photos answered with no errors; 460 against 462 items were predicted, and per-photo F1 moved on 27 of
+  30 photos (from -0.13 to +0.15). That is nondeterminism, and the earlier "band" understated it: the five earlier runs
+  (0.485 to 0.492) were all taken within one session, and this one was five weeks later. The full observed spread is now
+  0.031, not 0.007. A provider-side change to the model is possible and cannot be ruled out from here.
+- **The gate's old tolerance would have failed 0.462.** It was 0.010, and 0.4882 - 0.010 = 0.4782, because it was sized
+  from five runs in a single session. It was widened to **0.035** on 2026-12-11, against the observed spread of 0.031. The
+  baseline records 0.4615, so a run fails below 0.4265 and a run at the old 0.488 passes as an improvement. A provider-side
+  change to `ministral-8b-2512` between the two sessions cannot be ruled out, so the baseline may need to move again.
+- **Dimension 2:** 55/55, 0 violations, one correct refusal (d2_15; the other three earlier refusals became satisfiable on
+  the enriched pantry, section 6). Soft cuisine score 1.000 over the 10 cases where a hit was possible (5 unattainable
+  cuisines were honest misses, none refused); pooled over all 15 cuisine cases it is 0.667.
+- **Dimension 4:** run_1797042539 scored 0.733 with three **case defects** (d4_07, d4_09, d4_15), not three system failures.
+  Each case had been designed around a recipe that was cookable at a bare 0.5 match; the one-third gap rule made that recipe
+  uncookable, so the case no longer contained the situation it was written for (a cookable recipe that uses the expiring
+  item). Each was re-derived by hand and corrected by adding the minimum pantry items that make the intended recipe
+  cookable again (d4_07 +beef, d4_09 +mushroom and nutmeg, d4_15 +garlic and pork); `cases4.py` CORRECTIONS keeps the original
+  pantry, the new one, the date and the reason. The corrected set scored **0.933 (14/15)**, above the 0.80 threshold,
+  with the same single failure as before (d4_13, the reasoning step overriding a correct freshness ranking). Freshness-flag
+  accuracy 100% over 31 checks; 11 cases had a real opportunity and 10 passed.
+- **Dimension 5:** 18/18; ranking matched the hand count in 14 of 14 ranking-checked cases.
+- **Why two runs.** The Dimension 4 result in run_1797042539 was invalid (the case defects), so the baseline takes Dimension 4
+  from a Dimension-4-only run made after the correction. Both runs were on the same fixture and corpus hashes.
+
+---
+
 ## 4. Dimension 1's failure and its cause
 
-Dimension 1 fails (0.488 against 0.60) and the cause is not a regression in the code. The original model, `mistral-medium-2505`,
+Dimension 1 fails (0.488 at first, 0.462 in the 2026-12-11 re-baseline, against 0.60) and the cause is not a regression in the code. The original model, `mistral-medium-2505`,
 scored a mean F1 of 0.64 and the 0.60 threshold was set against it. Mistral **retired that model**, and the medium tier (and
 every medium, small and magistral model) is **unavailable on this account's free plan** (0 requests per minute; see
 [`VISION_FINDINGS.md`](VISION_FINDINGS.md)). The best reachable replacement is `ministral-8b-2512`, which
@@ -204,20 +254,12 @@ These are open, measured, and deliberately not hidden by the passing scores abov
 
 ## 6. Caveats on the evidence
 
-- **What each recorded score describes (read this before comparing a new run to them).** Three things changed after
-  the five-dimension baseline (run_1794032750) was recorded, and only Dimension 3 has been re-measured since:
-
-  | Dimension | Recorded | Measured on | Re-measured? |
-  |---|---|---|---|
-  | 1 ingredient recognition | 0.488 | vision output vs ground truth; reads only the synonym and shelf-life tables, which did not change | not re-run, **unaffected** by all three changes |
-  | 2 constraint satisfaction | 1.000 (55/55) | original corpus `e10cdd72f5a0`, original 64-row fixture `756090ab287f`, matcher before the gap rule | **no**: describes the old corpus, fixture and matcher |
-  | 3 match accuracy | 1.000 (32/32) | new corpus `98dc361f9ff2`, 90-row fixture `a22be828984b` (pantry content `f23f3314d453`), gap rule on | **yes**, 2026-12-11, no API calls |
-  | 4 freshness | 0.933 | as Dimension 2 | **no** |
-  | 5 personalization | 1.000 | as Dimension 2 | **no** |
-
-  Re-measuring 2, 4 and 5 takes about 118 provider calls, about an hour at this key's 2 requests a minute (the full run
-  was 11 to 17 minutes when the limit was higher); the CI workflow would need `min_rpm` lowered and its 30-minute step
-  timeout raised. Until then the numbers for 2, 4 and 5 are true of the older system, not of the one in the repository.
+- **What each recorded score describes.** As of 2026-12-11 all five recorded scores describe the current system: corpus
+  `98dc361f9ff2`, matcher thresholds `fcdc0646822e` (with the gap rule) and the 90-row fixture `a22be828984b` (section 3a). The
+  scores in section 3 (run_1794032750) describe the original corpus `e10cdd72f5a0` and 64-row fixture `756090ab287f` and are
+  kept as history only; do not compare a new run to them. A full re-measurement is about 205 provider calls (the harness's
+  "118" counts pipeline runs, two calls each), about an hour and three quarters at this key's 2 requests a minute; the CI
+  workflow would need `min_rpm` lowered and its 30-minute step timeout raised.
 - **The recipe corpus was deduplicated after the baseline was first recorded.** TheMealDB lists an ingredient once per
   use, so 62 of 250 recipes had lines naming one ingredient twice (109 lines in all); a single pantry item satisfied
   both and inflated the match score (a recipe with five of ten lines matched sat exactly on the 0.5 can-cook bar).
@@ -238,10 +280,18 @@ These are open, measured, and deliberately not hidden by the passing scores abov
   only eggs to the old pantry unlocks 12; garlic loses 13, chicken stock 7, lemon 6, baking powder 6, ground ginger 5,
   bay leaf 5. 36 recipes carry a required "water" line the pantry cannot satisfy (see KNOWN_ISSUES #4).
   The photo items remain raw and uncurated; only the two hand-added sections were typed.
-- **Dimension 2's hand labels describe the old fixture.** With the enriched pantry, the four cases labelled as expected
-  refusals (d2_12, d2_15, d2_30, d2_54) have a satisfying cookable recipe, and four of the six cuisines labelled
-  unattainable (d2_38 Japanese, d2_39 Chinese, d2_40 Greek, d2_42 Dutch) now have a cookable recipe of that cuisine. Those labels
-  must be re-derived as the first step of re-running Dimension 2. All 51 cases that expect an answer remain satisfiable.
+- **Dimension 2's hand labels were re-derived against the new fixture (2026-12-11).** All 55 were re-derived from the
+  pantry, the corpus and the matcher's cookability rule, using the scorer's own constraint checks, with no pipeline or
+  model call. Six changed, recorded with old value, new value, date and reason in `eval/cases.py` (`CORRECTIONS`):
+  d2_12 (15 minutes), d2_30 (vegan, dairy-free, no mushrooms, 30 minutes) and d2_54 (pescatarian, 15 minutes) went from
+  "expect a refusal" to satisfiable; d2_28 (Italian vegetarian) went from cuisine attainable to unattainable (the gap rule
+  makes Pizza Express Margherita uncookable); d2_39 (Chinese, 30 minutes) and d2_42 (Dutch) went from unattainable to
+  attainable. Three that look stale are not: d2_15 still has no satisfier, and d2_38 (Japanese, gluten-free) and d2_40
+  (Greek, vegetarian) stay unattainable because their cookable Japanese and Greek recipes break the other constraint. (An
+  earlier version of this note said four cuisines had flipped; that ignored those cases' other constraints.) All 51
+  cases that expect an answer remain satisfiable. Consequence: Dimension 2 now expects an honest refusal in one case
+  (d2_15), not four. Data caveat: three of the new satisfiers rely on corpus defects (Escovitch Fish is tagged vegan, and
+  the stored cook times for Big Mac, General Tsos Chicken and Escovitch Fish are 2, 4 and 8 minutes); see KNOWN_ISSUES #5.
 - **The pantry fixture is a statement about one pantry.** In Dimension 2 about twenty of the thirty original
   recommendations came from the same six recipes. A pass says something about this pantry, not about pantries in general.
 - **Dimension 2 was re-baselined after the fact.** Its first full run (run_1793926853) scored 20/30 with 0 violations and 10
@@ -295,7 +345,7 @@ also found and corrected during preparation.
 
 ## 7a. Provider free-tier change (2026-11-07)
 After the final scorecard, the provider's free tier was restructured. Live `x-ratelimit` headers now give `ministral-8b-2512` **2 requests/minute and 40,000 tokens/minute** (the Phase 1 console reading, used throughout the evaluation work, was 3.13 RPS and 625,000 TPM). Whisper on Groq reports 2,000 requests/day in its headers; its 20 requests/minute figure is console-sourced and unverified. Consequences:
-- The runs recorded here were made under the old, faster allowance; the scores are unchanged by the tier, but a full five-dimension run at the current allowance would need about an hour of rate-limit waiting (118 calls at one per 30 s) and cannot finish inside the CI job timeout. The scheduled nightly run was therefore removed (the workflow, `eval-full.yml`, remains for manual dispatch).
+- The runs recorded here were made under the old, faster allowance; the scores are unchanged by the tier, but a full five-dimension run at the current allowance would need about an hour and three quarters of rate-limit waiting (about 205 provider calls at one per 30 s; the 118 in the table counts pipeline runs, which make two calls each) and cannot finish inside the CI job timeout. The scheduled nightly run was therefore removed (the workflow, `eval-full.yml`, remains for manual dispatch).
 - Dimension 3 needs no API calls and still runs on every PR.
 - Tokens are not the constraint: ~426,000 per full run is about 4 cents against the $10 monthly allowance, with pay-as-you-go disabled. Throughput is.
 - Per-recommendation latency changed as well; see the README's operating characteristics.

@@ -2,8 +2,8 @@
 #
 # WHY: the provider reduced free-tier throughput mid-project. ministral-8b-2512 went from 3.13 requests/s
 # and 625,000 tokens/min to 2 requests/minute (0.033 RPS) and 40,000 tokens/min, measured from live
-# x-ratelimit headers on 2026-11-07. The suite makes ~118 calls, which at 2 per minute is about an hour
-# of rate-limit waiting alone, longer than this job's timeout. That is a change in what the provider
+# x-ratelimit headers on 2026-11-07. The suite makes ~205 provider calls (two per pipeline run), which at 2 per
+# minute is about an hour and three quarters of rate-limit waiting alone, longer than this job's timeout. That is a change in what the provider
 # allows, NOT a defect in the suite or the pipeline. Tokens are not the constraint (~426,000 per run
 # is about 4 cents against a $10 monthly allowance); throughput is.
 #

@@ -62,14 +62,14 @@ def test_a_scorecard_identical_to_the_baseline_passes_and_the_known_failure_is_n
     assert all(_status(report, n) == "OK" for n in (D2, D3, D4, D5))
 
 
-@pytest.mark.parametrize("score", [0.479, 0.485, 0.492, 0.497])
+@pytest.mark.parametrize("score", [0.43, 0.4615, 0.485, 0.492, 0.497])
 def test_dimension1_run_to_run_noise_does_not_trip_the_gate(score: float) -> None:
     report = compare(_scorecard(**{D1: {"score": score}}), BASELINE)
-    assert report.passed, "the observed 0.485 to 0.492 spread must be inside the band"
+    assert report.passed, "the observed 0.4615 to 0.492 spread must be inside the band"
 
 
 def test_dimension1_dropping_well_below_its_known_level_is_a_regression() -> None:
-    report = compare(_scorecard(**{D1: {"score": 0.43}}), BASELINE)
+    report = compare(_scorecard(**{D1: {"score": 0.42}}), BASELINE)
     assert not report.passed and _status(report, D1) == "REGRESSION"
 
 
@@ -145,6 +145,48 @@ def test_refreshing_the_baseline_keeps_tolerances_and_statuses() -> None:
     assert new["dimensions"][D4]["tolerance"] == BASELINE["dimensions"][D4]["tolerance"]
     assert new["dimensions"][D1]["status"] == "known_failing"  # a score alone does not relabel it
     assert new["update_reason"] == "test"
+
+
+def test_a_refresh_records_which_run_and_data_measured_each_dimension() -> None:
+    """A baseline can be refreshed one dimension at a time, so each entry carries its own provenance."""
+    sc = _scorecard(**{D4: {"score": 1.0}})
+    sc["run_id"] = "run_test"
+    sc["pantry"] = {"fixture_sha256": "fx", "pantry_content_sha256": "pc", "rows_at_run_start": 90}
+    new = build_baseline_update(sc, BASELINE, "test")
+    measured = new["dimensions"][D4]["measured_in"]
+    assert measured["run"] == "run_test"
+    assert measured["pantry_fixture_sha256"] == "fx"
+    assert measured["pantry_rows"] == 90
+    assert measured["recipe_corpus"] == sc["data_versions"]["recipe_corpus"]
+
+
+def test_a_refresh_never_changes_any_tolerance() -> None:
+    sc = _scorecard(**{D1: {"score": 0.40}, D2: {"score": 0.9}, D3: {"score": 0.9}, D4: {"score": 0.5}})
+    new = build_baseline_update(sc, BASELINE, "test")
+    for name, base in BASELINE["dimensions"].items():
+        assert new["dimensions"][name]["tolerance"] == base["tolerance"], name
+
+
+def test_the_committed_tolerances_are_pinned() -> None:
+    """Changing a tolerance is a deliberate, reviewed edit of the baseline: it must show up here too."""
+    assert {n: b["tolerance"] for n, b in BASELINE["dimensions"].items()} == {
+        D1: 0.035,
+        D2: 0.02,
+        D3: 0.0,
+        D4: 0.07,
+        D5: 0.06,
+    }
+
+
+def test_dimension1_inside_the_band_is_noise_and_below_it_is_a_regression() -> None:
+    base = BASELINE["dimensions"][D1]["score"]
+    tol = BASELINE["dimensions"][D1]["tolerance"]
+    inside = compare(_scorecard(**{D1: {"score": base - tol + 0.002}}), BASELINE)
+    assert inside.passed, "ordinary variance inside the band must not fail the gate"
+    below = compare(_scorecard(**{D1: {"score": base - tol - 0.01}}), BASELINE)
+    assert not below.passed
+    finding = next(f for f in below.findings if f.dimension == D1)
+    assert finding.status == "REGRESSION"
 
 
 def test_cli_exit_codes(tmp_path: Path) -> None:

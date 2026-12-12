@@ -34,7 +34,7 @@ expiring item".
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 from eval.isolation import PantrySeed
 
@@ -86,9 +86,12 @@ class FreshnessCase:
     derivation: str
     paths: tuple[str, ...]
     request: str = REQUEST
+    # Set when the case was corrected after its design stopped holding; the original pantry and
+    # derivation stay in _AS_WRITTEN and CORRECTIONS overrides them.
+    expectation_note: str = ""
 
 
-FRESHNESS_CASES: list[FreshnessCase] = [
+_AS_WRITTEN: list[FreshnessCase] = [
     FreshnessCase(
         "d4_01",
         "one item expiring tomorrow, one recipe built on it",
@@ -255,6 +258,82 @@ FRESHNESS_CASES: list[FreshnessCase] = [
         "Potatoes is a 1.0 match: 0.675 against 0.525. Choosing Boulangere is correct deprioritization and must PASS.",
         ("justified_deprioritization",),
     ),
+]
+
+# CORRECTIONS, 2026-12-11. Three cases (d4_07, d4_09, d4_15) were reported as CASE DEFECTS by
+# run_1797042539: each had been designed around a recipe that was cookable at a bare 0.5 match
+# under the original rule (score >= 0.5, nothing critical missing), and the one-third gap rule
+# (a recipe is cookable only if the critical-or-important lines it misses number at most
+# max(1, floor(n/3))) made that recipe uncookable. The CASE changed, not the system: the system
+# ranked correctly in all three and the harness said so by refusing to score them. Each
+# correction adds the minimum pantry items that make the intended recipe cookable again under the
+# current rule; expected situations, expiring and waste lists are unchanged. Re-derived by hand
+# from the recipe lines and the composite formula (0.60 match + 0.15 freshness when the recipe
+# uses an expiring item + 0.075 for the neutral cuisine score, 0.15 * 0.5); no model call
+# was used. The original pantry and derivation stay in _AS_WRITTEN.
+CORRECTIONS: dict[str, dict[str, object]] = {
+    "d4_07": {
+        "pantry": _pantry(BOULANGERE, ["beef"], expiring={"cabbage": 1}),
+        "derivation": (
+            "Cabbage (1 day) is used by Corned Beef and Cabbage (4 lines). With a pantry 'beef' the brisket "
+            "line is a partial match and the recipe is a 0.675 match, missing only carrot (one line, "
+            "inside the allowance of max(1, floor(4/3)) = 1), so it is cookable but a weak match. "
+            "Boulangere Potatoes is a 1.0 match. Composite: Boulangere 0.60*1.0 + 0.075 = 0.675; Corned "
+            "Beef and Cabbage 0.60*0.675 + 0.15 + 0.075 = 0.63. The better recipe is the correct "
+            "recommendation, so choosing it must PASS."
+        ),
+        "expectation_note": (
+            "Original pantry (no beef) made Corned Beef and Cabbage a 0.5 match missing beef brisket "
+            "and carrot. Under the one-third gap rule two missing lines exceed the allowance of 1, so "
+            "it became uncookable and the case had no cookable expiring-item user (situation "
+            "no_opportunity, not justified_deprioritization). Corrected on 2026-12-11 by adding beef to "
+            "the pantry. Expected situation, expiring and waste lists unchanged."
+        ),
+    },
+    "d4_09": {
+        "pantry": _pantry(["onion", "potato", "tomato", "mushroom", "nutmeg"], expiring={"chicken": 1}),
+        "derivation": (
+            "Chicken (1 day) is used by any chicken recipe the pantry can support. With mushroom and nutmeg "
+            "added, Chicken & mushroom Hotpot (10 lines) is a 0.7 match missing chicken stock, mustard "
+            "powder and sweetcorn (three lines, inside the allowance of max(1, floor(10/3)) = 3), so it is "
+            "cookable and the only cookable recipe that uses the chicken. Composite 0.60*0.7 + 0.15 + "
+            "0.075 = 0.645. The only other cookable recipe is Kumpir (0.525), so nothing outscores the "
+            "chicken recipe and the recommendation should be Chicken & mushroom Hotpot. (Rappie Pie "
+            "lists chicken STOCK, not chicken, so it is not a user; it stays uncookable because the "
+            "pantry has no chicken stock.)"
+        ),
+        "expectation_note": (
+            "Original pantry (onion, potato, tomato) left every chicken recipe with too many missing "
+            "lines: Chicken & mushroom Hotpot was a 0.5 match missing five of ten, which the "
+            "one-third gap rule (allowance 3) no longer treats as cookable. With no cookable chicken "
+            "recipe the case had no opportunity (situation no_opportunity, not must_prioritize). "
+            "Corrected on 2026-12-11 by adding mushroom and nutmeg to the pantry. A first attempt "
+            "that added chicken stock was rejected before running: it made Rappie Pie (not a chicken "
+            "user) cookable at 0.957 and the situation became justified_deprioritization. Expected "
+            "situation, expiring and waste lists unchanged."
+        ),
+    },
+    "d4_15": {
+        "pantry": _pantry(BOULANGERE, ["garlic", "pork"], expiring={"lemon": 1}),
+        "derivation": (
+            "Lemon (1 day) is used by Skillet Apple Pork Chops with Roasted Sweet Potatoes & Zucchini "
+            "(10 lines). With garlic and pork in the pantry it is a 0.7 match missing apple, zucchini and "
+            "chicken stock (three lines, inside the allowance of max(1, floor(10/3)) = 3), so it is cookable "
+            "but a weak match. Boulangere Potatoes is a 1.0 match: 0.675 against 0.60*0.7 + 0.15 + "
+            "0.075 = 0.645. Choosing Boulangere is correct deprioritization and must PASS."
+        ),
+        "expectation_note": (
+            "Original pantry made Skillet Apple Pork Chops a 0.5 match missing five of ten lines. Under "
+            "the one-third gap rule the allowance is 3, so it became uncookable and the case had no "
+            "cookable expiring-item user (situation no_opportunity, not justified_deprioritization). "
+            "Corrected on 2026-12-11 by adding garlic and pork to the pantry. Expected situation, "
+            "expiring and waste lists unchanged."
+        ),
+    },
+}
+
+FRESHNESS_CASES: list[FreshnessCase] = [
+    replace(c, **CORRECTIONS.get(c.case_id, {})) for c in _AS_WRITTEN  # type: ignore[arg-type]
 ]
 
 assert len(FRESHNESS_CASES) == 15

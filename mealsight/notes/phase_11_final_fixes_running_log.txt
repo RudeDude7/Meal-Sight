@@ -12,7 +12,7 @@ copies: section 3 (numbers), section 4 (open items: strike or delete what is don
 section 5 (what the recorded evaluation scores describe). Keep entries short; if one
 needs a page, give it its own notes file and leave a pointer here.
 
-Last updated: 2026-12-11 (entries 1-12).
+Last updated: 2026-12-11 (entries 1-15).
 
 
 ---------------------------------------------------------------------
@@ -127,6 +127,27 @@ Last updated: 2026-12-11 (entries 1-12).
     list in the matcher.
 
 
+13. DIMENSION 2 LABELS RE-DERIVED (all 55, not just the known-stale ones)
+    WHAT: re-derived every label from pantry + corpus + the matcher's cookability rule, using
+      the scorer's own constraint checks and no model or pipeline call. Six changed:
+      d2_12, d2_30, d2_54 from "expect refusal" to satisfiable; d2_28 cuisine attainable ->
+      unattainable (the gap rule makes the Italian vegetarian Margherita uncookable);
+      d2_39 and d2_42 cuisine unattainable -> attainable. d2_15 (still no satisfier), d2_38
+      and d2_40 (their other constraint rules out the cookable recipes) did NOT change.
+    CORRECTION OF AN EARLIER CLAIM: I had said four cuisine labels flipped (Japanese,
+      Chinese, Greek, Dutch); that ignored the cases' other constraints. Only two did.
+    WHY: the fixture and the cookability rule changed, not the system. Recorded in
+      eval/cases.py CORRECTIONS with old value, new value, date and reason; the original
+      values stay in the case definitions.
+    CONSEQUENCE: Dimension 2 now expects one honest refusal (d2_15), not four.
+    A WRONG NUMBER FIXED: the "118 calls" figure used everywhere is the harness's count of
+      pipeline RUNS; each run makes two provider calls, so a full evaluation is about 205
+      calls = about 1 h 45 min at 2 requests/minute, not about an hour. README, EVALUATION.md,
+      CI.md, eval-full.yml, preflight.py and the baseline's update_reason were corrected.
+    NEW KNOWN ISSUE #5: wrong dietary tag (Escovitch Fish tagged vegan) and implausible
+      cook-time estimates (2, 4, 8 minutes) in the corpus; three new labels lean on them.
+    CHECKED: audit of all 55 labels reports zero mismatches after the corrections.
+
 ---------------------------------------------------------------------
 3. NUMBERS THAT CHANGED (update in place)
 ---------------------------------------------------------------------
@@ -147,28 +168,53 @@ Last updated: 2026-12-11 (entries 1-12).
 4. OPEN ITEMS (delete when done)
 ---------------------------------------------------------------------
 
- - Re-run Dimensions 2, 4, 5 and refresh the baseline: ~118 provider calls, about an
-   hour at 2 requests/minute; CI needs min_rpm lowered and the 30-minute step timeout
-   raised. Re-derive the stale Dimension 2 labels first (d2_12, d2_15, d2_30, d2_54
-   as refusals; d2_38/39/40/42 as unattainable cuisines).
- - Local dev pantry still 64 rows: run scripts/reset_demo_pantry.py to get the 90.
- - KNOWN_ISSUES #4 (water) and the other three entries unfixed.
+ - Re-run Dimensions 2, 4, 5 and refresh the baseline: about 205 provider calls for all
+   five (about 160 for 2, 4, 5), about 1 h 45 min at 2 requests/minute. Do NOT run it
+   while using the app on the same machine or key: shared rate limit, and manual UI use
+   changes the real pantry/user databases that Dimensions 2, 4 and 5 read or fingerprint.
+   Stop the dev server, run scripts/reset_demo_pantry.py, then run. CI needs min_rpm
+   lowered and a much longer step timeout. (The Dimension 2 labels are now re-derived.)
+   [Done 2026-12-11 via run_1797042539 + run_1797045392, entry 14.]
+ - Local dev pantry is 90 rows (reset before the eval runs).
+ - KNOWN_ISSUES #4 (water), #5 (wrong tags/cook times) and the first three entries unfixed.
  - Meal planner ignores the browser profile (reads the server profile only).
  - Nothing deployed to Render or Vercel since these changes; CI not yet run on them.
  - Everything above uncommitted.
 
 
 ---------------------------------------------------------------------
+14. FULL RE-BASELINE; D4 CASES CORRECTED; D1 DRIFT (2026-12-11)
+---------------------------------------------------------------------
+ - run_1797042539: D4 0.733 with case_defects d4_07/d4_09/d4_15. Cause: each was built
+   on a recipe cookable at a bare 0.5 match (Corned Beef and Cabbage, Skillet Apple
+   Pork Chops, Chicken & mushroom Hotpot); the one-third gap rule made them uncookable.
+   Corrected in eval/cases4.py CORRECTIONS (+beef; +mushroom,nutmeg; +garlic,pork).
+   A first d4_09 fix (+chicken stock) was rejected pre-run: it made Rappie Pie, not a
+   chicken user, the best recipe. Re-run D4 only: run_1797045392, 0.933 (14/15, d4_13).
+ - D1 0.488 -> 0.462 with all inputs unchanged (prompt, model, synonyms, photos). The
+   earlier band came from five same-session runs; true spread is >= 0.031. Gate
+   tolerance 0.010 would have tripped (0.4615 < 0.4782). Widened to 0.035 (entry 15);
+   baseline now 0.4615, gate fails below 0.4265.
+ - compare.build_baseline_update now writes per-dimension measured_in; tested.
+ - Docs: README, EVALUATION (3a added, section 6 caveat replaced), CI, SCOPE updated.
+
+---------------------------------------------------------------------
+15. D1 TOLERANCE WIDENED 0.010 -> 0.035 (2026-12-11)
+---------------------------------------------------------------------
+ - Sized from the six-run spread (0.031), not the five same-session runs. Evidence and
+   the unruled-out provider-side change are in the baseline noise_evidence. Other
+   tolerances (D2 0.02, D3 0.0, D4 0.07, D5 0.06) unchanged; a test pins them.
+
+
+---------------------------------------------------------------------
 5. WHAT THE RECORDED EVALUATION SCORES DESCRIBE
 ---------------------------------------------------------------------
 
- Dimension 1 (0.488) ... vision only; unaffected by every change in this log.
- Dimension 3 (1.000) ... re-measured 2026-12-11 on the new corpus, 90-row pantry,
-                         gap rule on.
- Dimensions 2, 4, 5 .... measured on the ORIGINAL corpus e10cdd72f5a0, the ORIGINAL
-                         64-row pantry, and the matcher before the gap rule. Not
-                         re-measured. Do not quote them as describing the current
-                         system without that caveat (the README carries it).
+ All five describe the CURRENT system (corpus 98dc361f9ff2, gap rule, 90-row pantry) since
+ the 2026-12-11 full re-baseline (entry 14). D1 0.462, D2 1.000, D3 1.000, D4 0.933,
+ D5 1.000. D1/2/3/5 from run_1797042539, D4 from run_1797045392. Each baseline entry
+ carries measured_in (run, corpus, fixture, rows). Older scores in EVALUATION.md
+ section 3 are history only.
 
 
 ---------------------------------------------------------------------

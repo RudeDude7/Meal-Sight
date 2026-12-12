@@ -110,3 +110,20 @@ should treat as always available.
 
 **What a fix would involve:** either mark water `optional` at seeding (and re-derive the Dimension 3 cases that
 mention it), or a short always-available list in the matcher, applied before the missing-line count.
+
+## 5. Some recipes carry wrong dietary tags and implausible cook times
+
+**Where:** `backend/mealsight/seed/recipe_parsing.py` (`derive_dietary_tags`, `estimate_cook_time_minutes`) and the corpus.
+
+**Description:** Found while re-deriving the Dimension 2 labels. "Escovitch Fish" (red snapper) is tagged `vegetarian` and
+`vegan` because its meat-term list has no word for that fish. Cook time is estimated from the instruction text, and some
+estimates are far too short: Big Mac 2 minutes, General Tsos Chicken 4, Escovitch Fish 8. The scorer trusts the stored
+tags and times, so such a recipe can satisfy a request (vegan, or 15 minutes) that it does not really meet.
+
+**Why deferred:** reporting only; fixing it changes the corpus again (a new hash, a new Dimension 3 baseline) and the
+tag list needs the same whole-word audit as KNOWN_ISSUES #1.
+
+**What a fix would involve:** audit `MEAT_TERMS` against the corpus for fish and shellfish names, and replace the
+heuristic cook-time estimate with a floor or a source value; then re-seed, re-derive the labels that rely on these
+recipes (d2_12, d2_39, d2_54) and refresh the baseline.
+

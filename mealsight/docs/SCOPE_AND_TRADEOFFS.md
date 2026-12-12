@@ -20,7 +20,7 @@ The project is a single-user demo on free tiers. Everything below follows from t
 - **A recommendation takes about 62 seconds, almost all of it waiting.** The free tier allows 2 requests and 40,000
   tokens per minute (measured from response headers), and one run makes several model calls. The pipeline spends that
   time on a visible countdown rather than failing.
-- **Dimension 1 fails at 0.488 against a 0.60 threshold, and the threshold was kept.** It was set against
+- **Dimension 1 fails at 0.462 against a 0.60 threshold, and the threshold was kept.** It was set against
   `mistral-medium-2505` (mean F1 0.64). The provider retired that model and the medium tier is unavailable on this
   account's free plan. Lowering the bar to fit the replacement would turn a measured result into a pass by definition.
   CI gates on regression instead, so the failure is recorded and cannot get worse unnoticed.
@@ -68,7 +68,7 @@ The project is a single-user demo on free tiers. Everything below follows from t
 
 These are choices about how the suite was built. Full detail is in [EVALUATION.md](EVALUATION.md) section 6.
 
-- **The pantry fixture is one pantry** (68 of 250 recipes cookable; the recorded Dimension 2, 4 and 5 scores were measured on an older, sparser one); about twenty of Dimension 2's thirty original
+- **The pantry fixture is one pantry** (68 of 250 recipes cookable; all five recorded scores were measured on it); about twenty of Dimension 2's thirty original
   recommendations came from the same six recipes.
 - **Dimension 2 was re-baselined after the fact.** The first run scored 20/30 with 0 violations. Three expectations were then found to
   be wrong against the pantry and corrected, one changed by design, and the pipeline changed too. Original values are kept, but 20/30

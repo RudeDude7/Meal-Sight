@@ -26,9 +26,9 @@ import httpx
 from mealsight.config.settings import settings
 
 TIMEOUT_SECONDS = 20.0
-# A full run makes ~118 provider calls over 11-17 minutes (about 9 a minute). A key allowed fewer requests a
-# minute than this cannot finish the suite inside any sane timeout, so it is reported as rate limited up
-# front rather than discovered 45 minutes in.
+# A full run makes ~205 provider calls (two per pipeline run), 11-17 minutes when the limit allowed it. A key
+# allowed fewer requests a minute than this cannot finish the suite inside any sane timeout, so it is
+# reported as rate limited up front rather than discovered 45 minutes in.
 MIN_REQUESTS_PER_MINUTE = 10
 RATE_HEADER_PREFIXES = ("x-ratelimit", "ratelimit", "retry-after")
 
@@ -105,7 +105,7 @@ def judge(
             provider,
             False,
             f"{provider} allows only {allowed} requests/minute on this key; the suite needs about {min_rpm} "
-            "(118 calls over ~14 minutes). It would be rate limited all night.",
+            "(about 205 calls over ~14 minutes). It would be rate limited all night.",
             lines,
         )
     return Result(provider, True, f"{provider} OK (HTTP {code})", lines)

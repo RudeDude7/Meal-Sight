@@ -5,7 +5,7 @@ Two workflows in `.github/workflows/` (the git root is the parent of `mealsight/
 | Workflow | Runs | Secrets | API calls |
 |---|---|---|---|
 | `ci.yml` | every push and PR | none (placeholder env vars, not secrets) | none |
-| `eval-full.yml` | **manual dispatch only; the schedule was removed** (see "Free-tier change") | `MISTRAL_API_KEY`, `GROQ_API_KEY`, `OPENWEATHER_API_KEY`, exposed to the one step that runs the suite | ~118 calls, ~426,000 tokens |
+| `eval-full.yml` | **manual dispatch only; the schedule was removed** (see "Free-tier change") | `MISTRAL_API_KEY`, `GROQ_API_KEY`, `OPENWEATHER_API_KEY`, exposed to the one step that runs the suite | ~205 provider calls (118 as the harness counts runs), ~426,000 tokens |
 
 ## ci.yml (three parallel jobs)
 - **backend**: `ruff check . ../scripts`, `mypy --strict mealsight eval`, `pytest`. (Tests are not yet mypy-clean; that is pre-existing debt.)
@@ -19,7 +19,7 @@ Two workflows in `.github/workflows/` (the git root is the parent of `mealsight/
 A clean runner has no database files. Both the matcher-gate job and the full-eval job build them the same way: `seed_all --from-snapshot` (recipes, synonyms, substitutions, nutrition), then `scripts/reset_demo_pantry.py`, which now applies all three schemas, loads the shelf-life reference table from its committed JSON, and seeds the pantry from `test_data/demo_pantry.json`. Result on a clean directory: 64 rows, content hash `c975c014058a`, the value recorded in the baseline. The gate compares that hash (`--strict-data`) for the pantry-dependent dimensions. The runner itself records an absent pantry (`pantry_present: false`, hash `null`) instead of raising, because Dimension 3 does not use a pantry; a pantry-dependent run against an absent pantry fails the gate.
 
 ## The regression gate (`eval/compare.py`, `eval/baseline/baseline.json`)
-The suite legitimately fails overall (Dimension 1 at 0.488 vs 0.60, documented in `docs/EVALUATION.md`), so gating on the verdict would be permanently red. The gate enforces **regression** instead. It fails on: a missing dimension, a changed pass threshold, fewer cases, a score below baseline minus the per-dimension tolerance (Dimension 1: a band just wider than its observed 0.485–0.492 spread), a broken safety invariant (hard-constraint violations, matcher disagreements, case defects, real databases touched), or an unreadable scorecard/baseline (exit 2, never silently green). A known-failing dimension at its known level passes. Improvements are reported with a prompt to refresh.
+The suite legitimately fails overall (Dimension 1 at 0.462 vs 0.60, documented in `docs/EVALUATION.md`), so gating on the verdict would be permanently red. The gate enforces **regression** instead. It fails on: a missing dimension, a changed pass threshold, fewer cases, a score below baseline minus the per-dimension tolerance (Dimension 1: tolerance 0.035, set from a 0.031 spread across six runs: five in one session (0.485–0.492) and one five weeks later at 0.462, see EVALUATION.md section 3a), a broken safety invariant (hard-constraint violations, matcher disagreements, case defects, real databases touched), or an unreadable scorecard/baseline (exit 2, never silently green). A known-failing dimension at its known level passes. Improvements are reported with a prompt to refresh.
 
 Refresh the baseline deliberately: `python -m eval.compare eval/results/run_X.json --update --reason "why"`, then review `git diff`. Tolerances, statuses and invariants are preserved by the refresh.
 

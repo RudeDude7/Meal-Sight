@@ -238,6 +238,17 @@ def build_baseline_update(scorecard: dict[str, Any], baseline: dict[str, Any], r
         entry["score"] = round(float(d["score"]), 4)
         entry["threshold"] = d["pass_threshold"]
         entry["case_count"] = d["case_count"]
+        # Which run measured this dimension, and against which data: a baseline can be refreshed one
+        # dimension at a time, so the top-level provenance alone cannot say it.
+        scorecard_pantry = scorecard.get("pantry") or {}
+        entry["measured_in"] = {
+            "run": scorecard.get("run_id"),
+            "recipe_corpus": (scorecard.get("data_versions") or {}).get("recipe_corpus"),
+            "matcher_thresholds": (scorecard.get("component_versions") or {}).get("matcher_thresholds"),
+            "pantry_fixture_sha256": scorecard_pantry.get("fixture_sha256"),
+            "pantry_content_sha256": scorecard_pantry.get("pantry_content_sha256"),
+            "pantry_rows": scorecard_pantry.get("rows_at_run_start"),
+        }
         if entry.get("status") == "known_failing" and d.get("passed"):
             entry["status"] = "passing"
             entry["reason"] = "recovered: now passes its threshold"

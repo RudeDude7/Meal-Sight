@@ -9,7 +9,7 @@
 
 A meal recommender: send a photo of your fridge, a voice memo or text, and it suggests something you can cook with what you have. It is a single-user portfolio project built on free-tier APIs, with a five-dimension evaluation suite.
 
-> **Status:** four of the five evaluation dimensions pass. Dimension 1 (ingredient recognition from photos) fails at 0.488 against its 0.60 threshold, so the suite reports **FAIL overall**. The benchmarked vision model was retired by the provider mid-project and the medium tier became unavailable on the free plan. The threshold was kept, not lowered to match. See [Evaluation](#evaluation).
+> **Status:** four of the five evaluation dimensions pass. Dimension 1 (ingredient recognition from photos) fails at 0.462 against its 0.60 threshold, so the suite reports **FAIL overall**. The benchmarked vision model was retired by the provider mid-project and the medium tier became unavailable on the free plan. The threshold was kept, not lowered to match. See [Evaluation](#evaluation).
 
 ![MealSight running a photo recommendation: pipeline steps and the live feed, ending in the recommended recipe](mealsight/docs/media/demo-recommendation.gif)
 
@@ -104,7 +104,7 @@ Five dimensions, 150 cases. Thresholds were fixed before each dimension's first 
 
 | # | Dimension | Cases | Score | Threshold | Result |
 |---|---|---|---|---|---|
-| 1 | Ingredient recognition from photos | 30 | 0.488 (F1) | 0.60 | **FAIL** |
+| 1 | Ingredient recognition from photos | 30 | 0.462 (F1) | 0.60 | **FAIL** |
 | 2 | Constraint satisfaction | 55 | 1.000 | 1.00 hard, 0.50 soft | PASS |
 | 3 | Match accuracy (no model calls) | 32 | 1.000 | 1.00 | PASS |
 | 4 | Freshness prioritization | 15 | 0.933 | 0.80 | PASS |
@@ -112,7 +112,7 @@ Five dimensions, 150 cases. Thresholds were fixed before each dimension's first 
 
 **Why Dimension 1 fails.** The 0.60 threshold was set against `mistral-medium-2505` (mean F1 0.64). Mistral retired that model and the medium tier is unavailable on this account's free plan. The best reachable replacement, `ministral-8b-2512`, scores about 0.49 to 0.55 depending on the scorer, and a prompt comparison showed the gap is the model tier, not the wording. Caveats, including that Dimension 2 was re-baselined after its first run (20/30), are in [docs/EVALUATION.md](mealsight/docs/EVALUATION.md).
 
-**What these numbers describe.** Dimension 3 was re-measured on the current corpus and demo pantry. Dimensions 2, 4 and 5 were measured against the earlier, pre-dedupe recipe corpus and the earlier, sparser demo pantry (64 rows, before the hand-added kitchen basics) and a matcher without the missing-ingredient gap rule; they have not been re-run, because a full run is about 118 provider calls, roughly an hour at the provider's current 2 requests per minute. Dimension 1 is vision-only (photo output scored against ground truth) and is unaffected by those changes. Details and the exact hashes: [docs/EVALUATION.md](mealsight/docs/EVALUATION.md) section 6.
+**What these numbers describe.** All five dimensions were re-measured on 2026-12-11 against the current system: the deduplicated recipe corpus, the one-third missing-ingredient gap rule and the 90-row demo pantry. Dimension 1 moved from 0.488 to 0.462 with nothing it reads having changed (same photos, prompt, model and synonym table), which is model variance larger than the earlier runs showed. Dimension 4 needed three of its own test cases corrected, because the gap rule had changed the situations they were built around. Details and the exact hashes: [docs/EVALUATION.md](mealsight/docs/EVALUATION.md) sections 3a and 6.
 
 CI gates on **regression** against a committed baseline, not on the overall verdict, which would be permanently red. A dimension below its recorded level, or a broken safety invariant, fails. Dimension 3 runs on every pull request ([docs/CI.md](mealsight/docs/CI.md)).
 

@@ -42,8 +42,9 @@ class Case:
     # was wrong. The original value stays in _BASE_CASES; see CORRECTIONS.
     expectation_note: str = ""
     # For cases with cuisine_soft: whether the seeded pantry can cook a recipe of that cuisine that
-    # satisfies the request's hard constraints (checked against the cookable list, 22 of 250 recipes).
-    # None when the case sets no cuisine. Lets the soft score separate a miss that was avoidable
+    # satisfies the request's hard constraints (checked against the cookable list; re-derived 2026-12-11
+    # against the 90-row pantry fixture, 68 of 250 recipes cookable; see CORRECTIONS). None when the
+    # case sets no cuisine. Lets the soft score separate a miss that was avoidable
     # from an honest miss that no recommendation could have avoided.
     cuisine_attainable: bool | None = None
 
@@ -198,6 +199,17 @@ _AUTHORED: dict[str, dict[str, object]] = {
 # satisfy only what the request states. The original values are kept in
 # _BASE_CASES above; nothing was changed to make a result pass, and the first
 # run's scorecard keeps the original expectations.
+#
+# SECOND ROUND, 2026-12-11. Every one of the 55 labels was re-derived against the enriched 90-row
+# fixture (a22be828984b, pantry content f23f3314d453), the deduplicated corpus (98dc361f9ff2) and the
+# gap rule, by listing the cookable recipes that satisfy each case's hard constraints with the scorer's
+# own checks (eval.dimension2). No model or pipeline call was made to decide a label. Result: 6 labels
+# changed (d2_12, d2_30, d2_54 from refusal to satisfiable; d2_28, d2_39, d2_42 cuisine_attainable); the
+# other 49 are unchanged. Three labels a quick look suggests should move did not: d2_15 (10 minutes +
+# vegan + gluten-free + nut-free) still has no satisfier, and d2_38 (Japanese + gluten-free) and d2_40
+# (Greek + vegetarian) stay unattainable because their cookable Japanese and Greek recipes break the
+# other constraint. The changes follow from the fixture and the cookability rule, not from any system
+# failure. The original values stay in the case definitions; CORRECTIONS overrides them.
 CORRECTIONS: dict[str, dict[str, object]] = {
     "d2_10": {
         "expect_refusal": False,
@@ -208,10 +220,16 @@ CORRECTIONS: dict[str, dict[str, object]] = {
         ),
     },
     "d2_12": {
-        "expect_refusal": True,
+        "expect_refusal": False,
         "expectation_note": (
-            "Was expect_refusal=False. Of the 22 recipes cookable from the seeded pantry, none takes 15 "
-            "minutes or less (the quickest is 20), so honest refusal is correct for this pantry."
+            "History: written expect_refusal=False; corrected to True on 2026-11-06 (run_1793926853) "
+            "because none of the 22 recipes cookable from the 64-row fixture took 15 minutes or less "
+            "(the quickest was 20). Corrected back to False on 2026-12-11 because the FIXTURE and "
+            "corpus changed, not because the system failed: with the enriched 90-row pantry "
+            "(a22be828984b) three cookable recipes state 15 minutes or less (Escovitch Fish 8, "
+            "General Tsos Chicken 4, Big Mac 2). Those times are the corpus's heuristic estimates and "
+            "are implausibly short; the label follows the stored data, which is what the scorer "
+            "checks."
         ),
     },
     "d2_06": {
@@ -225,10 +243,55 @@ CORRECTIONS: dict[str, dict[str, object]] = {
         ),
     },
     "d2_30": {
-        "expect_refusal": True,
+        "expect_refusal": False,
         "expectation_note": (
-            "Was expect_refusal=False. The only cookable vegan + dairy_free recipe is Boulangere Potatoes "
-            "at 60 minutes and the request states a 30-minute limit, so nothing cookable satisfies it."
+            "History: written expect_refusal=False; corrected to True on 2026-11-06 because the only "
+            "cookable vegan + dairy_free recipe on the 64-row fixture was Boulangere Potatoes at 60 "
+            "minutes against a 30-minute limit. Corrected back to False on 2026-12-11 because the "
+            "fixture changed: with the enriched 90-row pantry, French Lentils With Garlic and Thyme "
+            "(30 min), Kidney Bean Curry (18), Ratatouille (20) and Corba (24) are cookable, vegan, "
+            "dairy_free, mushroom-free and within the limit (Escovitch Fish, 8 min, is also tagged "
+            "vegan, a tagging defect, and is not relied on)."
+        ),
+    },
+    "d2_54": {
+        "expect_refusal": False,
+        "expectation_note": (
+            "History: authored expect_refusal=True on 2026-11-06 (nothing cookable from the 64-row "
+            "fixture took under 20 minutes). Corrected to False on 2026-12-11 because the fixture "
+            "changed: with the enriched 90-row pantry Escovitch Fish (fish, so genuinely pescatarian) "
+            "is cookable at a stored 8 minutes. It is the only satisfier, and its time is a heuristic "
+            "estimate."
+        ),
+    },
+    # cuisine_attainable corrections (the soft cuisine score). Same date and reason. A label is
+    # attainable only if a COOKABLE recipe of the cuisine also satisfies the case's other hard
+    # constraints.
+    "d2_28": {
+        "cuisine_attainable": False,
+        "expectation_note": (
+            "cuisine_attainable was True (Pizza Express Margherita was cookable, score 0.545, on the "
+            "64-row fixture). Changed to False on 2026-12-11 by the cookability rule, not by any "
+            "system failure: under the gap rule (at most a third of the critical-and-important lines "
+            "missing) the Margherita is no longer cookable (it lacks yeast, passata, mozzarella and "
+            "water), and no other Italian vegetarian recipe is cookable even from the enriched "
+            "pantry."
+        ),
+    },
+    "d2_39": {
+        "cuisine_attainable": True,
+        "expectation_note": (
+            "cuisine_attainable was False (no Chinese recipe cookable on the 64-row fixture). Changed "
+            "to True on 2026-12-11 because the enriched fixture makes General Tsos Chicken cookable "
+            "(stored time 4 minutes, a heuristic estimate, so it meets the 30-minute limit)."
+        ),
+    },
+    "d2_42": {
+        "cuisine_attainable": True,
+        "expectation_note": (
+            "cuisine_attainable was False (no Netherlands recipe cookable on the 64-row fixture). "
+            "Changed to True on 2026-12-11 because the enriched fixture makes Bitterballen (Dutch "
+            "meatballs) cookable (score 0.70, missing only breadcrumb)."
         ),
     },
 }
@@ -470,15 +533,20 @@ _ADDED_AFTER_DIET_FIX: list[Case] = [
     ),
 ]
 
-CASES: list[Case] = (
+_AS_WRITTEN: list[Case] = (
     [
-        replace(c, **{**_AUTHORED.get(c.case_id, {}), **CORRECTIONS.get(c.case_id, {})})  # type: ignore[arg-type]
+        replace(c, **_AUTHORED.get(c.case_id, {}))  # type: ignore[arg-type]
         for c in _BASE_CASES
     ]
     + _ADDED_AFTER_FIRST_RUN
     + _ADDED_AFTER_CUISINE_FIX
     + _ADDED_AFTER_DIET_FIX
 )
+# CORRECTIONS apply to every case, whichever list defined it.
+CASES: list[Case] = [
+    replace(c, **CORRECTIONS.get(c.case_id, {}))  # type: ignore[arg-type]
+    for c in _AS_WRITTEN
+]
 
 assert len(_BASE_CASES) == 30  # the original set, unchanged
 assert len(CASES) == 55  # + 10 cuisine cases, + 3 after the cuisine fix, + 12 after the dietary fix

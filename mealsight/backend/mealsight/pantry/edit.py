@@ -17,7 +17,9 @@ from __future__ import annotations
 
 import math
 from collections.abc import Mapping, Sequence
+from datetime import date
 from typing import Any
+from zoneinfo import ZoneInfo
 
 from mealsight.db import get_pantry_db, get_recipe_db
 from mealsight.db.connection import Database
@@ -25,6 +27,15 @@ from mealsight.matching.normalize import normalize_ingredient
 from mealsight.matching.synonyms import load_synonym_map, resolve_canonical
 from mealsight.pantry._datetime_utils import parse_sqlite_timestamp
 from mealsight.pantry.category import PANTRY_CATEGORIES, resolve_category
+from mealsight.pantry.expiry import (
+    ExpiryInputError,
+    check_expiry_date,
+    derive_expiry,
+    estimated_expiry,
+    parse_iso_date,
+    resolve_timezone,
+    today_in,
+)
 from mealsight.pantry.models import DeleteItemOutcome, DeleteItemsResult, EditItemResult
 from mealsight.pantry.query import row_to_item
 from mealsight.pantry.shelf_life import load_shelf_life_map, resolve_shelf_life
@@ -34,7 +45,16 @@ logger = get_logger("mealsight.pantry.edit")
 
 MAX_NAME_LENGTH = 80
 MAX_UNIT_LENGTH = 24
-EDITABLE_FIELDS = frozenset({"name", "quantity", "unit", "category"})
+MANUFACTURE_FIELDS = frozenset({"manufactured_date", "duration_value", "duration_unit"})
+EXPIRY_FIELDS = frozenset({"expiry_date"}) | MANUFACTURE_FIELDS
+EDITABLE_FIELDS = frozenset({"name", "quantity", "unit", "category"}) | EXPIRY_FIELDS
+ESTIMATED_COLUMNS: dict[str, Any] = {
+    "expiry_date": None,
+    "expiry_source": "estimated",
+    "manufactured_date": None,
+    "duration_value": None,
+    "duration_unit": None,
+}
 
 
 class PantryEditError(Exception):
@@ -51,7 +71,8 @@ def _clean_changes(changes: Mapping[str, Any]) -> dict[str, Any]:
     unknown = sorted(set(changes) - EDITABLE_FIELDS)
     if unknown:
         raise PantryEditError("invalid", f"Cannot edit {', '.join(unknown)}.", unknown[0])
-    cleaned: dict[str, Any] = {}
+    _check_expiry_shape(changes)
+    cleaned: dict[str, Any] = {field: changes[field] for field in EXPIRY_FIELDS if field in changes}
     if "name" in changes:
         name = " ".join(str(changes["name"] or "").split())
         if not name:
@@ -92,6 +113,68 @@ def _clean_changes(changes: Mapping[str, Any]) -> dict[str, Any]:
     return cleaned
 
 
+def _check_expiry_shape(changes: Mapping[str, Any]) -> None:
+    """Either an expiry date, or a manufacture date with how long it lasts: never both, never half of one."""
+    has_date = "expiry_date" in changes
+    made = MANUFACTURE_FIELDS & set(changes)
+    if has_date and made:
+        raise PantryEditError(
+            "invalid",
+            "Give either the expiry date printed on the pack, or a manufacture date and how long it "
+            "lasts, not both.",
+            "expiry_date",
+        )
+    if made:
+        values = [changes.get(field) for field in sorted(MANUFACTURE_FIELDS)]
+        if len(made) != len(MANUFACTURE_FIELDS) or (
+            any(v is None for v in values) and any(v is not None for v in values)
+        ):
+            raise PantryEditError(
+                "invalid",
+                "A manufacture date needs all three: the date it was made, how long it lasts, and the unit.",
+                "manufactured_date",
+            )
+
+
+def _expiry_columns(cleaned: Mapping[str, Any], today: date) -> dict[str, Any] | None:
+    """The pantry columns an expiry edit sets (None: this edit does not touch expiry).
+
+    An expiry date typed from the pack becomes source "printed". A manufacture date plus a duration becomes
+    "derived": the date is computed and the two inputs are kept so they can be shown and edited. Clearing
+    returns the item to "estimated". Anything unusable raises PantryEditError naming the field."""
+    try:
+        if "expiry_date" in cleaned:
+            raw = cleaned["expiry_date"]
+            if raw in (None, ""):
+                return dict(ESTIMATED_COLUMNS)
+            expiry = check_expiry_date(parse_iso_date(raw, "The expiry date"), today)
+            return {**ESTIMATED_COLUMNS, "expiry_date": expiry.isoformat(), "expiry_source": "printed"}
+        if MANUFACTURE_FIELDS & set(cleaned):
+            if cleaned["manufactured_date"] in (None, ""):
+                return dict(ESTIMATED_COLUMNS)
+            manufactured = parse_iso_date(cleaned["manufactured_date"], "The manufacture date")
+            value, unit = cleaned["duration_value"], str(cleaned["duration_unit"]).strip().lower()
+            expiry = derive_expiry(manufactured, value, unit, today)
+            return {
+                "expiry_date": expiry.isoformat(),
+                "expiry_source": "derived",
+                "manufactured_date": manufactured.isoformat(),
+                "duration_value": value,
+                "duration_unit": unit,
+            }
+    except ExpiryInputError as exc:
+        field = "expiry_date" if "expiry_date" in cleaned else "manufactured_date"
+        raise PantryEditError("invalid", str(exc), field) from exc
+    return None
+
+
+def _row_expiry(columns: Mapping[str, Any], added: str, shelf_days: int | None, tz: ZoneInfo) -> date | None:
+    """The effective expiry date for a set of expiry columns on a row added at `added` (UTC timestamp)."""
+    if columns["expiry_source"] in ("printed", "derived") and columns["expiry_date"]:
+        return date.fromisoformat(columns["expiry_date"])
+    return estimated_expiry(parse_sqlite_timestamp(added), shelf_days, tz)
+
+
 def _same_unit(a: str | None, b: str | None) -> bool:
     return (a or "").strip().lower() == (b or "").strip().lower()
 
@@ -101,8 +184,15 @@ async def edit_pantry_item(
     changes: Mapping[str, Any],
     pantry_db: Database | None = None,
     synonym_map: Mapping[str, str] | None = None,
+    timezone: str | None = None,
+    today: date | None = None,
 ) -> EditItemResult:
-    """Applies name / quantity / unit / category changes to one pantry row, setting absolute values.
+    """Applies name / quantity / unit / category / expiry changes to one pantry row, setting absolute values.
+
+    Expiry: {"expiry_date": "YYYY-MM-DD"} records the date printed on the pack (source "printed");
+    {"manufactured_date", "duration_value", "duration_unit"} records a manufacture date and how long it lasts
+    and computes the expiry (source "derived"); {"expiry_date": None} goes back to the shelf-life estimate.
+    `timezone` decides what "today" is for validating those dates and for the days_remaining in the result.
 
     Only the keys present in `changes` are touched; quantity may be None ("I don't know"). On a rename the
     new name is canonicalised exactly as a photo's would be, the category is re-derived from it (unless the
@@ -112,10 +202,17 @@ async def edit_pantry_item(
     with two sightings of one ingredient, and two rows with one canonical name would break every lookup by
     name. The surviving row is the existing one. Quantities add when the units agree (or one side has no
     unit or no quantity); different units on two real quantities are a "conflict" and nothing changes. The
-    merged row keeps the earlier added_date, because the older stock is the one that spoils first.
+    merged row keeps the earlier added_date, and the earlier of the two expiry dates (with its source),
+    because the older stock is the one that spoils first.
     """
     pantry_db = pantry_db or get_pantry_db()
     cleaned = _clean_changes(changes)
+    try:
+        tz = resolve_timezone(timezone)
+    except ExpiryInputError as exc:
+        raise PantryEditError("invalid", str(exc), "timezone") from exc
+    today = today or today_in(tz)
+    expiry_change = _expiry_columns(cleaned, today)
     if synonym_map is None:
         synonym_map = await load_synonym_map(get_recipe_db())
     shelf_life_map = await load_shelf_life_map(pantry_db)
@@ -149,6 +246,7 @@ async def edit_pantry_item(
         else row["estimated_shelf_days"]
     )
 
+    own_expiry: dict[str, Any] = expiry_change or {key: row[key] for key in ESTIMATED_COLUMNS}
     other = (
         await pantry_db.fetch_one("SELECT * FROM pantry WHERE name = ? AND id != ?", (new_name, item_id))
         if renamed
@@ -184,10 +282,30 @@ async def edit_pantry_item(
             if merged_category != other["category"]
             else other["estimated_shelf_days"]
         )
+        # Keep whichever expiry comes first (and say where it came from): the older stock spoils first.
+        other_expiry = {key: other[key] for key in ESTIMATED_COLUMNS}
+        mine = _row_expiry(own_expiry, row["added_date"], shelf_days, tz)
+        theirs = _row_expiry(other_expiry, other["added_date"], other["estimated_shelf_days"], tz)
+        winner = own_expiry if mine is not None and (theirs is None or mine < theirs) else other_expiry
+        merged_expiry = winner if winner["expiry_source"] != "estimated" else dict(ESTIMATED_COLUMNS)
         await pantry_db.execute(
             "UPDATE pantry SET quantity = ?, unit = ?, category = ?, estimated_shelf_days = ?, "
-            "added_date = ?, last_seen_date = ? WHERE id = ?",
-            (merged_quantity, merged_unit, merged_category, merged_shelf, earlier, later_seen, other["id"]),
+            "added_date = ?, last_seen_date = ?, expiry_date = ?, expiry_source = ?, manufactured_date = ?, "
+            "duration_value = ?, duration_unit = ? WHERE id = ?",
+            (
+                merged_quantity,
+                merged_unit,
+                merged_category,
+                merged_shelf,
+                earlier,
+                later_seen,
+                merged_expiry["expiry_date"],
+                merged_expiry["expiry_source"],
+                merged_expiry["manufactured_date"],
+                merged_expiry["duration_value"],
+                merged_expiry["duration_unit"],
+                other["id"],
+            ),
         )
         await pantry_db.execute("DELETE FROM pantry WHERE id = ?", (item_id,))
         survivor = await pantry_db.fetch_one("SELECT * FROM pantry WHERE id = ?", (other["id"],))
@@ -199,7 +317,7 @@ async def edit_pantry_item(
             typed_name=typed_name,
             name=new_name,
             merged_into_id=int(other["id"]),
-            item=row_to_item(survivor),
+            item=row_to_item(survivor, timezone, today),
         )
 
     unchanged = (
@@ -207,12 +325,26 @@ async def edit_pantry_item(
         and quantity == row["quantity"]
         and unit == row["unit"]
         and category == row["category"]
+        and own_expiry == {key: row[key] for key in ESTIMATED_COLUMNS}
     )
     if not unchanged:
         await pantry_db.execute(
-            "UPDATE pantry SET name = ?, quantity = ?, unit = ?, category = ?, estimated_shelf_days = ? "
-            "WHERE id = ?",
-            (new_name, quantity, unit, category, shelf_days, item_id),
+            "UPDATE pantry SET name = ?, quantity = ?, unit = ?, category = ?, estimated_shelf_days = ?, "
+            "expiry_date = ?, expiry_source = ?, manufactured_date = ?, duration_value = ?, "
+            "duration_unit = ? WHERE id = ?",
+            (
+                new_name,
+                quantity,
+                unit,
+                category,
+                shelf_days,
+                own_expiry["expiry_date"],
+                own_expiry["expiry_source"],
+                own_expiry["manufactured_date"],
+                own_expiry["duration_value"],
+                own_expiry["duration_unit"],
+                item_id,
+            ),
         )
     updated = await pantry_db.fetch_one("SELECT * FROM pantry WHERE id = ?", (item_id,))
     assert updated is not None
@@ -222,7 +354,7 @@ async def edit_pantry_item(
         typed_name=typed_name,
         name=new_name,
         merged_into_id=None,
-        item=row_to_item(updated),
+        item=row_to_item(updated, timezone, today),
     )
 
 

@@ -68,10 +68,17 @@ async def _apply_pantry_update(
     return messages, written
 
 
+def _tz_args(state: MealSightState) -> dict[str, Any]:
+    """The viewer's timezone for a pantry tool call, when the request carried one."""
+    timezone = state.get("client_timezone")
+    return {"timezone": timezone} if timezone else {}
+
+
 async def _check_expiring(
     runtime: Runtime[AgentContext],
+    state: MealSightState,
 ) -> tuple[list[dict[str, Any]], list[dict[str, Any]], list[str]]:
-    result = await runtime.context.mcp.call_tool("pantry_manager", "flag_expiring", {})
+    result = await runtime.context.mcp.call_tool("pantry_manager", "flag_expiring", _tz_args(state))
     if not (result.success and isinstance(result.data, dict)):
         return [], [], [f"[{NODE_NAME}] Couldn't check expiring items: {result.error or 'unknown error'}."]
 
@@ -92,8 +99,10 @@ async def _check_expiring(
     return usable, waste, messages
 
 
-async def _fetch_pantry_items(runtime: Runtime[AgentContext]) -> tuple[list[dict[str, Any]], list[str]]:
-    result = await runtime.context.mcp.call_tool("pantry_manager", "get_pantry", {})
+async def _fetch_pantry_items(
+    runtime: Runtime[AgentContext], state: MealSightState
+) -> tuple[list[dict[str, Any]], list[str]]:
+    result = await runtime.context.mcp.call_tool("pantry_manager", "get_pantry", _tz_args(state))
     if not (result.success and isinstance(result.data, dict)):
         return [], [f"[{NODE_NAME}] Couldn't read back the pantry: {result.error or 'unknown error'}."]
 
@@ -116,7 +125,7 @@ async def update_pantry(state: MealSightState, runtime: Runtime[AgentContext]) -
         update_messages = [f"[{NODE_NAME}] Pantry update failed unexpectedly."]
 
     try:
-        expiring_items, waste_candidates, expiring_messages = await _check_expiring(runtime)
+        expiring_items, waste_candidates, expiring_messages = await _check_expiring(runtime, state)
     except Exception:
         logger.error("update_pantry_expiring_unexpected_failure", exc_info=True)
         expiring_items, waste_candidates, expiring_messages = (
@@ -126,7 +135,7 @@ async def update_pantry(state: MealSightState, runtime: Runtime[AgentContext]) -
         )
 
     try:
-        pantry_items, pantry_messages = await _fetch_pantry_items(runtime)
+        pantry_items, pantry_messages = await _fetch_pantry_items(runtime, state)
     except Exception:
         logger.error("update_pantry_read_back_unexpected_failure", exc_info=True)
         pantry_items, pantry_messages = [], [f"[{NODE_NAME}] Reading back the pantry failed unexpectedly."]

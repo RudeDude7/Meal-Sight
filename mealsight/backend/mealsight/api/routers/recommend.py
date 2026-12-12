@@ -27,6 +27,7 @@ from mealsight.api.dependencies import MCPManagerDep, RateLimiterDep, SessionsDe
 from mealsight.api.errors import APIError
 from mealsight.api.sessions import RecommendationSession, SessionStore
 from mealsight.config.settings import settings
+from mealsight.pantry.expiry import ExpiryInputError, resolve_timezone
 from mealsight.perception.validation import (
     AudioValidationError,
     ImageValidationError,
@@ -132,6 +133,7 @@ async def _run_in_background(
     audio_bytes: bytes | None,
     text_input: str | None,
     client_profile: dict[str, Any] | None = None,
+    timezone: str | None = None,
 ) -> None:
     session = sessions.get(session_id)
     stream = session.stream if session is not None else None
@@ -145,6 +147,7 @@ async def _run_in_background(
             trace_id=session_id,
             stream=stream,
             client_profile=client_profile,
+            timezone=timezone,
         )
         result = _serialize_result(final_state)
         sessions.mark_complete(session_id, result)
@@ -168,6 +171,7 @@ async def start_recommendation(
     image: UploadFile | None = None,
     audio: UploadFile | None = None,
     profile: str | None = Form(default=None),
+    timezone: str | None = Form(default=None),
 ) -> RecommendationAccepted:
     _reject_oversized(request)
 
@@ -207,12 +211,24 @@ async def start_recommendation(
         raise APIError(400, "no_input_provided", "Provide at least one of image, audio, or text.")
 
     client_profile = _parse_client_profile(profile)
+    if timezone:
+        try:
+            resolve_timezone(timezone)
+        except ExpiryInputError as exc:
+            raise APIError(400, "invalid_timezone", str(exc)) from exc
 
     session = sessions.create()
 
     asyncio.create_task(
         _run_in_background(
-            session.session_id, manager, sessions, image_bytes, audio_bytes, text_input, client_profile
+            session.session_id,
+            manager,
+            sessions,
+            image_bytes,
+            audio_bytes,
+            text_input,
+            client_profile,
+            timezone or None,
         )
     )
 

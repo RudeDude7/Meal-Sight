@@ -26,6 +26,7 @@ async def run_recommendation(
     trace_id: str | None = None,
     stream: StreamSink | None = None,
     client_profile: dict[str, Any] | None = None,
+    timezone: str | None = None,
 ) -> MealSightState:
     """Runs one full recommendation end to end.
 
@@ -54,6 +55,9 @@ async def run_recommendation(
     client_profile: the browser's own preferences for this run (a ClientProfile dump), or None. The merge node
     lays them over the server profile; see mealsight.user_intelligence.client_profile.
 
+    timezone: the viewer's IANA timezone, so "expiring soon" counts days on the same calendar the Pantry page
+    shows. Omitted, expiry is counted in UTC.
+
     manager: an already-started MCPClientManager to reuse (mealsight.api
     holds one for the whole process lifetime in its own lifespan,
     starting all three MCP subprocesses ONCE instead of per request —
@@ -81,6 +85,8 @@ async def run_recommendation(
     }
     if client_profile:
         initial_state["client_profile"] = client_profile
+    if timezone:
+        initial_state["client_timezone"] = timezone
 
     graph = build_graph()
 

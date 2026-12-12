@@ -12,14 +12,14 @@ from fastmcp import Client
 
 EXPECTED_TOOLS: dict[str, set[str]] = {
     "update_pantry": {"items"},
-    "get_pantry": {"category", "freshness_filter", "search"},
+    "get_pantry": {"category", "freshness_filter", "search", "timezone"},
     "remove_items": {"items", "recipe_name"},
-    "flag_expiring": {"days_threshold"},
+    "flag_expiring": {"days_threshold", "timezone"},
     "create_grocery_list": {"missing_by_recipe"},
     "get_grocery_list": {"list_id"},
     "log_waste": {"item_name", "quantity_wasted", "unit", "reason"},
     "get_waste_stats": {"time_range"},
-    "edit_pantry_item": {"item_id", "changes"},
+    "edit_pantry_item": {"item_id", "changes", "timezone"},
     "delete_pantry_items": {"item_ids"},
 }
 

@@ -12,18 +12,19 @@ copies: section 3 (numbers), section 4 (open items: strike or delete what is don
 section 5 (what the recorded evaluation scores describe). Keep entries short; if one
 needs a page, give it its own notes file and leave a pointer here.
 
-Last updated: 2026-12-12 (entries 1-21).
+Last updated: 2026-12-12 (entries 1-23).
 
 
 ---------------------------------------------------------------------
 1. WHERE THINGS STAND (read this first)
 ---------------------------------------------------------------------
 
- - Backend tests 1137 passed; ruff and mypy --strict clean (165 files); frontend typecheck,
-   lint, prettier check, 34 tests, build all pass (as of entry 20).
+ - Backend tests 1182 passed; ruff and mypy --strict clean (166 files); frontend typecheck,
+   lint, prettier check, 46 tests, build all pass (as of entry 22).
  - Committed: 404445f (re-baseline, D1 tolerance; entries 13-15), 5b2cdc3 (rating feedback, recipe
-   steps, trace collapse, freshness wording, D5 cases, prettier; entries 16-18) and e9fffa0 (iPhone MPO;
-   entry 19). UNCOMMITTED: entry 20 (pantry editing, bulk delete, Home notices) and this log.
+   steps, trace collapse, freshness wording, D5 cases, prettier; entries 16-18), e9fffa0 (iPhone MPO;
+   entry 19) and 5f49108 (pantry editing, bulk delete, Home notices; entry 20). UNCOMMITTED (35 files):
+   entry 22 (the expiry model, expired panel, timezone fix, shelf-life data, the restored SCOPE doc) and this log.
  - All five evaluation dimensions describe the current system (section 5).
  - The user's dev server (port 8000) was not running at the last check; restart it to pick up everything
    after 404445f, including the new pantry_manager tools (the backend and the MCP servers must restart together).
@@ -163,7 +164,7 @@ Last updated: 2026-12-12 (entries 1-21).
                                  rule) -> 68 (after enrichment); vegetarian 9 -> 3 -> 33
  Biggest staple unlocks ........ eggs 26 (38% of the cookable set), garlic 13,
                                  chicken stock 7, lemon 6, baking powder 6
- Backend tests ................. 989 -> 1007 -> 1034 -> 1049 -> 1054 -> 1068 -> 1095 -> 1108 -> 1137
+ Backend tests ................. 989 -> 1007 -> 1034 -> 1049 -> 1054 -> 1068 -> 1095 -> 1108 -> 1137 -> 1182
  Recipe steps .................. 1412 -> 2946 (single-step recipes 6 -> 1); snapshot sha 628eb8fa9435 ->
                                  21f7505d4205; eval recipe_corpus hash unchanged
  Ranking weights hash .......... 32fdb421c1d2 -> 88efd6a108e6
@@ -188,7 +189,12 @@ Last updated: 2026-12-12 (entries 1-21).
    could have moved D1 0.488 -> 0.462 is unproven.
  - Nothing deployed to Render or Vercel since these changes; CI not yet run on them (a new
    `npm run format:check` step is in the frontend job).
- - Entry 20 uncommitted. Commit it, then restart the dev server.
+ - Entry 22 uncommitted. Commit it, then restart the dev server: the new pantry columns migrate and the
+   revised shelf-life rows load on the next MCP server start.
+ - KNOWN_ISSUES #8: sealed vs opened shelf lives share one default (16 rows); the fix needs a decision.
+ - Meal planner still counts expiry in UTC (no browser timezone sent to it yet).
+ - Not done from the expiry brief: setting a date when ADDING an item (only editing an existing one);
+   the add form has no expiry field.
  - KNOWN_ISSUES #7: a corrected pantry name is not remembered (needs a per-user alias table).
  - Re-scanning a photo adds its quantities to existing rows (update_pantry is add-only): a second scan of
    the same fridge double-counts. Pre-existing; decide whether a photo should set instead of add.
@@ -339,6 +345,56 @@ Last updated: 2026-12-12 (entries 1-21).
  - Sections 1, 3 and 4 above were brought up to date (commits, test counts, open items).
  - Provider-call tally for this stretch: D4-only run (30), D5 full run (40), live rating demos (6), MPO token
    measurement (2), MPO UI and control runs (about 6), post-pantry photo run (2).
+
+
+---------------------------------------------------------------------
+22. EXPIRY MODEL: PRINTED / DERIVED / ESTIMATED, EXPIRED PANEL, CALENDAR FIX (2026-12-12)
+---------------------------------------------------------------------
+ - Before: days_remaining = estimated_shelf_days - (UTC today - UTC date added); estimated_shelf_days set once at
+   insert from shelf_life_reference (refrigerated first, then pantry, then frozen; category defaults otherwise).
+ - Storage: pantry gains expiry_date, expiry_source ('estimated'|'printed'|'derived'), manufactured_date,
+   duration_value, duration_unit (schema + an idempotent ALTER in db/init.py, tested on an old-schema DB).
+   estimated_shelf_days is kept, so clearing a date returns to the estimate. pantry/expiry.py holds the pure date logic.
+ - Input: PATCH /api/pantry/{id} accepts expiry_date (YYYY-MM-DD; null = back to estimate) OR manufactured_date +
+   duration_value + duration_unit (days|weeks|months|years; month/year arithmetic is calendar-based and clamps to
+   month end). Past dates allowed; future manufacture dates, nonsense durations and bad formats refused naming the field.
+   Merge of two rows keeps the EARLIER expiry with its source. A photo sighting never restarts a printed/derived date.
+ - Shelf-life audit (113 fruit/veg rows): banana 5, spinach 5, tomato 7 (fridge; 5 on the counter), potato 60 (pantry):
+   none clearly wrong (potato is the top of "1-2 months"). Changed: squash and butternut squash 10 -> 30 (whole, pantry),
+   pine nut category fruit -> other. Found, NOT changed: 16 sealed-vs-opened rows (KNOWN_ISSUES #8). Figures are from
+   my knowledge of USDA FoodKeeper ranges, not re-fetched.
+ - Expired items: panel above the list (not mixed in, not hidden), one-click Throw out via the existing log_waste tool;
+   "Throw out all N" confirms. Verified live: one click -> waste_log row (cottage cheese, 2 tub, expired) and the row gone.
+   An item with no quantity logs 0 and is then removed by id.
+ - Clock: UTC vs the viewer's calendar differ by a day for hours around local midnight (test: added 6:30pm New York,
+   shelf life 3, at 8pm New York the server said 2 days, the viewer's calendar says 3). Fixed: every day-counting
+   request now carries the IANA timezone (pantry GET/expiring/edit, recommend form field -> state -> update_pantry);
+   server counts today AND the added date in that zone; responses carry as_of_date + timezone; the page reloads when
+   local midnight passes. Default (no zone) is UTC, so the eval and CI are unchanged. NOT done: the meal planner still
+   counts in UTC (it has no browser-originated timezone yet).
+ - Shelf-life seed data changed; it reaches a database on the next MCP server start (load_shelf_life runs then).
+   The demo fixture does not contain the changed rows, so the pantry content hash is unchanged.
+ - MY MISTAKE, FOUND AND FIXED: docs/SCOPE_AND_TRADEOFFS.md was committed EMPTY (0 bytes) in e9fffa0. In the MPO turn I
+   wrote it with open(p,'w').write(open(p).read()...), which truncates before it reads. Restored from 5b2cdc3 and the
+   "Photo formats" and "How expiry works" sections re-added. A scan of every tracked file found no other empty or
+   shrunken file. The safe order is: read into a variable, then open for writing.
+ - My first throw-out script clicked every button in the panel and threw out all 8 staged items at once (script
+   selector bug, not an app fault); redone with one click on one row.
+
+
+---------------------------------------------------------------------
+23. LOG CLEAN-UP, AND A LESSON (2026-12-12, after entry 22)
+---------------------------------------------------------------------
+ - Sections 1, 3 and 4 brought up to date (commits through 5f49108, test counts 1182 / 46, open items).
+ - The SCOPE_AND_TRADEOFFS.md truncation (entry 22) cost nothing permanent: restored from 5b2cdc3, 12,801 bytes, sections
+   in order: Architecture, Model/provider, Data scope, How expiry works, Photo formats, What the system refuses to claim,
+   Evaluation limitations, How ratings shape recommendations, Features that are present but shallow.
+ - Working rule going forward: never write open(p,'w').write(open(p).read()...). Read into a variable first.
+ - Provider calls in the expiry work: none (all verification used local servers and the database; no model calls).
+ - Verified live for entry 22 on a scratch copy (ports 8010/5199): printed date beside an estimate; derived date; edit form
+   with expiry controls; expired panel with 8 staged items (5 shown + "Show all 8"); one-click throw out; timezone
+   comparison UTC / America/New_York / Pacific/Kiritimati (10d, 10d, 9d for a printed 22 Dec date). The user's own
+   databases were not written; servers were stopped afterwards.
 
 
 ---------------------------------------------------------------------

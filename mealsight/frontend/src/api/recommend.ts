@@ -1,4 +1,5 @@
 import { apiRequest, apiRequestMultipart } from '@/api/client'
+import { clientTimezone } from '@/lib/timezone'
 import type { RecommendationAccepted, RecommendationSessionResponse } from '@/types/recommendation'
 
 export interface RecommendInput {
@@ -19,6 +20,8 @@ export async function postRecommend(
   if (input.audio) formData.set('audio', input.audio)
   if (input.text) formData.set('text', input.text)
   if (input.profile) formData.set('profile', input.profile)
+  // So "expiring soon" in the run counts days on the calendar the Pantry page shows.
+  formData.set('timezone', clientTimezone())
   return apiRequestMultipart<RecommendationAccepted>('/api/recommend', formData, signal)
 }
 

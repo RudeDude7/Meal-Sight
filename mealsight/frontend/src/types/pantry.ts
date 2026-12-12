@@ -2,6 +2,9 @@
 
 import type { Importance } from '@/types/matching'
 
+/** printed: typed from the pack. derived: made-on date plus a duration. estimated: a guess from a table. */
+export type ExpirySource = 'estimated' | 'printed' | 'derived'
+
 export type FreshnessFilter = 'expiring_soon' | 'fresh' | 'all'
 
 export type GrocerySection =
@@ -32,6 +35,12 @@ export interface PantryItem {
   added_date: string
   last_seen_date: string
   source: string
+  /** The date the countdown runs to, and where it came from (see mealsight/pantry/expiry.py). */
+  expiry_date: string | null
+  expiry_source: ExpirySource
+  manufactured_date: string | null
+  duration_value: number | null
+  duration_unit: string | null
 }
 
 export interface PantryChangeDetail {
@@ -79,6 +88,7 @@ export interface ExpiringItem {
   unit: string | null
   days_remaining: number
   suggested_action: string
+  expiry_source?: ExpirySource
 }
 
 export interface GroceryQuantity {
@@ -168,6 +178,12 @@ export interface PantryEditChanges {
   quantity?: number | null
   unit?: string | null
   category?: string
+  /** The date printed on the pack, YYYY-MM-DD; null returns the item to the shelf-life estimate. */
+  expiry_date?: string | null
+  /** A manufacture date plus how long it lasts (all three together; all null clears it). */
+  manufactured_date?: string | null
+  duration_value?: number | null
+  duration_unit?: string | null
 }
 
 /**

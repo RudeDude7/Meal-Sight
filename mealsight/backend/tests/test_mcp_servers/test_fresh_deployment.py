@@ -93,7 +93,8 @@ async def test_pantry_manager_server_works_from_a_fresh_directory_with_no_manual
     async with Client(pantry_mcp) as client:
         result = await client.call_tool("get_pantry", {})
 
-    assert result.data == {"items": [], "count": 0}
+    assert (result.data["items"], result.data["count"]) == ([], 0)
+    assert result.data["timezone"] == "UTC" and result.data["as_of_date"]
 
     # shelf_life_reference is local, no-network seed data — unlike
     # recipes, this one really is expected to be populated automatically

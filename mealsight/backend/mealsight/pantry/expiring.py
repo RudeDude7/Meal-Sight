@@ -8,6 +8,7 @@ this module only filters, sorts, and decides what to suggest.
 
 from __future__ import annotations
 
+from datetime import date
 from typing import Any
 
 from mealsight.config.settings import settings
@@ -16,14 +17,16 @@ from mealsight.pantry.models import ExpiringItem
 from mealsight.pantry.query import get_pantry
 from mealsight.pantry.shelf_life import CATEGORY_DEFAULTS
 
-_ALREADY_EXPIRED_ACTION = "already expired — verify and discard if spoiled"
+_ALREADY_EXPIRED_ACTION = "past its estimated shelf life — check it, and discard it if it has spoiled"
+_PAST_PRINTED_DATE_ACTION = "past the date on the pack — discard it"
 _USE_TODAY_ACTION = "use today"
 _FREEZE_ACTION = "freeze to extend"
 
 
-def _suggest_action(days_remaining: int, category: str) -> str:
+def _suggest_action(days_remaining: int, category: str, expiry_source: str = "estimated") -> str:
     if days_remaining < 0:
-        return _ALREADY_EXPIRED_ACTION
+        # A printed or derived date is the item's own; an estimate is a guess, and says so.
+        return _ALREADY_EXPIRED_ACTION if expiry_source == "estimated" else _PAST_PRINTED_DATE_ACTION
     if days_remaining <= 1:
         return _USE_TODAY_ACTION
 
@@ -38,7 +41,10 @@ def _suggest_action(days_remaining: int, category: str) -> str:
 
 
 async def flag_expiring(
-    days_threshold: int | None = None, pantry_db: Database | None = None
+    days_threshold: int | None = None,
+    pantry_db: Database | None = None,
+    timezone: str | None = None,
+    today: date | None = None,
 ) -> list[ExpiringItem]:
     """Returns every pantry item whose days_remaining is known and at or
     below days_threshold (settings.expiring_soon_days if not given),
@@ -48,11 +54,11 @@ async def flag_expiring(
     suggested_action rather than being folded into "use within N days".
 
     An empty pantry (or one with nothing meeting the threshold) returns
-    an empty list, not an error.
+    an empty list, not an error. `timezone` / `today` decide what "today" is, exactly as in get_pantry.
     """
     threshold = days_threshold if days_threshold is not None else settings.expiring_soon_days
 
-    items = await get_pantry(freshness_filter="all", pantry_db=pantry_db)
+    items = await get_pantry(freshness_filter="all", pantry_db=pantry_db, timezone=timezone, today=today)
 
     results: list[ExpiringItem] = []
     for item in items:
@@ -64,7 +70,8 @@ async def flag_expiring(
                 quantity=item.quantity,
                 unit=item.unit,
                 days_remaining=item.days_remaining,
-                suggested_action=_suggest_action(item.days_remaining, item.category),
+                suggested_action=_suggest_action(item.days_remaining, item.category, item.expiry_source),
+                expiry_source=item.expiry_source,
             )
         )
 

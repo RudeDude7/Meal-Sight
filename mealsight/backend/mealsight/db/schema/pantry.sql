@@ -17,7 +17,16 @@ CREATE TABLE IF NOT EXISTS pantry (
     estimated_shelf_days INTEGER,
     added_date TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
     last_seen_date TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-    source TEXT DEFAULT 'photo'
+    source TEXT DEFAULT 'photo',
+    -- Expiry. 'estimated' (the default) means expiry is added_date + estimated_shelf_days, a guess from a table.
+    -- 'printed' means the user typed the date on the packaging into expiry_date. 'derived' means the user gave a
+    -- manufactured_date and a duration (duration_value + duration_unit) and expiry_date was computed from them.
+    -- expiry_date is only meaningful for the last two; see mealsight/pantry/expiry.py.
+    expiry_date TEXT,
+    expiry_source TEXT NOT NULL DEFAULT 'estimated',
+    manufactured_date TEXT,
+    duration_value INTEGER,
+    duration_unit TEXT
 );
 
 CREATE TABLE IF NOT EXISTS shelf_life_reference (

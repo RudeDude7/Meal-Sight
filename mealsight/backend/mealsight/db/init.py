@@ -39,11 +39,37 @@ async def _table_names(db: Database) -> list[str]:
     return [row["name"] for row in rows]
 
 
+# Columns added to a table after databases already existed. CREATE TABLE IF NOT EXISTS leaves an
+# existing table alone, so a database created before a column was added gets it here, with the same
+# definition the schema file gives it. Idempotent: a column that is already there is skipped.
+_ADDED_COLUMNS: dict[str, dict[str, str]] = {
+    "pantry": {
+        "expiry_date": "TEXT",
+        "expiry_source": "TEXT NOT NULL DEFAULT 'estimated'",
+        "manufactured_date": "TEXT",
+        "duration_value": "INTEGER",
+        "duration_unit": "TEXT",
+    },
+}
+
+
+async def _add_missing_columns(db: Database) -> None:
+    for table, columns in _ADDED_COLUMNS.items():
+        existing = {row["name"] for row in await db.fetch_all(f"PRAGMA table_info({table})")}  # noqa: S608
+        if not existing:
+            continue  # this database has no such table (another database's schema)
+        for name, definition in columns.items():
+            if name not in existing:
+                await db.execute(f"ALTER TABLE {table} ADD COLUMN {name} {definition}")  # noqa: S608
+                logger.info("column_added", db=db.name, table=table, column=name)
+
+
 async def init_database(db: Database, schema_path: Path) -> SchemaInitResult:
     before = set(await _table_names(db))
 
     sql = schema_path.read_text()
     await db.executescript(sql)
+    await _add_missing_columns(db)
 
     after = await _table_names(db)
     created = sorted(set(after) - before)

@@ -6,26 +6,30 @@ Deterministic, no LLM calls.
 
 from __future__ import annotations
 
-from datetime import datetime
-from typing import Any
+from datetime import date
+from typing import Any, Literal
+from zoneinfo import ZoneInfo
 
 from mealsight.config.settings import settings
 from mealsight.db import get_pantry_db
 from mealsight.db.connection import Database
 from mealsight.matching.normalize import normalize_ingredient
 from mealsight.pantry._datetime_utils import parse_sqlite_timestamp
+from mealsight.pantry.expiry import days_until, estimated_expiry, resolve_timezone, today_in
 from mealsight.pantry.models import FreshnessFilter, PantryItem
 
 
-def _days_remaining(estimated_shelf_days: int | None, added_date: datetime, now: datetime) -> int | None:
-    if estimated_shelf_days is None:
-        return None
-    return estimated_shelf_days - (now.date() - added_date.date()).days
-
-
-def _row_to_item(row: Any, now: datetime) -> PantryItem:
+def _row_to_item(row: Any, today: date, tz: ZoneInfo) -> PantryItem:
     added_date = parse_sqlite_timestamp(row["added_date"])
     last_seen_date = parse_sqlite_timestamp(row["last_seen_date"])
+    source: Literal["estimated", "printed", "derived"] = "estimated"
+    stored = row["expiry_date"]
+    if row["expiry_source"] in ("printed", "derived") and stored:
+        source = row["expiry_source"]
+        expiry: date | None = date.fromisoformat(stored)
+    else:
+        expiry = estimated_expiry(added_date, row["estimated_shelf_days"], tz)
+    manufactured = row["manufactured_date"]
     return PantryItem(
         id=row["id"],
         name=row["name"],
@@ -34,10 +38,15 @@ def _row_to_item(row: Any, now: datetime) -> PantryItem:
         category=row["category"],
         freshness_status=row["freshness_status"],
         estimated_shelf_days=row["estimated_shelf_days"],
-        days_remaining=_days_remaining(row["estimated_shelf_days"], added_date, now),
+        days_remaining=days_until(expiry, today),
         added_date=added_date,
         last_seen_date=last_seen_date,
         source=row["source"],
+        expiry_date=expiry,
+        expiry_source=source,
+        manufactured_date=date.fromisoformat(manufactured) if manufactured and source == "derived" else None,
+        duration_value=row["duration_value"] if source == "derived" else None,
+        duration_unit=row["duration_unit"] if source == "derived" else None,
     )
 
 
@@ -46,6 +55,8 @@ async def get_pantry(
     freshness_filter: FreshnessFilter = "all",
     search: str | None = None,
     pantry_db: Database | None = None,
+    timezone: str | None = None,
+    today: date | None = None,
 ) -> list[PantryItem]:
     """Returns pantry items matching every given filter, each with
     days_remaining computed from estimated_shelf_days and added_date.
@@ -63,6 +74,11 @@ async def get_pantry(
     search matches as a case-insensitive substring against the item's
     stored (canonical) name, after running the search term through the
     same normalizer pantry names are stored under.
+
+    days_remaining counts calendar days from `today` to each item's expiry date. `today` is the current
+    date in `timezone` (an IANA name such as "America/New_York"; UTC when omitted), or the explicit date
+    given. The zone also decides which calendar day an item counts as having been added on, so an item
+    added at 9pm local time is one day old at 9pm the next day whichever zone the server runs in.
     """
     pantry_db = pantry_db or get_pantry_db()
 
@@ -77,11 +93,12 @@ async def get_pantry(
     query += " ORDER BY name"
 
     rows = await pantry_db.fetch_all(query, params)
-    now = datetime.utcnow()
+    tz = resolve_timezone(timezone)
+    today = today or today_in(tz)
 
     items: list[PantryItem] = []
     for row in rows:
-        item = _row_to_item(row, now)
+        item = _row_to_item(row, today, tz)
         if freshness_filter == "fresh" and item.freshness_status != "fresh":
             continue
         if freshness_filter == "expiring_soon" and (
@@ -93,6 +110,7 @@ async def get_pantry(
     return items
 
 
-def row_to_item(row: Any) -> PantryItem:
-    """One pantry row as a PantryItem with days_remaining computed against the current clock."""
-    return _row_to_item(row, datetime.utcnow())
+def row_to_item(row: Any, timezone: str | None = None, today: date | None = None) -> PantryItem:
+    """One pantry row as a PantryItem, counted against today's date in `timezone` (UTC when omitted)."""
+    tz = resolve_timezone(timezone)
+    return _row_to_item(row, today or today_in(tz), tz)

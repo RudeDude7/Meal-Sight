@@ -50,6 +50,8 @@ class MealSightState(TypedDict):
     # The browser's own preferences for this one request (user_intelligence.client_profile), laid over the
     # server profile by the merge node. Absent unless the request carried them.
     client_profile: NotRequired[dict[str, Any]]
+    # The viewer's IANA timezone: what "today" means when counting days to expiry (UTC when absent).
+    client_timezone: NotRequired[str]
     context_signals: NotRequired[dict[str, Any]]
     meal_history: NotRequired[list[dict[str, Any]]]
     recipe_candidates: NotRequired[list[dict[str, Any]]]

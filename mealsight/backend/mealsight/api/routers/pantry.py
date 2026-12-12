@@ -44,6 +44,12 @@ class PantryItemEditRequest(BaseModel):
     quantity: float | None = None
     unit: str | None = None
     category: str | None = None
+    # Expiry. Either the date printed on the pack (YYYY-MM-DD; null goes back to the shelf-life estimate),
+    # or a manufacture date plus how long it lasts. See mealsight/pantry/expiry.py.
+    expiry_date: str | None = None
+    manufactured_date: str | None = None
+    duration_value: int | None = None
+    duration_unit: str | None = None
 
 
 class PantryBulkDeleteRequest(BaseModel):
@@ -60,8 +66,16 @@ async def get_pantry(
     category: str | None = None,
     freshness_filter: str | None = None,
     search: str | None = None,
+    timezone: str | None = None,
 ) -> dict[str, Any]:
-    arguments = {"category": category, "freshness_filter": freshness_filter, "search": search}
+    """`timezone` (the viewer's IANA zone) decides what "today" is for days_remaining. The response says which
+    date and zone it counted from (as_of_date, timezone), so a page can show the date the numbers mean."""
+    arguments = {
+        "category": category,
+        "freshness_filter": freshness_filter,
+        "search": search,
+        "timezone": timezone,
+    }
     result = await manager.call_tool("pantry_manager", "get_pantry", arguments)
     return unwrap_mcp_result(result)
 
@@ -75,7 +89,7 @@ async def update_pantry(body: PantryUpdateRequest, manager: MCPManagerDep) -> di
 
 @router.get("/expiring")
 async def get_expiring_pantry_items(
-    manager: MCPManagerDep, days_threshold: int | None = None
+    manager: MCPManagerDep, days_threshold: int | None = None, timezone: str | None = None
 ) -> dict[str, Any]:
     """flag_expiring's own real suggested_action strings ("use today",
     "freeze to extend", ...) previously existed only as an MCP tool with
@@ -83,19 +97,23 @@ async def get_expiring_pantry_items(
     endpoint in this router, specifically so the frontend can render the
     backend's own real copy rather than a second, drift-prone
     reimplementation of _suggest_action's category-default table."""
-    result = await manager.call_tool("pantry_manager", "flag_expiring", {"days_threshold": days_threshold})
+    result = await manager.call_tool(
+        "pantry_manager", "flag_expiring", {"days_threshold": days_threshold, "timezone": timezone}
+    )
     return unwrap_mcp_result(result)
 
 
 @router.patch("/{item_id}")
 async def edit_pantry_item(
-    item_id: int, body: PantryItemEditRequest, manager: MCPManagerDep
+    item_id: int, body: PantryItemEditRequest, manager: MCPManagerDep, timezone: str | None = None
 ) -> dict[str, Any]:
     """Sets absolute values on one row (name, quantity, unit, category). PATCH /api/pantry, on the collection,
     stays add-only: it is for sightings, where "add this much more" is the right meaning."""
     changes = {field: getattr(body, field) for field in body.model_fields_set}
     result = await manager.call_tool(
-        "pantry_manager", "edit_pantry_item", {"item_id": item_id, "changes": changes}
+        "pantry_manager",
+        "edit_pantry_item",
+        {"item_id": item_id, "changes": changes, "timezone": timezone},
     )
     return unwrap_mcp_result(result)
 

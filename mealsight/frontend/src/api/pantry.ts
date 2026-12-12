@@ -1,4 +1,5 @@
 import { apiRequest } from '@/api/client'
+import { clientTimezone } from '@/lib/timezone'
 import type {
   ExpiringItem,
   FreshnessFilter,
@@ -20,6 +21,9 @@ export interface GetPantryParams {
 export interface PantryResponse {
   items: PantryItem[]
   count: number
+  /** The date days_remaining was counted from, and the zone it was counted in. */
+  as_of_date?: string
+  timezone?: string
 }
 
 /** GET /api/pantry */
@@ -27,7 +31,10 @@ export async function getPantry(
   params: GetPantryParams = {},
   signal?: AbortSignal,
 ): Promise<PantryResponse> {
-  return apiRequest<PantryResponse>('/api/pantry', { query: { ...params }, signal })
+  return apiRequest<PantryResponse>('/api/pantry', {
+    query: { ...params, timezone: clientTimezone() },
+    signal,
+  })
 }
 
 /** PATCH /api/pantry — add/update pantry items. */
@@ -46,6 +53,7 @@ export async function editPantryItem(
 ): Promise<PantryEditResult> {
   return apiRequest<PantryEditResult>(`/api/pantry/${itemId}`, {
     method: 'PATCH',
+    query: { timezone: clientTimezone() },
     body: changes,
     signal,
   })
@@ -82,7 +90,10 @@ export async function getExpiringPantryItems(
   signal?: AbortSignal,
 ): Promise<ExpiringPantryResponse> {
   return apiRequest<ExpiringPantryResponse>('/api/pantry/expiring', {
-    query: daysThreshold !== undefined ? { days_threshold: daysThreshold } : {},
+    query: {
+      ...(daysThreshold !== undefined ? { days_threshold: daysThreshold } : {}),
+      timezone: clientTimezone(),
+    },
     signal,
   })
 }

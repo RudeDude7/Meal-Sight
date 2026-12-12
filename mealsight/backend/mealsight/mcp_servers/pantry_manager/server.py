@@ -42,6 +42,7 @@ from mealsight.pantry import get_waste_stats as _get_waste_stats
 from mealsight.pantry import log_waste as _log_waste
 from mealsight.pantry import remove_items as _remove_items
 from mealsight.pantry import update_pantry as _update_pantry
+from mealsight.pantry.expiry import ExpiryInputError, resolve_timezone, today_in
 from mealsight.pantry.models import (
     FreshnessFilter,
     PantryItemInput,
@@ -113,6 +114,7 @@ async def get_pantry(
     category: str | None = None,
     freshness_filter: str | None = None,
     search: str | None = None,
+    timezone: str | None = None,
 ) -> dict[str, Any]:
     """Reads back what's currently believed to be in the pantry, with
     days_remaining computed per item. Use this to answer "what do I
@@ -131,10 +133,18 @@ async def get_pantry(
     search matches as a case-insensitive substring against each item's
     canonical (normalized) name.
 
+    timezone (an IANA name such as "America/New_York"; omit for UTC) decides what "today" is when counting
+    days_remaining, so a caller that shows the user a clock can make the two agree.
+
     Returns {"items": [{"id", "name", "quantity", "unit", "category",
     "freshness_status", "estimated_shelf_days", "days_remaining",
-    "added_date", "last_seen_date", "source"}, ...], "count": int}.
-    days_remaining is null when estimated_shelf_days itself is unknown.
+    "added_date", "last_seen_date", "source", "expiry_date",
+    "expiry_source" ("estimated" | "printed" | "derived"), "manufactured_date",
+    "duration_value", "duration_unit"}, ...], "count": int, "as_of_date": "YYYY-MM-DD", "timezone": str}.
+    days_remaining counts calendar days from as_of_date to expiry_date; it is null only for an estimate whose
+    estimated_shelf_days is unknown. expiry_source says whether expiry_date is the date on the pack the user
+    typed ("printed"), computed from a manufacture date plus a duration ("derived"), or a guess from the
+    shelf-life table ("estimated").
 
     Returns a structured {"error": "validation_error", ...} naming the
     accepted freshness_filter values if it isn't one of them.
@@ -146,14 +156,21 @@ async def get_pantry(
             accepted=list(_FRESHNESS_FILTERS),
         )
     try:
+        tz = resolve_timezone(timezone)
+    except ExpiryInputError as exc:
+        return validation_error("timezone", str(exc))
+    try:
         db = get_pantry_db()
+        today = today_in(tz)
         items = await _get_pantry(
             category=category,
             freshness_filter=freshness_filter or "all",  # type: ignore[arg-type]
             search=search,
             pantry_db=db,
+            timezone=timezone,
+            today=today,
         )
-        return pantry_items_to_dict(items)
+        return pantry_items_to_dict(items, as_of=today, timezone=tz.key)
     except Exception:
         logger.error("get_pantry_failed", exc_info=True, category=category, search=search)
         return internal_error()
@@ -198,11 +215,12 @@ async def remove_items(items: list[RemovalItem], recipe_name: str | None = None)
 
 
 @mcp.tool
-async def flag_expiring(days_threshold: int | None = None) -> dict[str, Any]:
+async def flag_expiring(days_threshold: int | None = None, timezone: str | None = None) -> dict[str, Any]:
     """Returns pantry items that need attention soon, sorted by urgency
     (already-expired items first), each with a suggested_action ("use
-    today", "freeze to extend", "already expired — verify and discard if
-    spoiled", or "use within N days"). Use this over get_pantry's
+    today", "freeze to extend", "past its estimated shelf life — check it, and
+    discard it if it has spoiled" (or "past the date on the pack — discard it" when the user typed
+    the date), or "use within N days"). Use this over get_pantry's
     "expiring_soon" filter whenever the goal is specifically "what
     should I use up" — this tool also sorts by urgency and explains what
     to do about each item, which get_pantry does not.
@@ -212,8 +230,10 @@ async def flag_expiring(days_threshold: int | None = None) -> dict[str, Any]:
     below this value. An item with unknown estimated shelf life is never
     included, since there's nothing to compare.
 
+    timezone (an IANA name; omit for UTC) decides what "today" is, as in get_pantry.
+
     Returns {"items": [{"name", "quantity", "unit", "days_remaining",
-    "suggested_action"}, ...], "count": int}. An empty pantry (or none
+    "suggested_action", "expiry_source"}, ...], "count": int}. An empty pantry (or none
     of it meeting the threshold) returns an empty list, not an error.
 
     Returns a structured {"error": "validation_error", ...} naming
@@ -225,8 +245,12 @@ async def flag_expiring(days_threshold: int | None = None) -> dict[str, Any]:
             f"days_threshold must be a positive integer, got {days_threshold}.",
         )
     try:
+        resolve_timezone(timezone)
+    except ExpiryInputError as exc:
+        return validation_error("timezone", str(exc))
+    try:
         db = get_pantry_db()
-        items = await _flag_expiring(days_threshold=days_threshold, pantry_db=db)
+        items = await _flag_expiring(days_threshold=days_threshold, pantry_db=db, timezone=timezone)
         return expiring_items_to_dict(items)
     except Exception:
         logger.error("flag_expiring_failed", exc_info=True, days_threshold=days_threshold)
@@ -384,15 +408,23 @@ async def get_waste_stats(time_range: str) -> dict[str, Any]:
 
 
 @mcp.tool
-async def edit_pantry_item(item_id: int, changes: dict[str, Any]) -> dict[str, Any]:
+async def edit_pantry_item(
+    item_id: int, changes: dict[str, Any], timezone: str | None = None
+) -> dict[str, Any]:
     """Edits one pantry row by its id, setting ABSOLUTE values (unlike update_pantry, which adds a quantity).
 
     changes may hold any of "name", "quantity", "unit", "category" and only the keys present are changed;
-    quantity may be null for "unknown". A new name is canonicalised exactly as a photo's would be (so
-    "meat look like ham or pork" renamed to "pork" is pork to the matcher, the shelf-life table and the
-    category rules), the category is re-derived from it unless one is given, and the shelf life re-estimated.
-    Renaming to a name another row already has MERGES the two rows; if both have a quantity in different
-    units that is a conflict and nothing changes.
+    quantity may be null for "unknown".
+
+    Expiry: {"expiry_date": "YYYY-MM-DD"} records the date printed on the pack. {"manufactured_date",
+    "duration_value", "duration_unit" (days|weeks|months|years)} records when it was made and how long it
+    lasts, and the expiry is computed from them. {"expiry_date": null} returns the item to the shelf-life
+    estimate. timezone (an IANA name; omit for UTC) decides what "today" is.
+
+    A new name is canonicalised exactly as a photo's would be (so "meat look like ham or pork" renamed to
+    "pork" is pork to the matcher, the shelf-life table and the category rules), the category is re-derived
+    from it unless one is given, and the shelf life re-estimated. Renaming to a name another row already has
+    MERGES the two rows; if both have a quantity in different units that is a conflict and nothing changes.
 
     Returns {"action": "updated"|"merged"|"unchanged", "previous_name", "typed_name", "name",
     "merged_into_id", "item": {...the row as get_pantry returns it...}}, or a structured not_found,
@@ -400,7 +432,8 @@ async def edit_pantry_item(item_id: int, changes: dict[str, Any]) -> dict[str, A
     """
     try:
         db = get_pantry_db()
-        return (await _edit_pantry_item(item_id, changes, pantry_db=db)).model_dump(mode="json")
+        result = await _edit_pantry_item(item_id, changes, pantry_db=db, timezone=timezone)
+        return result.model_dump(mode="json")
     except PantryEditError as exc:
         if exc.code == "not_found":
             return not_found_error("pantry_item", str(item_id))

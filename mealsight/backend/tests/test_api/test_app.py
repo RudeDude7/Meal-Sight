@@ -383,6 +383,53 @@ async def test_pantry_get_proxies_mcp_data() -> None:
     assert response.json() == {"items": [{"id": 1, "name": "onion"}], "count": 1}
 
 
+async def test_pantry_reads_pass_the_viewers_timezone_to_the_tools() -> None:
+    manager = FakeManager(
+        responses={
+            ("pantry_manager", "get_pantry"): ToolCallResult(
+                success=True,
+                data={"items": [], "count": 0, "as_of_date": "2026-12-12", "timezone": "Asia/Tokyo"},
+            ),
+            ("pantry_manager", "flag_expiring"): ToolCallResult(success=True, data={"items": [], "count": 0}),
+        }
+    )
+    async with running_client(manager) as (client, _manager):
+        pantry = await client.get("/api/pantry", params={"timezone": "Asia/Tokyo"})
+        await client.get("/api/pantry/expiring", params={"timezone": "Asia/Tokyo"})
+        await client.patch(
+            "/api/pantry/3", params={"timezone": "Asia/Tokyo"}, json={"expiry_date": "2026-12-30"}
+        )
+
+    assert pantry.json()["as_of_date"] == "2026-12-12", "the response says which date it counted from"
+    sent = {tool: args for _, tool, args in manager.calls}
+    assert sent["get_pantry"]["timezone"] == "Asia/Tokyo"
+    assert sent["flag_expiring"]["timezone"] == "Asia/Tokyo"
+    assert sent["edit_pantry_item"] == {
+        "item_id": 3,
+        "changes": {"expiry_date": "2026-12-30"},
+        "timezone": "Asia/Tokyo",
+    }
+
+
+async def test_recommend_hands_the_viewers_timezone_to_the_run_and_rejects_a_bad_one(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    seen: dict[str, Any] = {}
+
+    async def fake_run_recommendation(**kwargs: Any) -> dict[str, Any]:
+        seen.update(kwargs)
+        return {"final_response": "ok", "stream_messages": []}
+
+    monkeypatch.setattr(recommend_module, "run_recommendation", fake_run_recommendation)
+    async with running_client() as (client, _manager):
+        ok = await client.post("/api/recommend", data={"text": "dinner", "timezone": "America/New_York"})
+        await asyncio.sleep(0.1)
+        bad = await client.post("/api/recommend", data={"text": "dinner", "timezone": "Mars/Base"})
+
+    assert ok.status_code == 202 and seen["timezone"] == "America/New_York"
+    assert bad.status_code == 400 and "timezone" in bad.text
+
+
 async def test_pantry_delete_goes_by_id_and_needs_no_quantity() -> None:
     manager = FakeManager(
         responses={
@@ -456,9 +503,9 @@ async def test_pantry_edit_sends_only_the_fields_the_client_sent() -> None:
 
     assert renamed.status_code == 200 and cleared.status_code == 200
     calls = [args for _, t, args in manager.calls if t == "edit_pantry_item"]
-    assert calls[0] == {"item_id": 4, "changes": {"name": "pork"}}
+    assert calls[0] == {"item_id": 4, "changes": {"name": "pork"}, "timezone": None}
     # null means "unknown"; leaving a field out means "leave it".
-    assert calls[1] == {"item_id": 4, "changes": {"quantity": None}}
+    assert calls[1] == {"item_id": 4, "changes": {"quantity": None}, "timezone": None}
 
 
 async def test_pantry_edit_conflict_and_validation_map_to_409_and_400() -> None:

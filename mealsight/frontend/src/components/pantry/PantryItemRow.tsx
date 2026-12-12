@@ -6,22 +6,27 @@ import { Stamp } from '@/components/primitives/Stamp'
 import { Ticket } from '@/components/primitives/Ticket'
 import { Well } from '@/components/primitives/Well'
 import { PANTRY_CATEGORIES } from '@/lib/pantryCategories'
+import { describeExpiry, isExpired } from '@/lib/expiry'
 import { daysSinceLastSeen, isStale } from '@/lib/pantryStatus'
 import type { ExpiringItem, PantryEditChanges, PantryItem } from '@/types/pantry'
+
+type ExpiryMode = 'estimated' | 'printed' | 'derived'
+const DURATION_UNITS = ['days', 'weeks', 'months', 'years'] as const
 
 interface PantryItemRowProps {
   item: PantryItem
   /** Matched from GET /api/pantry/expiring by canonical name, when this item is on that list at all. */
   expiring: ExpiringItem | undefined
-  selected: boolean
-  onSelectedChange: (item: PantryItem, selected: boolean) => void
+  /** Omit both to render the row without a selection checkbox (the expired panel). */
+  selected?: boolean
+  onSelectedChange?: (item: PantryItem, selected: boolean) => void
   /** Sets absolute values on this row. Rejects with an ApiError whose message says what was wrong. */
   onEdit: (item: PantryItem, changes: PantryEditChanges) => Promise<void>
   onRemove: (item: PantryItem) => Promise<void>
   /**
-   * Logs the item as wasted (reason "expired") and deducts it from the pantry in the same call (api/waste.ts,
-   * mealsight.pantry.waste). log_waste's own insight text is the parent's concern: it always removes the full
-   * quantity, so this row unmounts the moment the parent reloads.
+   * Throws an expired item out in one click: logs it as wasted (reason "expired") and removes it through the
+   * existing log_waste tool (api/waste.ts, mealsight.pantry.waste). Its insight text is the parent's concern:
+   * the row unmounts the moment the parent reloads.
    */
   onWaste: (item: PantryItem) => Promise<void>
 }
@@ -37,6 +42,11 @@ function formatQuantity(item: PantryItem): string | null {
  * item with no Stamp. Expired and expiring come from the real backend list (GET /api/pantry/expiring), stale from
  * last_seen_date (src/lib/pantryStatus.ts).
  *
+ * The expiry line says where its date came from: a date typed from the pack is shown as a date with a "date on
+ * pack" Stamp; one worked out from a manufacture date shows both facts; an estimate is shown as "~5d left
+ * (estimated)" in the quiet tertiary colour with the date it assumes. "Throw out" is one click, because an
+ * expired item has already been judged; it goes through the existing log_waste tool.
+ *
  * "Edit" turns the row into a form for every field (name, quantity, unit, category) and saves absolute values. An
  * item whose quantity vision could not read shows "quantity unknown" instead of a blank, and can be given a
  * quantity or removed like any other. "Throw out" appears only on an EXPIRED item: it records WHY, which is what
@@ -45,7 +55,7 @@ function formatQuantity(item: PantryItem): string | null {
 export function PantryItemRow({
   item,
   expiring,
-  selected,
+  selected = false,
   onSelectedChange,
   onEdit,
   onRemove,
@@ -58,17 +68,27 @@ export function PantryItemRow({
   )
   const [unitDraft, setUnitDraft] = useState(item.unit ?? '')
   const [categoryDraft, setCategoryDraft] = useState(item.category)
+  const [expiryMode, setExpiryMode] = useState<ExpiryMode>(item.expiry_source)
+  const [printedDraft, setPrintedDraft] = useState(
+    item.expiry_source === 'printed' ? (item.expiry_date ?? '') : '',
+  )
+  const [madeDraft, setMadeDraft] = useState(item.manufactured_date ?? '')
+  const [durationValueDraft, setDurationValueDraft] = useState(
+    item.duration_value === null ? '' : String(item.duration_value),
+  )
+  const [durationUnitDraft, setDurationUnitDraft] = useState(item.duration_unit ?? 'months')
   const [saving, setSaving] = useState(false)
   const [editError, setEditError] = useState<string | null>(null)
   const [confirmingRemove, setConfirmingRemove] = useState(false)
   const [removing, setRemoving] = useState(false)
-  const [confirmingWaste, setConfirmingWaste] = useState(false)
   const [wasting, setWasting] = useState(false)
   const [actionError, setActionError] = useState<string | null>(null)
 
   const stale = isStale(item.last_seen_date)
-  const expired = expiring !== undefined && expiring.days_remaining < 0
-  const expiringSoon = expiring !== undefined && expiring.days_remaining >= 0
+  const expired = isExpired(item)
+  const expiringSoon = expiring !== undefined && !expired
+  const expiry = describeExpiry(item)
+  const onPack = item.expiry_source !== 'estimated'
   const busy = saving || removing || wasting
   const quantityText = formatQuantity(item)
 
@@ -77,6 +97,11 @@ export function PantryItemRow({
     setQuantityDraft(item.quantity === null ? '' : String(item.quantity))
     setUnitDraft(item.unit ?? '')
     setCategoryDraft(item.category)
+    setExpiryMode(item.expiry_source)
+    setPrintedDraft(item.expiry_source === 'printed' ? (item.expiry_date ?? '') : '')
+    setMadeDraft(item.manufactured_date ?? '')
+    setDurationValueDraft(item.duration_value === null ? '' : String(item.duration_value))
+    setDurationUnitDraft(item.duration_unit ?? 'months')
     setEditError(null)
     setEditing(true)
   }
@@ -92,6 +117,35 @@ export function PantryItemRow({
     if (quantity !== item.quantity) changes.quantity = quantity
     if ((unitDraft.trim() || null) !== item.unit) changes.unit = unitDraft.trim() || null
     if (categoryDraft !== item.category) changes.category = categoryDraft
+
+    // Expiry: only send what changed. "estimated" means "no date of my own", which clears a printed or derived one.
+    if (expiryMode === 'estimated') {
+      if (item.expiry_source !== 'estimated') changes.expiry_date = null
+    } else if (expiryMode === 'printed') {
+      if (!printedDraft) {
+        setEditError('Enter the expiry date printed on the pack, or choose "Estimated".')
+        return
+      }
+      if (item.expiry_source !== 'printed' || printedDraft !== item.expiry_date) {
+        changes.expiry_date = printedDraft
+      }
+    } else {
+      const duration = Number(durationValueDraft)
+      if (!madeDraft || !Number.isInteger(duration) || duration < 1) {
+        setEditError('Enter the date it was made and how long it lasts, as a whole number.')
+        return
+      }
+      const same =
+        item.expiry_source === 'derived' &&
+        madeDraft === item.manufactured_date &&
+        duration === item.duration_value &&
+        durationUnitDraft === item.duration_unit
+      if (!same) {
+        changes.manufactured_date = madeDraft
+        changes.duration_value = duration
+        changes.duration_unit = durationUnitDraft
+      }
+    }
     if (Object.keys(changes).length === 0) {
       setEditing(false)
       return
@@ -121,7 +175,7 @@ export function PantryItemRow({
     }
   }
 
-  async function handleConfirmWaste(): Promise<void> {
+  async function handleThrowOut(): Promise<void> {
     setWasting(true)
     setActionError(null)
     try {
@@ -130,7 +184,6 @@ export function PantryItemRow({
       setActionError(err instanceof ApiError ? err.message : 'Could not log this item as wasted.')
     } finally {
       setWasting(false)
-      setConfirmingWaste(false)
     }
   }
 
@@ -204,6 +257,76 @@ export function PantryItemRow({
               </Button>
             </div>
           </div>
+          <div className="flex flex-wrap items-end gap-3">
+            <label className="flex flex-col gap-1">
+              <span className="text-label text-ink-600">Expiry</span>
+              <select
+                value={expiryMode}
+                onChange={(event) => setExpiryMode(event.target.value as ExpiryMode)}
+                disabled={saving}
+                className={fieldClass}
+                aria-label={`Expiry source for ${item.name}`}
+              >
+                <option value="estimated">Estimated (a guess from a table)</option>
+                <option value="printed">Date printed on the pack</option>
+                <option value="derived">Made on a date, lasts a set time</option>
+              </select>
+            </label>
+            {expiryMode === 'printed' && (
+              <label className="flex flex-col gap-1">
+                <span className="text-label text-ink-600">Expiry date</span>
+                <input
+                  type="date"
+                  value={printedDraft}
+                  onChange={(event) => setPrintedDraft(event.target.value)}
+                  disabled={saving}
+                  className={`${fieldClass} font-mono`}
+                  aria-label={`Expiry date for ${item.name}`}
+                />
+              </label>
+            )}
+            {expiryMode === 'derived' && (
+              <>
+                <label className="flex flex-col gap-1">
+                  <span className="text-label text-ink-600">Made on</span>
+                  <input
+                    type="date"
+                    value={madeDraft}
+                    onChange={(event) => setMadeDraft(event.target.value)}
+                    disabled={saving}
+                    className={`${fieldClass} font-mono`}
+                    aria-label={`Manufacture date for ${item.name}`}
+                  />
+                </label>
+                <label className="flex flex-col gap-1">
+                  <span className="text-label text-ink-600">Lasts</span>
+                  <input
+                    type="number"
+                    min={1}
+                    step={1}
+                    value={durationValueDraft}
+                    onChange={(event) => setDurationValueDraft(event.target.value)}
+                    disabled={saving}
+                    className={`${fieldClass} w-20 font-mono`}
+                    aria-label={`Duration for ${item.name}`}
+                  />
+                </label>
+                <select
+                  value={durationUnitDraft}
+                  onChange={(event) => setDurationUnitDraft(event.target.value)}
+                  disabled={saving}
+                  className={fieldClass}
+                  aria-label={`Duration unit for ${item.name}`}
+                >
+                  {DURATION_UNITS.map((unit) => (
+                    <option key={unit} value={unit}>
+                      {unit}
+                    </option>
+                  ))}
+                </select>
+              </>
+            )}
+          </div>
           <p className="text-label text-steel-400">
             Renaming sets what the system treats this as: its category, shelf life and recipe
             matching follow the new name, and an item that already exists is merged into.
@@ -218,30 +341,44 @@ export function PantryItemRow({
     <Ticket padding="compact">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex items-start gap-3">
-          <input
-            type="checkbox"
-            checked={selected}
-            onChange={(event) => onSelectedChange(item, event.target.checked)}
-            disabled={busy}
-            className="mt-1.5 h-4 w-4 accent-ink-900"
-            aria-label={`Select ${item.name}`}
-          />
+          {onSelectedChange && (
+            <input
+              type="checkbox"
+              checked={selected}
+              onChange={(event) => onSelectedChange(item, event.target.checked)}
+              disabled={busy}
+              className="mt-1.5 h-4 w-4 accent-ink-900"
+              aria-label={`Select ${item.name}`}
+            />
+          )}
           <div className="flex flex-col gap-1">
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2">
               <span className="text-body-lg capitalize text-ink-900">{item.name}</span>
               {expired && <Stamp signal="negative">expired</Stamp>}
               {expiringSoon && <Stamp signal="active">expiring soon</Stamp>}
-              {!expiring && stale && <Stamp signal="info">unsure if still have</Stamp>}
+              {onPack && (
+                <Stamp signal="positive">
+                  {item.expiry_source === 'printed' ? 'date on pack' : 'from made date'}
+                </Stamp>
+              )}
+              {!expiring && !expired && stale && <Stamp signal="info">unsure if still have</Stamp>}
             </div>
-            <p className="text-label text-steel-400">
-              {item.category}
-              {item.days_remaining !== null
-                ? ` · ${item.days_remaining < 0 ? `${Math.abs(item.days_remaining)}d overdue` : `${item.days_remaining}d left`}`
-                : ''}
+            <p className="text-label text-steel-400">{item.category}</p>
+            {/* The expiry line says where the date came from: what the pack says, or a guess. */}
+            <p
+              className={['text-label', onPack ? 'font-mono text-ink-900' : 'text-steel-400'].join(
+                ' ',
+              )}
+              data-testid="expiry-line"
+              data-expiry-source={item.expiry_source}
+              title={expiry.hint ?? undefined}
+            >
+              {expiry.headline}
             </p>
+            {expiry.detail && <p className="text-label text-steel-400">{expiry.detail}</p>}
             {/* The backend's own real suggested_action copy, never rewritten here. */}
             {expiring && <p className="text-label text-ink-600">{expiring.suggested_action}</p>}
-            {!expiring && stale && (
+            {!expiring && !expired && stale && (
               <p className="text-label text-signal-info">
                 Not seen in the pantry for {daysSinceLastSeen(item.last_seen_date)} days — worth
                 checking it's still there.
@@ -258,42 +395,24 @@ export function PantryItemRow({
             <span className="font-mono text-label text-steel-400">quantity unknown</span>
           )}
 
-          {!confirmingWaste && !confirmingRemove && (
+          {!confirmingRemove && (
             <Button variant="ghost" onClick={startEditing} disabled={busy}>
               Edit
             </Button>
           )}
 
-          {expired && !confirmingWaste && !confirmingRemove && (
+          {expired && !confirmingRemove && (
             <Button
-              variant="ghost"
-              className="text-signal-negative hover:text-signal-negative"
-              onClick={() => setConfirmingWaste(true)}
+              variant="secondary"
+              className="border-signal-negative text-signal-negative hover:bg-signal-negative/10"
+              onClick={() => void handleThrowOut()}
+              disabled={busy}
             >
-              Throw out
+              {wasting ? 'Throwing out…' : 'Throw out'}
             </Button>
           )}
 
-          {confirmingWaste && (
-            <div className="flex items-center gap-2">
-              <span className="text-label text-ink-600">
-                Log as wasted (expired) and remove it?
-              </span>
-              <Button
-                variant="secondary"
-                className="border-signal-negative text-signal-negative hover:bg-signal-negative/10"
-                onClick={() => void handleConfirmWaste()}
-                disabled={wasting}
-              >
-                {wasting ? 'Logging…' : 'Yes, throw out'}
-              </Button>
-              <Button variant="ghost" onClick={() => setConfirmingWaste(false)} disabled={wasting}>
-                Cancel
-              </Button>
-            </div>
-          )}
-
-          {!confirmingWaste && !confirmingRemove ? (
+          {!confirmingRemove ? (
             <Button
               variant="ghost"
               className="text-signal-negative hover:text-signal-negative"
@@ -302,7 +421,7 @@ export function PantryItemRow({
             >
               Remove
             </Button>
-          ) : confirmingRemove ? (
+          ) : (
             <div className="flex items-center gap-2">
               <span className="text-label text-ink-600">Remove this item?</span>
               <Button
@@ -321,7 +440,7 @@ export function PantryItemRow({
                 Cancel
               </Button>
             </div>
-          ) : null}
+          )}
         </div>
       </div>
     </Ticket>

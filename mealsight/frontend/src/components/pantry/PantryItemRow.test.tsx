@@ -22,6 +22,11 @@ const ITEM: PantryItem = {
   added_date: '2026-12-10 12:00:00',
   last_seen_date: '2026-12-12 12:00:00',
   source: 'photo',
+  expiry_date: '2026-12-17',
+  expiry_source: 'estimated',
+  manufactured_date: null,
+  duration_value: null,
+  duration_unit: null,
 }
 
 let root: Root | undefined
@@ -165,5 +170,129 @@ describe('CurrentDateTime', () => {
     expect(text?.className).toContain('font-mono')
     expect(text?.textContent).toMatch(/\d{4} · \d{2}:\d{2}/)
     expect(el.querySelector('time')?.getAttribute('datetime')).toMatch(/^\d{4}-\d{2}-\d{2}T/)
+  })
+})
+
+describe('expiry display', () => {
+  const printed: PantryItem = {
+    ...ITEM,
+    expiry_source: 'printed',
+    expiry_date: '2026-12-14',
+    days_remaining: 2,
+  }
+
+  it('shows an estimate as a guess and a printed date as the pack’s date, visibly differently', () => {
+    const estimated = mount(row(ITEM))
+    const line = estimated.querySelector('[data-testid="expiry-line"]')
+    expect(line?.getAttribute('data-expiry-source')).toBe('estimated')
+    expect(line?.textContent).toBe('~5d left (estimated)')
+    // The explanation is a hover hint on a live estimate, not a second line on every row.
+    expect(line?.getAttribute('title')).toContain('Estimated Dec 17, 2026')
+    expect(estimated.textContent).not.toContain('Estimated Dec 17, 2026')
+    expect(estimated.textContent).not.toContain('date on pack')
+    act(() => root?.unmount())
+    container?.remove()
+
+    const el = mount(row(printed))
+    const printedLine = el.querySelector('[data-testid="expiry-line"]')
+    expect(printedLine?.getAttribute('data-expiry-source')).toBe('printed')
+    expect(printedLine?.textContent).toBe('Expires Dec 14, 2026 · 2d left')
+    expect(el.textContent).toContain('date on pack')
+    expect(el.textContent).not.toContain('estimated')
+  })
+
+  it('shows a derived date with the two facts it was worked out from', () => {
+    const el = mount(
+      row({
+        ...ITEM,
+        expiry_source: 'derived',
+        expiry_date: '2027-05-01',
+        days_remaining: 140,
+        manufactured_date: '2026-11-01',
+        duration_value: 6,
+        duration_unit: 'months',
+      }),
+    )
+    expect(el.textContent).toContain('Expires May 1, 2027 · 140d left')
+    expect(el.textContent).toContain('Made Nov 1, 2026, lasts 6 months')
+    expect(el.textContent).toContain('from made date')
+  })
+})
+
+describe('expired items', () => {
+  const expired: PantryItem = { ...ITEM, days_remaining: -3, expiry_date: '2026-12-09' }
+
+  it('throws out in one click: no confirmation step', async () => {
+    const onWaste = vi.fn(async () => undefined)
+    const el = mount(row(expired, { onWaste }))
+    expect(el.textContent).toContain('expired')
+    await act(async () => button(el, 'Throw out').click())
+    expect(onWaste).toHaveBeenCalledTimes(1)
+    expect(onWaste).toHaveBeenCalledWith(expect.objectContaining({ id: 7 }))
+  })
+
+  it('says why an expired estimate and an expired printed date are expired', () => {
+    const estimate = mount(row(expired))
+    expect(estimate.textContent).toContain('~3d overdue (estimated)')
+    expect(estimate.textContent).toContain('Estimated Dec 9, 2026, from a typical shelf life')
+    act(() => root?.unmount())
+    container?.remove()
+    const printed = mount(row({ ...expired, expiry_source: 'printed', expiry_date: '2026-12-09' }))
+    expect(printed.textContent).toContain('Expired Dec 9, 2026 · 3d overdue')
+  })
+
+  it('has no throw out button on an item that is not expired', () => {
+    const el = mount(row(ITEM))
+    expect([...el.querySelectorAll('button')].some((b) => b.textContent === 'Throw out')).toBe(
+      false,
+    )
+  })
+})
+
+describe('editing the expiry', () => {
+  it('records the date printed on the pack', async () => {
+    const onEdit = vi.fn(async (_item: PantryItem, _changes: PantryEditChanges) => undefined)
+    const el = mount(row(ITEM, { onEdit }))
+    act(() => button(el, 'Edit').click())
+    type(el, `Expiry source for ${ITEM.name}`, 'printed')
+    type(el, `Expiry date for ${ITEM.name}`, '2026-12-14')
+    await act(async () => button(el, 'Save').click())
+    expect(onEdit.mock.calls[0]?.[1]).toEqual({ expiry_date: '2026-12-14' })
+  })
+
+  it('records a manufacture date and how long it lasts', async () => {
+    const onEdit = vi.fn(async (_item: PantryItem, _changes: PantryEditChanges) => undefined)
+    const el = mount(row(ITEM, { onEdit }))
+    act(() => button(el, 'Edit').click())
+    type(el, `Expiry source for ${ITEM.name}`, 'derived')
+    type(el, `Manufacture date for ${ITEM.name}`, '2026-11-01')
+    type(el, `Duration for ${ITEM.name}`, '6')
+    type(el, `Duration unit for ${ITEM.name}`, 'months')
+    await act(async () => button(el, 'Save').click())
+    expect(onEdit.mock.calls[0]?.[1]).toEqual({
+      manufactured_date: '2026-11-01',
+      duration_value: 6,
+      duration_unit: 'months',
+    })
+  })
+
+  it('goes back to the estimate by clearing the date', async () => {
+    const onEdit = vi.fn(async (_item: PantryItem, _changes: PantryEditChanges) => undefined)
+    const printed: PantryItem = { ...ITEM, expiry_source: 'printed', expiry_date: '2026-12-14' }
+    const el = mount(row(printed, { onEdit }))
+    act(() => button(el, 'Edit').click())
+    type(el, `Expiry source for ${ITEM.name}`, 'estimated')
+    await act(async () => button(el, 'Save').click())
+    expect(onEdit.mock.calls[0]?.[1]).toEqual({ expiry_date: null })
+  })
+
+  it('asks for the date instead of sending an empty one', async () => {
+    const onEdit = vi.fn(async () => undefined)
+    const el = mount(row(ITEM, { onEdit }))
+    act(() => button(el, 'Edit').click())
+    type(el, `Expiry source for ${ITEM.name}`, 'printed')
+    await act(async () => button(el, 'Save').click())
+    expect(onEdit).not.toHaveBeenCalled()
+    expect(el.textContent).toContain('Enter the expiry date printed on the pack')
   })
 })

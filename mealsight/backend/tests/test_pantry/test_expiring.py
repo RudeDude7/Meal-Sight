@@ -51,7 +51,7 @@ async def test_already_expired_item_gets_a_distinct_action(pantry_db: Database) 
     results = await flag_expiring(days_threshold=3, pantry_db=pantry_db)
 
     assert len(results) == 1
-    assert "expired" in results[0].suggested_action
+    assert "past its estimated shelf life" in results[0].suggested_action
 
 
 async def test_item_expiring_today_or_tomorrow_says_use_today(pantry_db: Database) -> None:

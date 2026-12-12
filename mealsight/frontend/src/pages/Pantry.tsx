@@ -14,11 +14,13 @@ import { PageError } from '@/components/common/PageError'
 import { PageLoading } from '@/components/common/PageLoading'
 import { Button } from '@/components/primitives/Button'
 import { EmptyState } from '@/components/primitives/EmptyState'
+import { Stamp } from '@/components/primitives/Stamp'
 import { Ticket } from '@/components/primitives/Ticket'
 import { AddPantryItemForm } from '@/components/pantry/AddPantryItemForm'
 import { CurrentDateTime } from '@/components/pantry/CurrentDateTime'
 import { PantryItemRow } from '@/components/pantry/PantryItemRow'
 import { WhatCanIMake } from '@/components/pantry/WhatCanIMake'
+import { isExpired } from '@/lib/expiry'
 import { isStale } from '@/lib/pantryStatus'
 import type {
   ExpiringItem,
@@ -104,6 +106,9 @@ export function Pantry() {
   const [selected, setSelected] = useState<Set<number>>(new Set())
   const [confirmingBulk, setConfirmingBulk] = useState(false)
   const [bulkDeleting, setBulkDeleting] = useState(false)
+  const [showAllExpired, setShowAllExpired] = useState(false)
+  const [confirmingThrowAll, setConfirmingThrowAll] = useState(false)
+  const [throwingAll, setThrowingAll] = useState(false)
   const [notice, setNotice] = useState<Notice | null>(null)
 
   const load = useCallback(async () => {
@@ -149,20 +154,57 @@ export function Pantry() {
     await load()
   }
 
-  async function handleWasteItem(item: PantryItem): Promise<void> {
-    // The full quantity, not a partial one: "throw out" on an expired
-    // row means the whole thing is gone, the same way this page's own
-    // Remove already treats a delete as "all of it" (deletePantryItem
-    // resolves to remove_items with the item's full current quantity).
+  /**
+   * Logs one item as expired waste and removes it, through the existing log_waste tool: the full quantity,
+   * the same way Remove treats a delete as "all of it". Returns log_waste's own insight text, if any.
+   */
+  async function throwOut(item: PantryItem): Promise<string | null> {
     const result = await logWaste({
       item_name: item.name,
       quantity_wasted: item.quantity ?? 0,
       unit: item.unit,
       reason: 'expired',
     })
-    setWasteInsight(result.insight)
     // A row with no quantity has nothing to deduct, so the waste log leaves it in place: remove it by id.
     if (!result.removal.deleted) await deletePantryItems([item.id])
+    return result.insight
+  }
+
+  async function handleWasteItem(item: PantryItem): Promise<void> {
+    const insight = await throwOut(item)
+    setWasteInsight(insight)
+    setNotice({ tone: 'info', text: `Threw out ${item.name} and logged it as wasted (expired).` })
+    await load()
+  }
+
+  async function handleThrowOutAll(): Promise<void> {
+    setThrowingAll(true)
+    setNotice(null)
+    const failed: string[] = []
+    let insight: string | null = null
+    for (const item of expiredItems) {
+      try {
+        insight = (await throwOut(item)) ?? insight
+      } catch {
+        failed.push(item.name)
+      }
+    }
+    setWasteInsight(insight)
+    const done = expiredItems.length - failed.length
+    setNotice(
+      failed.length === 0
+        ? {
+            tone: 'info',
+            text: `Threw out ${done} expired ${done === 1 ? 'item' : 'items'} and logged them as wasted.`,
+          }
+        : {
+            tone: 'negative',
+            text: `Threw out ${done} of ${expiredItems.length} expired items. These could not be thrown out and are still here:`,
+            lines: failed,
+          },
+    )
+    setConfirmingThrowAll(false)
+    setThrowingAll(false)
     await load()
   }
 
@@ -232,7 +274,7 @@ export function Pantry() {
 
   const expiringByName = new Map(expiring.map((item) => [canonicalKey(item.name), item]))
 
-  const sortedItems = [...(items ?? [])].sort((a, b) => {
+  const allSorted = [...(items ?? [])].sort((a, b) => {
     const aExpiring = expiringByName.get(canonicalKey(a.name))
     const bExpiring = expiringByName.get(canonicalKey(b.name))
     const aStale = !aExpiring && isStale(a.last_seen_date)
@@ -246,6 +288,16 @@ export function Pantry() {
     return a.name.localeCompare(b.name)
   })
 
+  // Expired items get their own panel above the list, most overdue first, and are not mixed into it: a pantry
+  // with many of them would be unreadable otherwise, but a panel (with a count in the header) is above the
+  // fold, so they are not hidden either.
+  const expiredItems = allSorted
+    .filter(isExpired)
+    .sort((a, b) => (a.days_remaining ?? 0) - (b.days_remaining ?? 0))
+  const sortedItems = allSorted.filter((item) => !isExpired(item))
+  const EXPIRED_PREVIEW = 5
+  const visibleExpired = showAllExpired ? expiredItems : expiredItems.slice(0, EXPIRED_PREVIEW)
+
   const allSelected = sortedItems.length > 0 && sortedItems.every((item) => selected.has(item.id))
   const someSelected = selected.size > 0 && !allSelected
   const selectedNames = sortedItems.filter((item) => selected.has(item.id)).map((item) => item.name)
@@ -254,7 +306,7 @@ export function Pantry() {
     <section className="rounded-sm bg-paper-raised p-8">
       <div className="flex flex-wrap items-baseline justify-between gap-2">
         <h1 className="text-title text-ink-900">Pantry</h1>
-        <CurrentDateTime />
+        <CurrentDateTime onDayChange={() => void load()} />
       </div>
 
       {notice && (
@@ -300,14 +352,89 @@ export function Pantry() {
         </div>
       )}
 
-      {sortedItems.length === 0 ? (
+      {expiredItems.length > 0 && (
+        <div className="mt-6" data-testid="expired-panel">
+          <Ticket padding="compact" className="border-signal-negative">
+            <div className="flex flex-wrap items-start justify-between gap-3">
+              <div className="flex flex-col gap-1">
+                <div className="flex items-center gap-2">
+                  <h2 className="text-heading text-ink-900">Expired</h2>
+                  <Stamp signal="negative">{`${expiredItems.length} ${expiredItems.length === 1 ? 'item' : 'items'}`}</Stamp>
+                </div>
+                <p className="text-label text-ink-600">
+                  Past the date on the pack, or past their estimated shelf life. Throwing one out
+                  logs it as waste and removes it. If an estimate is wrong, edit the item and set
+                  the date from the pack instead.
+                </p>
+              </div>
+              {!confirmingThrowAll ? (
+                <Button
+                  variant="secondary"
+                  className="border-signal-negative text-signal-negative hover:bg-signal-negative/10"
+                  onClick={() => setConfirmingThrowAll(true)}
+                  disabled={expiredItems.length < 2}
+                >
+                  {`Throw out all ${expiredItems.length}`}
+                </Button>
+              ) : (
+                <div className="flex items-center gap-2">
+                  <span className="text-label text-ink-600">
+                    {`Log all ${expiredItems.length} as wasted and remove them?`}
+                  </span>
+                  <Button
+                    variant="secondary"
+                    className="border-signal-negative text-signal-negative hover:bg-signal-negative/10"
+                    onClick={() => void handleThrowOutAll()}
+                    disabled={throwingAll}
+                  >
+                    {throwingAll ? 'Throwing out…' : `Yes, throw out ${expiredItems.length}`}
+                  </Button>
+                  <Button
+                    variant="ghost"
+                    onClick={() => setConfirmingThrowAll(false)}
+                    disabled={throwingAll}
+                  >
+                    Cancel
+                  </Button>
+                </div>
+              )}
+            </div>
+
+            <div className="mt-4 flex flex-col gap-3">
+              {visibleExpired.map((item) => (
+                <PantryItemRow
+                  key={item.id}
+                  item={item}
+                  expiring={expiringByName.get(canonicalKey(item.name))}
+                  onEdit={handleEdit}
+                  onRemove={handleRemove}
+                  onWaste={handleWasteItem}
+                />
+              ))}
+            </div>
+            {expiredItems.length > EXPIRED_PREVIEW && (
+              <div className="mt-3">
+                <Button variant="ghost" onClick={() => setShowAllExpired((current) => !current)}>
+                  {showAllExpired ? 'Show fewer' : `Show all ${expiredItems.length} expired items`}
+                </Button>
+              </div>
+            )}
+          </Ticket>
+        </div>
+      )}
+
+      {sortedItems.length === 0 && expiredItems.length > 0 && (
+        <p className="mt-6 text-body-lg text-ink-600">Nothing else is in your pantry right now.</p>
+      )}
+
+      {sortedItems.length === 0 && expiredItems.length === 0 ? (
         <div className="mt-6">
           <EmptyState
             illustration="fridge"
             message="Your pantry is empty. Add a photo of your fridge or shelves to get started."
           />
         </div>
-      ) : (
+      ) : sortedItems.length > 0 ? (
         <>
           <div className="mt-6 flex flex-wrap items-center justify-between gap-3">
             <label className="flex items-center gap-3 text-body-lg text-ink-900">
@@ -396,7 +523,7 @@ export function Pantry() {
             ))}
           </div>
         </>
-      )}
+      ) : null}
 
       <div className="mt-8">
         <AddPantryItemForm onAdd={handleAdd} />

@@ -6,6 +6,7 @@ returns instead of letting an exception escape.
 
 from __future__ import annotations
 
+from datetime import date
 from typing import Any
 
 from mealsight.mcp_servers.errors import conflict_error, internal_error, not_found_error, validation_error
@@ -43,11 +44,19 @@ def pantry_update_result_to_dict(result: PantryUpdateResult) -> dict[str, Any]:
     return result.model_dump(mode="json")
 
 
-def pantry_items_to_dict(items: list[PantryItem]) -> dict[str, Any]:
+def pantry_items_to_dict(
+    items: list[PantryItem], as_of: date | None = None, timezone: str | None = None
+) -> dict[str, Any]:
     """Shape: {"items": [{"id", "name", "quantity", "unit", "category",
     "freshness_status", "estimated_shelf_days", "days_remaining",
     "added_date", "last_seen_date", "source"}, ...], "count": int}."""
-    return {"items": [item.model_dump(mode="json") for item in items], "count": len(items)}
+    result: dict[str, Any] = {"items": [item.model_dump(mode="json") for item in items], "count": len(items)}
+    if as_of is not None:
+        # The date days_remaining was counted from, and the zone it was counted in: lets a page show the
+        # same date the numbers mean.
+        result["as_of_date"] = as_of.isoformat()
+        result["timezone"] = timezone
+    return result
 
 
 def removal_result_to_dict(result: RemovalResult) -> dict[str, Any]:

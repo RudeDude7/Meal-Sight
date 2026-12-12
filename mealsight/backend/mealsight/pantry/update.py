@@ -100,7 +100,7 @@ async def update_pantry(
     for item in items:
         canonical = resolve_canonical(normalize_ingredient(item.name), synonym_map)
         existing = await pantry_db.fetch_one(
-            "SELECT id, quantity, estimated_shelf_days, added_date, freshness_status "
+            "SELECT id, quantity, estimated_shelf_days, added_date, freshness_status, expiry_source "
             "FROM pantry WHERE name = ?",
             (canonical,),
         )
@@ -108,7 +108,11 @@ async def update_pantry(
         if existing is not None:
             added = parse_sqlite_timestamp(existing["added_date"])
             age_days = (datetime.utcnow().date() - added.date()).days
-            if _record_contradicted_by_sighting(age_days, existing["estimated_shelf_days"], item):
+            # A photo seeing the item "fresh" can contradict a GUESSED shelf life; it cannot contradict a
+            # date the user read off the pack, so a printed or derived expiry is never restarted by one.
+            if existing["expiry_source"] == "estimated" and _record_contradicted_by_sighting(
+                age_days, existing["estimated_shelf_days"], item
+            ):
                 # The stored batch is past its shelf life and this photo
                 # shows the item fresh: the row now describes the new
                 # sighting, so the clock restarts and the old (presumed

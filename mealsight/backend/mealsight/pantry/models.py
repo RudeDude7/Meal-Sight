@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from datetime import datetime
+from datetime import date, datetime
 from typing import Literal
 
 from pydantic import BaseModel, ConfigDict
@@ -34,8 +34,13 @@ class PantryItemInput(BaseModel):
 
 class PantryItem(BaseModel):
     """One row of the pantry table, as returned by get_pantry.
-    days_remaining is computed from estimated_shelf_days and added_date —
-    None when estimated_shelf_days itself is unknown."""
+
+    expiry_date is the date the item is counted down to, and expiry_source says where it came from:
+    "printed" (the user typed the date on the packaging), "derived" (computed from the manufactured_date
+    and duration the user gave) or "estimated" (the day it was added plus estimated_shelf_days, a guess
+    from a table). days_remaining is whole calendar days from today (in the zone the caller asked for)
+    to expiry_date: None only when it is an
+    estimate and estimated_shelf_days itself is unknown."""
 
     model_config = ConfigDict(frozen=True)
 
@@ -50,6 +55,11 @@ class PantryItem(BaseModel):
     added_date: datetime
     last_seen_date: datetime
     source: str
+    expiry_date: date | None = None
+    expiry_source: Literal["estimated", "printed", "derived"] = "estimated"
+    manufactured_date: date | None = None
+    duration_value: int | None = None
+    duration_unit: str | None = None
 
 
 class PantryChangeDetail(BaseModel):
@@ -140,6 +150,7 @@ class ExpiringItem(BaseModel):
     unit: str | None
     days_remaining: int
     suggested_action: str
+    expiry_source: Literal["estimated", "printed", "derived"] = "estimated"
 
 
 class MissingIngredientInput(BaseModel):

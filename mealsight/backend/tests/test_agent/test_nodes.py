@@ -2656,3 +2656,25 @@ async def test_expiring_item_flag_is_canonical_on_both_sides_and_still_distingui
         }
         result = await match_rank(state, _fake_runtime(mcp))
         assert result["matched_recipes"][0]["uses_expiring_ingredient"] is expected, expiring
+
+
+async def test_update_pantry_counts_expiry_in_the_viewers_timezone_when_the_request_has_one() -> None:
+    mcp = FakeMCP(
+        {
+            ("pantry_manager", "flag_expiring"): ToolCallResult(success=True, data={"items": [], "count": 0}),
+            ("pantry_manager", "get_pantry"): ToolCallResult(success=True, data={"items": [], "count": 0}),
+        }
+    )
+    await update_pantry({"stream_messages": [], "client_timezone": "America/New_York"}, _runtime(mcp))
+    sent = {tool: args for _, tool, args in mcp.calls}
+    assert sent["flag_expiring"] == {"timezone": "America/New_York"}
+    assert sent["get_pantry"] == {"timezone": "America/New_York"}
+
+    plain = FakeMCP(
+        {
+            ("pantry_manager", "flag_expiring"): ToolCallResult(success=True, data={"items": [], "count": 0}),
+            ("pantry_manager", "get_pantry"): ToolCallResult(success=True, data={"items": [], "count": 0}),
+        }
+    )
+    await update_pantry({"stream_messages": []}, _runtime(plain))
+    assert {tool: args for _, tool, args in plain.calls}["flag_expiring"] == {}, "no zone: UTC, as before"

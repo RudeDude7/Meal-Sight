@@ -156,3 +156,20 @@ which is the pinned, hashed reference corpus. The right home is a per-user alias
 
 **What a fix would involve:** a `pantry_aliases(raw_name, canonical_name)` table written by `edit_pantry_item` on a rename,
 read by `update_pantry` and `analyze_fridge_photo`, plus a way to list and undo aliases.
+
+## 8. Sealed and opened shelf lives share one default (16 reference rows)
+
+**Description:** Found while auditing the shelf-life table for produce (2026-12-12). 39 reference rows have both a
+refrigerated and a pantry figure, and `resolve_shelf_life` always takes the refrigerated one first. For 16 of them the
+two figures describe different things, not different shelves: the pantry figure is for an unsealed can or jar and the
+refrigerated one for the same food once opened. Examples: baked beans (5 refrigerated, 730 pantry), coconut milk (5 and
+730), passata (5 and 365), tomato puree (10 and 730), curry pastes (30 and 365). A sealed can of baked beans is therefore
+given 5 days and shown as expired within a week of being added.
+
+**Why deferred:** the fix is a modelling decision, not a data tweak. The system does not know whether something is open,
+and a printed date (the new expiry model) is the right answer for packaged food: it is exactly what a user should enter
+for a can. Choosing "sealed" as the default would instead hide real spoilage for opened items.
+
+**What a fix would involve:** either ask once ("sealed or opened?") for items in these categories and store it, or default
+canned and jarred items to the pantry figure and show the opened figure only after the user says it was opened. Until
+then the practical answer is to set the date from the pack on any canned or jarred item.

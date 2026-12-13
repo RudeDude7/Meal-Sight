@@ -3,6 +3,8 @@ get_grocery_list."""
 
 from __future__ import annotations
 
+import pytest
+
 from mealsight.db.connection import Database
 from mealsight.pantry.grocery import (
     STAPLE_ITEMS,
@@ -236,3 +238,72 @@ async def test_set_grocery_item_checked_marks_the_item(pantry_db: Database) -> N
     reloaded = await get_grocery_list(list_id=created.id, pantry_db=pantry_db)
     assert reloaded is not None
     assert reloaded.sections[0].items[0].checked is True
+
+
+@pytest.mark.parametrize("staple", sorted(STAPLE_ITEMS))
+async def test_every_staple_reaches_the_list_flagged_not_dropped(pantry_db: Database, staple: str) -> None:
+    """A staple is flagged to verify; it is never removed. A user with none of it must see it."""
+    await _seed_shelf_life(pantry_db)
+    recipes = [
+        _recipe(
+            "1",
+            "Recipe A",
+            [MissingIngredientInput(name=staple, quantity=None, unit=None, importance="important")],
+        )
+    ]
+
+    result = await create_grocery_list(recipes, pantry_db=pantry_db, synonym_map={})
+
+    items = {item.name: item for section in result.sections for item in section.items}
+    assert staple in items
+    assert items[staple].is_staple is True
+    assert items[staple].verify_note is not None
+    assert items[staple].covered_note is None
+
+
+async def test_a_covered_line_keeps_its_note_only_when_every_recipe_has_it_covered(
+    pantry_db: Database,
+) -> None:
+    await _seed_shelf_life(pantry_db)
+    note = "Covered by the olive oil in your pantry (3:4)."
+
+    def line(covered: str | None) -> MissingIngredientInput:
+        return MissingIngredientInput(
+            name="butter", quantity=None, unit=None, importance="important", covered_note=covered
+        )
+
+    both_covered = await create_grocery_list(
+        [_recipe("1", "A", [line(note)]), _recipe("2", "B", [line(note)])],
+        pantry_db=pantry_db,
+        synonym_map={},
+    )
+    one_truly_missing = await create_grocery_list(
+        [_recipe("1", "A", [line(note)]), _recipe("2", "B", [line(None)])],
+        pantry_db=pantry_db,
+        synonym_map={},
+    )
+
+    only = [i for s in both_covered.sections for i in s.items]
+    assert [i.covered_note for i in only] == [note]
+    mixed = [i for s in one_truly_missing.sections for i in s.items]
+    assert [i.covered_note for i in mixed] == [None]
+
+
+async def test_flour_keeps_its_staple_flag_after_synonym_resolution(pantry_db: Database) -> None:
+    """The synonym table turns "flour" into "all purpose flour"; the flag must survive that."""
+    await _seed_shelf_life(pantry_db)
+    recipes = [
+        _recipe(
+            "1",
+            "Pierogi",
+            [MissingIngredientInput(name="Flour", quantity=None, unit=None, importance="important")],
+        )
+    ]
+
+    result = await create_grocery_list(
+        recipes, pantry_db=pantry_db, synonym_map={"flour": "all purpose flour"}
+    )
+
+    item = next(i for section in result.sections for i in section.items)
+    assert item.name == "all purpose flour"
+    assert item.is_staple is True and item.verify_note is not None

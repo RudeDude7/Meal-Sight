@@ -126,3 +126,10 @@ export interface ReverseSearchResults {
   results: ReverseMatchedRecipe[]
   total_matched: number
 }
+
+/** GET /api/recipes/{id}/scaled: a recipe rebuilt at a serving count. Carries nothing about a pantry. */
+export interface ScaledRecipeResponse {
+  recipe: RecipeDetail
+  scaled: ScaledRecipe
+  nutrition: NutritionResult | null
+}

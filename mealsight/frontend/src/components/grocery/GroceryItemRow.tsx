@@ -45,6 +45,7 @@ export function GroceryItemRow({ item, checked, onToggle }: GroceryItemRowProps)
         {item.is_staple && item.verify_note && (
           <p className="text-label text-signal-info">{item.verify_note}</p>
         )}
+        {item.covered_note && <p className="text-label text-signal-info">{item.covered_note}</p>}
       </div>
     </li>
   )

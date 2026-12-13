@@ -61,7 +61,7 @@ async def test_create_grocery_list_schema_shows_nested_recipe_shape(mcp_client: 
     assert set(recipe_props) == {"recipe_id", "recipe_name", "missing_ingredients"}
 
     ingredient_props = recipe_props["missing_ingredients"]["items"]["properties"]
-    assert set(ingredient_props) == {"name", "quantity", "unit", "importance"}
+    assert set(ingredient_props) == {"name", "quantity", "unit", "importance", "covered_note"}
 
 
 async def test_update_pantry_description_states_it_adds_and_never_deletes(mcp_client: Client[Any]) -> None:

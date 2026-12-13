@@ -176,6 +176,9 @@ class MissingIngredientInput(BaseModel):
     quantity: float | None
     unit: str | None
     importance: Importance
+    # Set when the pantry already covers this line by a substitute or a less specific form, so
+    # the line is on the list to be seen, not because the user has none of it. None = truly missing.
+    covered_note: str | None = None
 
 
 class RecipeMissingIngredients(BaseModel):
@@ -214,6 +217,9 @@ class GroceryListItem(BaseModel):
     is_staple: bool
     verify_note: str | None
     checked: bool = False
+    # Present only when EVERY recipe that needs this line has it covered by a substitute or a less
+    # specific pantry item. One recipe with none of it makes the line plainly missing: no note.
+    covered_note: str | None = None
 
 
 class GroceryListSection(BaseModel):

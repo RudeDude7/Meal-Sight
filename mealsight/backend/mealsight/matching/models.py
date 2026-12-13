@@ -19,6 +19,10 @@ class MatchedItem(BaseModel):
 
     name: str
     importance: Importance
+    # The recipe's own spelling of this line ("Flour"), before synonym resolution turned it into
+    # the canonical name above ("all purpose flour"). Lets a caller line a matched item back up
+    # with the recipe's printed ingredient list, which only has the recipe's own spelling.
+    recipe_name: str | None = None
 
 
 class SubstitutableItem(BaseModel):

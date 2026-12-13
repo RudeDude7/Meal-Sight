@@ -81,10 +81,15 @@ def _build_matched_ingredients(
     noodle"). Returns [] whenever either input is missing — a caller
     that can't build this list gets nothing to show, not a guess."""
     matched_items = (matched_entry or {}).get("matched_items") or []
+    # Both spellings: the canonical name ("all purpose flour") and the recipe's own line ("Flour"),
+    # since the scaled recipe only carries the recipe's own spelling and a synonym can map the two
+    # apart. Without the second, an ingredient the user HAS would be listed as missing.
     matched_names = {
-        normalize_ingredient(item["name"])
+        normalize_ingredient(str(name))
         for item in matched_items
-        if isinstance(item, dict) and item.get("name")
+        if isinstance(item, dict)
+        for name in (item.get("name"), item.get("recipe_name"))
+        if name
     }
     if not matched_names:
         return []
@@ -151,19 +156,51 @@ async def _fetch_substitutions(
     return suggestions
 
 
+def _grocery_ingredients(entry: dict[str, Any] | None) -> list[dict[str, Any]]:
+    """Every ingredient the user still has to ACT on for this recipe: what is missing outright, plus
+    what is only covered by a substitute or a less specific pantry item. The covered ones used to be
+    left off, so a recipe could show butter as "Missing" while the grocery list never mentioned it.
+    They carry a covered_note, so the list can say "you have olive oil for this" instead of
+    pretending the user has none of it."""
+    entry = entry or {}
+    ingredients: list[dict[str, Any]] = []
+
+    def add(name: Any, importance: Any, covered_note: str | None) -> None:
+        if name:
+            ingredients.append(
+                {
+                    "name": name,
+                    "quantity": None,
+                    "unit": None,
+                    "importance": importance or "important",
+                    "covered_note": covered_note,
+                }
+            )
+
+    for item in entry.get("missing_items") or []:
+        if isinstance(item, dict):
+            add(item.get("name"), item.get("importance"), None)
+    for item in entry.get("substitutable_items") or []:
+        if isinstance(item, dict) and item.get("substitute"):
+            note = (
+                f"Covered by the {item['substitute']} in your pantry ({item.get('ratio')}). "
+                f"Only buy {item.get('original')} if you would rather not substitute."
+            )
+            add(item.get("original"), item.get("importance"), note)
+    for item in entry.get("partial_matches") or []:
+        if isinstance(item, dict) and item.get("pantry_match"):
+            note = (
+                f"Covered by the {item['pantry_match']} in your pantry, a less specific form. "
+                f"Buy {item.get('name')} if the recipe needs that exact kind."
+            )
+            add(item.get("name"), item.get("importance"), note)
+    return ingredients
+
+
 async def _fetch_grocery_list(
-    runtime: Runtime[AgentContext], recipe_id: str, recipe_name: str, missing_items: list[Any]
+    runtime: Runtime[AgentContext], recipe_id: str, recipe_name: str, entry: dict[str, Any] | None
 ) -> dict[str, Any] | None:
-    ingredients = [
-        {
-            "name": item.get("name"),
-            "quantity": None,
-            "unit": None,
-            "importance": item.get("importance", "important"),
-        }
-        for item in missing_items
-        if isinstance(item, dict) and item.get("name")
-    ]
+    ingredients = _grocery_ingredients(entry)
     if not ingredients:
         return None
 
@@ -211,6 +248,8 @@ def _format_grocery_list(grocery_list: dict[str, Any] | None) -> list[str]:
         lines.append(f"{section.get('section', 'Other')}:")
         for item in section.get("items") or []:
             lines.append(f"  - {item.get('name')}")
+            if item.get("covered_note"):
+                lines.append(f"      {item['covered_note']}")
     return lines
 
 
@@ -309,6 +348,8 @@ def _format_unavailable_response(
         for section in grocery_list.get("sections") or []:
             for item in section.get("items") or []:
                 lines.append(f"- {item.get('name')}")
+                if item.get("covered_note"):
+                    lines.append(f"    {item['covered_note']}")
     return "\n".join(lines)
 
 
@@ -325,7 +366,7 @@ async def _build_unavailable_response(
                 runtime,
                 closest.get("recipe_id", ""),
                 closest.get("name", "closest option"),
-                closest.get("missing_items") or [],
+                closest,
             )
             if grocery_list:
                 messages.append(f"[{NODE_NAME}] Built a grocery list for the closest option.")
@@ -391,7 +432,7 @@ async def _build_available_response(
     grocery_list: dict[str, Any] | None = None
     try:
         recipe_name = (detail or matched_entry or {}).get("name", recipe_id)
-        grocery_list = await _fetch_grocery_list(runtime, recipe_id, recipe_name, missing_items)
+        grocery_list = await _fetch_grocery_list(runtime, recipe_id, recipe_name, matched_entry)
         if grocery_list:
             messages.append(f"[{NODE_NAME}] Built a grocery list for what's missing.")
     except Exception:

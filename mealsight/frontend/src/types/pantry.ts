@@ -108,6 +108,8 @@ export interface GroceryListItem {
   section: GrocerySection
   is_staple: boolean
   verify_note: string | null
+  // Set when the pantry already covers this line by a substitute or a less specific item.
+  covered_note?: string | null
   checked: boolean
 }
 

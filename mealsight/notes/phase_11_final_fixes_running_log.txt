@@ -12,15 +12,15 @@ copies: section 3 (numbers), section 4 (open items: strike or delete what is don
 section 5 (what the recorded evaluation scores describe). Keep entries short; if one
 needs a page, give it its own notes file and leave a pointer here.
 
-Last updated: 2026-12-13 (entries 1-29).
+Last updated: 2026-12-13 (entries 1-30).
 
 
 ---------------------------------------------------------------------
 1. WHERE THINGS STAND (read this first)
 ---------------------------------------------------------------------
 
- - Backend tests 1300 passed; ruff and mypy --strict clean (154 source files); frontend typecheck,
-   eslint, 89 tests, build all pass (as of entry 29).
+ - Backend tests 1334 passed; ruff and mypy --strict clean (154 source files); frontend typecheck,
+   eslint, 104 tests, build all pass (as of entry 30).
  - Committed: 404445f (re-baseline, D1 tolerance; entries 13-15), 5b2cdc3 (rating feedback, recipe
    steps, trace collapse, freshness wording, D5 cases, prettier; entries 16-18), e9fffa0 (iPhone MPO;
    entry 19), 5f49108 (pantry editing, bulk delete, Home notices; entry 20) and d52aa3c (expiry model,
@@ -166,7 +166,7 @@ Last updated: 2026-12-13 (entries 1-29).
                                  rule) -> 68 (after enrichment); vegetarian 9 -> 3 -> 33
  Biggest staple unlocks ........ eggs 26 (38% of the cookable set), garlic 13,
                                  chicken stock 7, lemon 6, baking powder 6
- Backend tests ................. 989 -> 1007 -> 1034 -> 1049 -> 1054 -> 1068 -> 1095 -> 1108 -> 1137 -> 1182 -> 1216 -> 1243 -> 1286 -> 1300
+ Backend tests ................. 989 -> 1007 -> 1034 -> 1049 -> 1054 -> 1068 -> 1095 -> 1108 -> 1137 -> 1182 -> 1216 -> 1243 -> 1286 -> 1300 -> 1334
  Recipe steps .................. 1412 -> 2946 (single-step recipes 6 -> 1); snapshot sha 628eb8fa9435 ->
                                  21f7505d4205; eval recipe_corpus hash unchanged
  Ranking weights hash .......... 32fdb421c1d2 -> 88efd6a108e6
@@ -573,6 +573,43 @@ Last updated: 2026-12-13 (entries 1-29).
    because the corpus tags its recipe vegetarian; docs (EVALUATION/SCOPE) do not yet describe the explorer.
  - Counts: backend 1300 tests, frontend 89. ruff, mypy --strict clean. Nothing committed.
 
+
+30. MISSING INGREDIENTS ABSENT FROM THE GROCERY LIST, AND OPENABLE HISTORY (2026-12-13, after entry 29)
+ - Report: a recommendation showed butter, sour cream, flour, baking powder as missing; the list had two. Found the real run
+   (interaction 704, Pierogi). The staples filter was NOT the cause: create_grocery_list flags staples and never drops them.
+ - Butter: covered by a substitute (olive oil), so the matcher put it in substitutable_items; the list was fed missing_items only,
+   while the recipe's Missing panel is "every printed ingredient not matched". Flour: the pantry had "all purpose flour", the matcher
+   matched it under that canonical name, but the UI compared the recipe's own "Flour" to the canonical name with no synonym step and
+   called it Missing. So flour was a false "missing"; butter was a real omission.
+ - Also found: the list keys on the canonical name, so "flour" -> "all purpose flour" lost its staple flag (68 recipe lines). Added
+   "all purpose flour" to STAPLE_ITEMS.
+ - Fix: generate_output._grocery_ingredients feeds missing + substitutable + partial lines; covered ones carry covered_note
+   (MissingIngredientInput / GroceryListItem, optional). The note shows only when EVERY recipe needing the line has it covered.
+   MatchedItem gained recipe_name (the recipe's own spelling) so _build_matched_ingredients no longer calls matched flour missing.
+   Frontend shows covered_note on the recommendation, grocery page and no-cookable result. MCP create_grocery_list docstring updated.
+ - Other surfaces: explorer has no staples filter and excludes substituted lines by design; meal planner's missing names are
+   documented as "to buy, post-substitution" and feed both its day lists and its list, so consistent. Neither changed.
+ - Decision left open: butter appears on the list with a "you have a substitute" note; the alternative is to move substituted lines
+   out of the Missing panel and onto the list only on request.
+ - Verified (temp DB copies): real Pierogi run -> Missing: butter, sour cream, baking powder; flour under Have; list has all three,
+   staples flagged, butter noted. Flour-less pantry through the real matcher + list builder -> "all purpose flour" on the list.
+ - History: interaction_history is richer than assumed: final_response is the whole rendered recommendation as text (3,132 chars for
+   Pierogi) and top_match_score/any_cookable are stored. Missing is structure and a pantry snapshot. Decision: reconstruct, store
+   nothing more (free, covers existing rows, table stays small on an ephemeral disk; reasoning is already in the text).
+ - Built: GET /api/recipes/{id}/scaled?servings=N (get_recipe + scale_recipe + calculate_nutrition, no model call, no pantry input;
+   no new MCP tool, so tool counts and the health check are unchanged). InteractionTicket gets "Open recommendation"/"Open response";
+   InteractionDetail shows "As recorded" (stored score + verdict text from "Ingredient match:" on, whole text behind a disclosure)
+   and "Recreated" (recipe at the recorded servings, steps, nutrition) with a plain note that nothing is recomputed against today's
+   pantry. Recipe gone -> message, recorded half still shown. Helpers in lib/interactionView.ts.
+ - Live: opened the real entry 704 in Chrome (temp copy): recorded half still shows the original two-item grocery list; recreated half
+   shows the full recipe at 2 servings. No-match entry opened as recorded only.
+ - Mistakes caught: ruff format reformatted three untouched files (reverted); a vitest beforeEach returning the mock ran it as a cleanup
+   hook (braces fix); a stale d4_probe.py from earlier was still running and was stopped.
+ - Files: pantry/grocery.py, pantry/models.py, matching/models.py + matcher.py, agent/nodes/generate_output.py, api/routers/recipes.py,
+   pantry_manager server docstring; tests test_grocery(+feed), test_scaled_recipe, tool-schema test; frontend InteractionDetail(+test),
+   interactionView(+test), InteractionTicket, api/recipes.ts, types, three grocery renderers.
+ - Open: "Open response" view only eyeballed; eval provenance hashes cover constants, none changed.
+ - Counts: backend 1334 tests, frontend 104. ruff, mypy --strict clean. Nothing committed.
 
 ---------------------------------------------------------------------
 5. WHAT THE RECORDED EVALUATION SCORES DESCRIBE

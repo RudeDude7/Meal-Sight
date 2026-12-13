@@ -51,6 +51,9 @@ export function NoCookableResult({ result }: NoCookableResultProps) {
                         {item.is_staple && item.verify_note && (
                           <p className="mt-1 text-label text-signal-info">{item.verify_note}</p>
                         )}
+                        {item.covered_note && (
+                          <p className="mt-1 text-label text-signal-info">{item.covered_note}</p>
+                        )}
                       </li>
                     ))}
                   </ul>

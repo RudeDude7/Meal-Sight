@@ -1,3 +1,7 @@
+import { useState } from 'react'
+
+import { InteractionDetail } from '@/components/history/InteractionDetail'
+import { Button } from '@/components/primitives/Button'
 import { RecipeIcon } from '@/components/primitives/RecipeIcon'
 import { Stamp } from '@/components/primitives/Stamp'
 import { Ticket } from '@/components/primitives/Ticket'
@@ -21,6 +25,7 @@ interface InteractionTicketProps {
 export function InteractionTicket({ interaction }: InteractionTicketProps) {
   const iconCategory = useRecipeIconCategory(interaction.recommended_recipe_id)
   const recommended = interaction.recommended_recipe_id !== null
+  const [open, setOpen] = useState(false)
 
   return (
     <Ticket padding="compact">
@@ -64,8 +69,15 @@ export function InteractionTicket({ interaction }: InteractionTicketProps) {
               <p className="mt-2 text-body-lg text-ink-900">{interaction.final_response}</p>
             )
           )}
+
+          <div className="mt-2">
+            <Button variant="ghost" aria-expanded={open} onClick={() => setOpen((value) => !value)}>
+              {open ? 'Close' : recommended ? 'Open recommendation' : 'Open response'}
+            </Button>
+          </div>
         </div>
       </div>
+      {open && <InteractionDetail interaction={interaction} />}
     </Ticket>
   )
 }

@@ -73,6 +73,9 @@ STAPLE_ITEMS: frozenset[str] = frozenset(
         "pepper",
         "black pepper",
         "flour",
+        # The synonym table resolves "flour" to this, and the list is keyed on the resolved name, so
+        # without it the most common baking staple lost its verify note (68 recipe lines).
+        "all purpose flour",
         "sugar",
         "butter",
         "cumin",
@@ -100,6 +103,10 @@ class _Aggregate:
     quantities: dict[str | None, float | None] = field(default_factory=dict)
     needed_for: list[str] = field(default_factory=list)
     importance_rank: int = _IMPORTANCE_RANK["optional"]
+    # One note per contribution that was covered; `uncovered` flips on the first contribution that
+    # was genuinely missing, and then no note is shown.
+    covered_notes: list[str] = field(default_factory=list)
+    uncovered: bool = False
 
 
 def _build_item(
@@ -129,6 +136,7 @@ def _build_item(
         section=section,
         is_staple=is_staple,
         verify_note=verify_note,
+        covered_note=None if agg.uncovered else " ".join(agg.covered_notes) or None,
     )
 
 
@@ -170,6 +178,10 @@ async def create_grocery_list(
             if recipe.recipe_name not in agg.needed_for:
                 agg.needed_for.append(recipe.recipe_name)
             agg.importance_rank = min(agg.importance_rank, _IMPORTANCE_RANK[ingredient.importance])
+            if ingredient.covered_note is None:
+                agg.uncovered = True
+            elif ingredient.covered_note not in agg.covered_notes:
+                agg.covered_notes.append(ingredient.covered_note)
 
     items_by_section: dict[GrocerySection, list[GroceryListItem]] = {}
     for canonical, agg in aggregates.items():

@@ -276,14 +276,18 @@ async def create_grocery_list(missing_by_recipe: list[RecipeMissingIngredients])
           ]
         }
     quantity/unit may be null when unknown; importance is one of
-    "critical", "important", "optional". Include an entry per recipe
+    "critical", "important", "optional". An ingredient the pantry
+    already covers by a substitute or a less specific item can be
+    included with "covered_note" (a sentence saying what covers it): it
+    stays on the list, with that note, instead of being left off.
+    Include an entry per recipe
     that has any missing ingredients — the same ingredient appearing
     under multiple recipes is automatically combined into one line.
 
     Returns {"id", "status", "created_at", "sections": [{"section",
     "items": [{"name", "quantities": [{"quantity", "unit"}, ...],
     "needed_for": [recipe names], "importance", "section", "is_staple",
-    "verify_note", "checked"}, ...]}, ...]}. is_staple/verify_note flag
+    "verify_note", "covered_note", "checked"}, ...]}, ...]}. is_staple/verify_note flag
     common items (salt, oil, flour, ...) a kitchen usually already has —
     these still appear on the list to verify, not silently dropped.
     Quantities only combine when their units match; mismatched units

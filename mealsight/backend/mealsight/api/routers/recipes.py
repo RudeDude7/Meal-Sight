@@ -8,6 +8,11 @@ same as search already is — FastAPI matches routes in declaration
 order, so a specific path has to come before a path parameter that
 would otherwise swallow it (a request for /api/recipes/by-ingredients
 would otherwise resolve recipe_id="by-ingredients").
+
+GET /api/recipes/{id}/scaled rebuilds a recipe at a serving count — detail, scaled ingredients and
+per-serving nutrition — from the same three recipe_engine tools a live recommendation uses. It is how a
+History entry is re-opened: nothing about the user's pantry or any past request goes in, so it can only
+return what the recipe itself says, never a match or a reason.
 """
 
 from __future__ import annotations
@@ -64,3 +69,35 @@ async def get_recipe_by_ingredients(
 async def get_recipe(recipe_id: str, manager: MCPManagerDep) -> dict[str, Any]:
     result = await manager.call_tool("recipe_engine", "get_recipe", {"recipe_id": recipe_id})
     return unwrap_mcp_result(result)
+
+
+@router.get("/{recipe_id}/scaled")
+async def get_scaled_recipe(
+    recipe_id: str,
+    manager: MCPManagerDep,
+    servings: Annotated[int | None, Query(ge=1, le=100)] = None,
+) -> dict[str, Any]:
+    """{"recipe": get_recipe, "scaled": scale_recipe, "nutrition": calculate_nutrition or null}.
+
+    servings defaults to the recipe's own base count. Nutrition is null, not an error, when it cannot be
+    computed: the recipe is still worth showing without it."""
+    recipe = unwrap_mcp_result(
+        await manager.call_tool("recipe_engine", "get_recipe", {"recipe_id": recipe_id})
+    )
+    target = servings or int(recipe.get("servings_base") or 1)
+    scaled = unwrap_mcp_result(
+        await manager.call_tool(
+            "recipe_engine", "scale_recipe", {"recipe_id": recipe_id, "target_servings": target}
+        )
+    )
+    nutrition_result = await manager.call_tool(
+        "recipe_engine", "calculate_nutrition", {"recipe_id": recipe_id, "servings": target}
+    )
+    nutrition = (
+        nutrition_result.data
+        if nutrition_result.success
+        and isinstance(nutrition_result.data, dict)
+        and "error" not in nutrition_result.data
+        else None
+    )
+    return {"recipe": recipe, "scaled": scaled, "nutrition": nutrition}

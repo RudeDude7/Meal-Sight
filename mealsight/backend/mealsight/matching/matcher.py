@@ -200,7 +200,9 @@ def match_recipe(
         canonical = resolve_canonical(normalize_ingredient(ingredient.name), synonym_map)
 
         if canonical in available_canonical:
-            matched_items.append(MatchedItem(name=canonical, importance=ingredient.importance))
+            matched_items.append(
+                MatchedItem(name=canonical, importance=ingredient.importance, recipe_name=ingredient.name)
+            )
             continue
 
         # A pantry item that's a more specific cut/variety of the same
@@ -209,7 +211,9 @@ def match_recipe(
         # mealsight.matching.specificity for the exact rule.
         full_specificity_match = find_full_specificity_match(canonical, available_canonical)
         if full_specificity_match is not None:
-            matched_items.append(MatchedItem(name=canonical, importance=ingredient.importance))
+            matched_items.append(
+                MatchedItem(name=canonical, importance=ingredient.importance, recipe_name=ingredient.name)
+            )
             continue
 
         options = substitution_map.get(canonical, ())

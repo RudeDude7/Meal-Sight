@@ -7,7 +7,7 @@ import {
   editPantryItem,
   getExpiringPantryItems,
   getPantry,
-  updatePantry,
+  addPantryItem,
 } from '@/api/pantry'
 import { logWaste } from '@/api/waste'
 import { PageError } from '@/components/common/PageError'
@@ -30,7 +30,7 @@ import type {
   PantryEditChanges,
   PantryEditResult,
   PantryItem,
-  PantryItemInput,
+  ConfirmItemInput,
 } from '@/types/pantry'
 
 interface Notice {
@@ -247,8 +247,8 @@ export function Pantry() {
     }
   }
 
-  async function handleAdd(item: PantryItemInput): Promise<void> {
-    await updatePantry([item])
+  async function handleAdd(item: ConfirmItemInput): Promise<void> {
+    await addPantryItem(item)
     await load()
   }
 

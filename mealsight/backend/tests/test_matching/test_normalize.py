@@ -83,3 +83,12 @@ def test_real_seeded_ingredient_text() -> None:
     # Pulled directly from the real seeded recipes.db (Garides Saganaki).
     assert normalize_ingredient("Raw king prawns") == "king prawn"
     assert normalize_ingredient("Chopped tomatoes") == "tomato"
+
+
+def test_a_stripped_container_word_does_not_leave_a_stranded_or() -> None:
+    # "canned or jarred corn" lost "canned" and "jarred" and used to come out as "or corn".
+    assert normalize_ingredient("canned or jarred corn") == "corn"
+    assert normalize_ingredient("dried or roasted snack") == "roasted snack"
+    assert normalize_ingredient("salt and pepper") == "salt and pepper"
+    assert normalize_ingredient("half and half") == "half and half"
+    assert normalize_ingredient("and") == ""

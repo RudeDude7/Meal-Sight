@@ -133,6 +133,8 @@ PROTECTED_TERMS: frozenset[tuple[str, ...]] = frozenset(
     }
 )
 
+_CONNECTORS = frozenset({"or", "and", "with"})
+
 _NON_WORD_RE = re.compile(r"[^a-z0-9\s]")
 _WHITESPACE_RE = re.compile(r"\s+")
 
@@ -221,6 +223,12 @@ def normalize_ingredient(name: str) -> str:
     protected = _protect_multi_word_terms(singularized)
 
     kept = [w for w in protected if w not in _CONTAINER_WORDS and w not in _PREP_MODIFIERS]
+    # Stripping the words on either side of an "or" leaves the "or" stranded ("canned or jarred
+    # corn" -> "or corn").
+    while kept and kept[0] in _CONNECTORS:
+        kept.pop(0)
+    while kept and kept[-1] in _CONNECTORS:
+        kept.pop()
 
     normalized = " ".join(w.replace("_", " ") for w in kept)
     return _WHITESPACE_RE.sub(" ", normalized).strip()

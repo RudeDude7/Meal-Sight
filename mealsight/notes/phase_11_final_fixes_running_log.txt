@@ -12,15 +12,15 @@ copies: section 3 (numbers), section 4 (open items: strike or delete what is don
 section 5 (what the recorded evaluation scores describe). Keep entries short; if one
 needs a page, give it its own notes file and leave a pointer here.
 
-Last updated: 2026-12-12 (entries 1-26).
+Last updated: 2026-12-12 (entries 1-28).
 
 
 ---------------------------------------------------------------------
 1. WHERE THINGS STAND (read this first)
 ---------------------------------------------------------------------
 
- - Backend tests 1243 passed; ruff and mypy --strict clean (150 source files); frontend typecheck,
-   eslint, 74 tests, build all pass (as of entry 26).
+ - Backend tests 1286 passed; ruff and mypy --strict clean (152 source files); frontend typecheck,
+   eslint, 79 tests, build all pass (as of entry 27).
  - Committed: 404445f (re-baseline, D1 tolerance; entries 13-15), 5b2cdc3 (rating feedback, recipe
    steps, trace collapse, freshness wording, D5 cases, prettier; entries 16-18), e9fffa0 (iPhone MPO;
    entry 19), 5f49108 (pantry editing, bulk delete, Home notices; entry 20) and d52aa3c (expiry model,
@@ -166,7 +166,7 @@ Last updated: 2026-12-12 (entries 1-26).
                                  rule) -> 68 (after enrichment); vegetarian 9 -> 3 -> 33
  Biggest staple unlocks ........ eggs 26 (38% of the cookable set), garlic 13,
                                  chicken stock 7, lemon 6, baking powder 6
- Backend tests ................. 989 -> 1007 -> 1034 -> 1049 -> 1054 -> 1068 -> 1095 -> 1108 -> 1137 -> 1182 -> 1216 -> 1243
+ Backend tests ................. 989 -> 1007 -> 1034 -> 1049 -> 1054 -> 1068 -> 1095 -> 1108 -> 1137 -> 1182 -> 1216 -> 1243 -> 1286
  Recipe steps .................. 1412 -> 2946 (single-step recipes 6 -> 1); snapshot sha 628eb8fa9435 ->
                                  21f7505d4205; eval recipe_corpus hash unchanged
  Ranking weights hash .......... 32fdb421c1d2 -> 88efd6a108e6
@@ -482,13 +482,66 @@ Last updated: 2026-12-12 (entries 1-26).
 
 
 ---------------------------------------------------------------------
+27. REAL-DEVICE FINDINGS: BRANDS IN NAMES, LABEL TEXT AS QUANTITY, ADD ITEM (2026-12-12, after entry 26)
+---------------------------------------------------------------------
+ - Prompt (vision_perception_prompt 29437d278060 -> a96e7508167c): name the FOOD not the brand/packaging (examples given),
+   several containers of one food are one item, quantity is how many are present never a number printed on the pack, a
+   single sealed package is quantity 1 with a container unit, never label text as a unit.
+ - Fallback for names the prompt still fuses: mealsight/matching/brand.py strips trailing words only when the head is a
+   known ingredient, the full name is not, and no dropped word is a food word anywhere in the known vocabulary
+   ("almond butter", "coconut milk", "sweet potato" are untouched). Photo path only. Wired in analyze_fridge_photo.
+ - Unit guard: mealsight/perception/units.py. Label-text units (servings, per, calories, %, digits, >3 words) become
+   1 package; real and unknown units pass through. 15 of 24 real items were "other"/7 days: fused names plus plain foods with
+   no category (applesauce, edamame, olive, mixed berry, mixed fruit now in EXPLICIT_CATEGORY_MAP).
+ - "or corn": normalize_ingredient stripped "canned" and "jarred" from "canned or jarred corn" and left the "or". Now a
+   leading/trailing or/and/with is dropped. Corpus check: 0 fragments in 697 recipe ingredient names; 2 of 167 distinct
+   vision names; 1 of the user's 24 rows.
+ - ADD ITEM: could not reproduce a hard failure on a plain click (real UI, copy of the user's database, phone width). Found
+   and fixed: Enter did nothing (no <form>), a refused add failed silently (no message), category defaulted to "protein",
+   and a name of only packaging words ("fresh", "!!!") was stored as a NAMELESS row. Now a real form, errors shown, category
+   "auto" (from the name), nameless rows refused (confirm path) and skipped (update_pantry). Expiry: the same ExpiryEditor.
+   New POST /api/pantry/add goes through confirm_pantry_items.
+ - Benchmark: D1 0.462 -> 0.542 (precision 0.514 -> 0.647, recall_adjusted 0.421 -> 0.470), run_1797135131, dirty tree. The run
+   includes the prompt AND the post-processing changes together; they were not separated. Baseline NOT refreshed.
+ - Counts: backend 1286 tests, frontend 79.
+
+
+---------------------------------------------------------------------
+28. DIMENSION 1 BASELINE REFRESH (2026-12-12, after entry 27)
+---------------------------------------------------------------------
+ - Refreshed D1 only from run_1797135131 with eval.compare --update: 0.4615 -> 0.5423. Threshold 0.60, tolerance 0.035, status
+   known_failing, case count 30 all unchanged; D2-D5 entries byte-identical. The gate now accepts that run (known failing at
+   baseline) and fails below 0.5073.
+ - update_reason records: prompt 29437d278060 -> a96e7508167c; found by real-device testing, not the benchmark corpus (no brand
+   labels in those photos); prompt and post-processing measured TOGETHER. Added to the D1 entry: a pantry_note (it read the
+   real database for its shelf-life table only, 24 rows) and a noise_evidence_note (the 0.031 spread was measured on the OLD
+   prompt; one run on the new one, so the tolerance is not re-validated). The top-level pantry provenance was restored to the
+   90-row fixture because the refresh came from a D1-only scorecard.
+ - Other dimensions: NOT re-run, argued not affected. None passes an image (vision prompt unreachable; reasoning and
+   extraction prompt hashes identical in both runs); D3 re-run on the new code = 1.000 (run_1797135400, 0 model calls);
+   normalizer output differs for 1 of 1,321 strings fed by all case files, the recipe corpus and the fixture, and that one is
+   prose; new category entries are unread by matching/ranking/agent. Gap noticed: the matcher_normalization provenance hash
+   does not include _CONNECTORS, so it did not move.
+ - Figures 0.462 -> 0.542 in README.md (3 places), docs/EVALUATION.md, docs/SCOPE_AND_TRADEOFFS.md (also "half wrong" ->
+   "a third", precision 0.65) and docs/CI.md; the 0.462/0.488 history paragraphs stay as history.
+ - The refresh broke 5 gate tests (tests/test_eval/test_compare.py) that pinned the OLD noise range 0.43-0.497 against the
+   committed baseline; those scores are now (correctly) regressions against 0.5423. The test now takes offsets of
+   -0.031..+0.031 from whatever the baseline holds, so it still checks "the observed 0.031 spread must not trip the gate".
+ - Final checks: ruff clean, mypy --strict clean (152 source files), backend 1286 tests, frontend typecheck/eslint/79 tests.
+ - Untracked and worth committing with the baseline: eval/results/run_1797135131.json (D1) and run_1797135400.json (D3).
+   Nothing committed.
+ - Open: repeat the D1 run on the new prompt to re-validate the 0.035 tolerance; decide whether _CONNECTORS should join the
+   matcher_normalization provenance hash (it would move that hash for every dimension).
+
+
+---------------------------------------------------------------------
 5. WHAT THE RECORDED EVALUATION SCORES DESCRIBE
 ---------------------------------------------------------------------
 
  All five describe the CURRENT system (corpus 98dc361f9ff2, gap rule, 90-row pantry) since the
  2026-12-11 full re-baseline (entry 14), plus rating feedback for D5 (entry 18).
- D1 0.462, D2 1.000, D3 1.000, D4 0.933, D5 1.000 (20 cases).
- D1/2/3 from run_1797042539, D4 from run_1797045392, D5 from run_1797091245. Each baseline entry
+ D1 0.542, D2 1.000, D3 1.000, D4 0.933, D5 1.000 (20 cases).
+ D1 from run_1797135131 (prompt a96e7508167c), D2/3 from run_1797042539, D4 from run_1797045392, D5 from run_1797091245. Each baseline entry
  carries measured_in (run, corpus, fixture, rows). D2 and D4 predate the rating term (it adds 0
  without ratings). Older scores in EVALUATION.md section 3 are history only.
 

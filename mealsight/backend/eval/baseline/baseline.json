@@ -1,8 +1,8 @@
 {
   "schema": 1,
-  "recorded_from": "run_1797091245",
-  "recorded_at": "2026-12-12T16:01:06.176946+00:00",
-  "update_reason": "RE-BASELINE of Dimension 5, 2026-12-12, for per-recipe rating feedback (a new ranking term: RECIPE_DISLIKE_WEIGHT 0.40, RECIPE_LIKE_WEIGHT 0.10; ranking_weights 32fdb421c1d2 -> 88efd6a108e6). Dimension 5 gained two cases (d5_19, d5_20): 18 -> 20, 20/20 in run_1797091245. Dimensions 1-4 are unchanged from the 2026-12-11 re-baseline (run_1797042539, run_1797045392); their measured_in records still say so. Dimension 5 runs on throwaway pantries, so the 82-row local pantry at run time was not read; the top-level pantry provenance stays the reproducible 90-row fixture.",
+  "recorded_from": "run_1797135131",
+  "recorded_at": "2026-12-13T04:17:07.951415+00:00",
+  "update_reason": "RE-BASELINE of Dimension 1 only, 2026-12-12, for the brand-name prompt and normalization work. The vision prompt hash moved from 29437d278060 to a96e7508167c (name the food not the brand or packaging; quantity is how many are present, never label text), alongside post-processing changes: brand-suffix stripping (mealsight/matching/brand.py), stranded or/and/with removal in normalize_ingredient, the label-text unit guard, hedged-name handling and new category entries. D1 moved 0.4615 -> 0.5423 (precision 0.514 -> 0.647, recall 0.421 -> 0.470), outside the 0.035 tolerance. The improvement was found by real-device testing (a phone photo of a real fridge, 15 of 24 items landing in other with the 7-day default), NOT by the benchmark corpus: the aicook photos carry no brand labels, so the corpus was not designed to show it. The prompt change and the post-processing were measured TOGETHER in one run (run_1797135131) and were not separated. Dimension 1 stays known-failing at 0.5423 against its unchanged 0.60 threshold. Dimensions 2-5 were not re-run: see docs/EVALUATION.md for why they are unaffected (D3 re-run 1.000, run_1797135400).",
   "how_to_refresh": "python -m eval.compare eval/results/<run>.json --update --reason '<why>' ; review the diff; commit it in the same change as whatever moved the numbers",
   "provenance": {
     "model_ids": {
@@ -11,7 +11,7 @@
       "extraction_model": "ministral-8b-2512"
     },
     "prompt_versions": {
-      "vision_perception_prompt": "29437d278060",
+      "vision_perception_prompt": "a96e7508167c",
       "reasoning_prompt": "9dba200a64ef",
       "extraction_prompt": "5ab13971be57"
     },
@@ -38,7 +38,7 @@
   },
   "dimensions": {
     "dimension1_ingredient_recognition": {
-      "score": 0.4615,
+      "score": 0.5423,
       "threshold": 0.6,
       "case_count": 30,
       "tolerance": 0.035,
@@ -47,13 +47,15 @@
       "noise_evidence": "F1 over six runs on the same prompt and model: 0.485, 0.492, 0.489, 0.489, 0.488 (five runs in one 2026-11-07 session, spread 0.007), then 0.4615 on 2026-12-11, five weeks later, moving 0.026 with every input Dimension 1 reads unchanged (vision prompt 29437d278060, model ministral-8b-2512, synonym table 7b33e1297cb5, photos, ground truth). The full observed spread is 0.031. The earlier 0.010 tolerance was sized from the single-session spread and was too narrow. Tolerance widened to 0.035 on 2026-12-11 (spread plus a small margin). A provider-side change to ministral-8b-2512 between the two sessions cannot be ruled out, so the next runs may move the baseline again; the baseline score is 0.4615 and the gate fails below 0.4265",
       "invariants": {},
       "measured_in": {
-        "run": "run_1797042539",
+        "run": "run_1797135131",
         "recipe_corpus": "98dc361f9ff2",
         "matcher_thresholds": "fcdc0646822e",
         "pantry_fixture_sha256": "a22be828984b",
-        "pantry_content_sha256": "f23f3314d453",
-        "pantry_rows": 90
-      }
+        "pantry_content_sha256": "97ba18a74c55",
+        "pantry_rows": 24,
+        "pantry_note": "Dimension 1 read the real pantry database only for its shelf-life table and remembered corrections (never rows); that database had 24 rows (content 97ba18a74c55) when this run was made."
+      },
+      "noise_evidence_note": "The spread quoted above was measured on the OLD prompt (29437d278060). The new prompt (a96e7508167c) has a single run (run_1797135131), so the 0.035 tolerance is not yet re-validated for it; repeat the run before narrowing or trusting it."
     },
     "dimension2_constraint_satisfaction": {
       "score": 1.0,

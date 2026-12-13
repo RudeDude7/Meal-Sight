@@ -168,3 +168,19 @@ async def test_unobserved_sighting_keeps_a_recorded_freshness_status(pantry_db: 
     row = await pantry_db.fetch_one("SELECT freshness_status FROM pantry WHERE name = 'spinach'")
     assert row is not None
     assert row["freshness_status"] == "wilted"
+
+
+async def test_a_name_made_only_of_packaging_words_is_skipped_not_stored_as_a_nameless_row(
+    pantry_db: Database,
+) -> None:
+    result = await update_pantry(
+        [
+            PantryItemInput(name="fresh", quantity=1, unit=None, category="other"),
+            PantryItemInput(name="salt", quantity=1, unit=None, category="spice"),
+        ],
+        pantry_db=pantry_db,
+        synonym_map={},
+    )
+    assert result.added_count == 1
+    names = [r["name"] for r in await pantry_db.fetch_all("SELECT name FROM pantry")]
+    assert names == ["salt"]

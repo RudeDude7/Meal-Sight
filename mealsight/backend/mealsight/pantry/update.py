@@ -21,6 +21,9 @@ from mealsight.matching.synonyms import load_synonym_map, resolve_canonical
 from mealsight.pantry._datetime_utils import parse_sqlite_timestamp
 from mealsight.pantry.models import FlaggedPantryItem, PantryChangeDetail, PantryItemInput, PantryUpdateResult
 from mealsight.pantry.shelf_life import load_shelf_life_map, resolve_shelf_life
+from mealsight.utils.logging import get_logger
+
+logger = get_logger(__name__)
 
 
 def _is_clean_fresh(status: str) -> bool:
@@ -99,6 +102,10 @@ async def update_pantry(
 
     for item in items:
         canonical = resolve_canonical(normalize_ingredient(item.name), synonym_map)
+        if not canonical:
+            # A name of only packaging words ("fresh", "canned") names no food: never store a nameless row.
+            logger.warning("pantry_item_without_ingredient_skipped", name=item.name)
+            continue
         existing = await pantry_db.fetch_one(
             "SELECT id, quantity, estimated_shelf_days, added_date, freshness_status, expiry_source "
             "FROM pantry WHERE name = ?",

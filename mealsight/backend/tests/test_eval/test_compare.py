@@ -62,10 +62,12 @@ def test_a_scorecard_identical_to_the_baseline_passes_and_the_known_failure_is_n
     assert all(_status(report, n) == "OK" for n in (D2, D3, D4, D5))
 
 
-@pytest.mark.parametrize("score", [0.43, 0.4615, 0.485, 0.492, 0.497])
-def test_dimension1_run_to_run_noise_does_not_trip_the_gate(score: float) -> None:
+@pytest.mark.parametrize("offset", [-0.031, -0.015, 0.0, 0.015, 0.031])
+def test_dimension1_run_to_run_noise_does_not_trip_the_gate(offset: float) -> None:
+    # The observed run-to-run spread is 0.031 (docs/EVALUATION.md); the band is measured from the baseline.
+    score = BASELINE["dimensions"][D1]["score"] + offset
     report = compare(_scorecard(**{D1: {"score": score}}), BASELINE)
-    assert report.passed, "the observed 0.4615 to 0.492 spread must be inside the band"
+    assert report.passed, "the observed 0.031 spread must be inside the band"
 
 
 def test_dimension1_dropping_well_below_its_known_level_is_a_regression() -> None:

@@ -31,7 +31,7 @@ from mealsight.db.connection import Database
 from mealsight.matching.normalize import normalize_ingredient
 from mealsight.matching.synonyms import load_synonym_map, resolve_canonical
 from mealsight.pantry.aliases import record_correction
-from mealsight.pantry.category import PANTRY_CATEGORIES
+from mealsight.pantry.category import PANTRY_CATEGORIES, resolve_category
 from mealsight.pantry.edit import PantryEditError, edit_pantry_item, validate_expiry_changes
 from mealsight.pantry.expiry import ExpiryInputError, resolve_timezone, today_in
 from mealsight.pantry.models import PantryItemInput
@@ -49,6 +49,8 @@ CROWDED_ITEM_COUNT = 8
 MAX_CONFIRM_ITEMS = 100
 MAX_NAME_LENGTH = 80
 MAX_UNIT_LENGTH = 24
+# A category of "auto" means "work it out from the name" (the same rules a photo's items go through).
+AUTO_CATEGORY = "auto"
 
 
 @dataclass(frozen=True)
@@ -253,7 +255,7 @@ def _check(item: ConfirmItem) -> tuple[str, float | None, str | None, str]:
     if unit is not None and len(unit) > MAX_UNIT_LENGTH:
         raise PantryEditError("invalid", f"Keep the unit under {MAX_UNIT_LENGTH} characters.", "unit")
     category = (item.category or "other").strip().lower()
-    if category not in PANTRY_CATEGORIES:
+    if category != AUTO_CATEGORY and category not in PANTRY_CATEGORIES:
         raise PantryEditError(
             "invalid", f"Category must be one of {', '.join(PANTRY_CATEGORIES)}.", "category"
         )
@@ -301,6 +303,8 @@ async def _confirm_one(
     canonical = resolve_canonical(normalize_ingredient(name), synonyms)
     if not canonical:
         raise PantryEditError("invalid", "That name does not contain an ingredient.", "name")
+    if category == AUTO_CATEGORY:
+        category = resolve_category(canonical, await load_shelf_life_map(pantry_db))
     expiry = _expiry_changes(item)
     if expiry:
         validate_expiry_changes(expiry, today)  # before any write: a bad date must not leave a row behind

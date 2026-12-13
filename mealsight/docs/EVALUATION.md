@@ -5,14 +5,14 @@ it, what it currently says, and where it is weak. It is the summary; per-run det
 corrections live in [`backend/eval/README.md`](../backend/eval/README.md), and every run's full machine-readable
 result is in `backend/eval/results/`.
 
-**Current result (re-baselined 2026-12-11 from run_1797042539 and run_1797045392): overall FAIL.** Four of five dimensions pass.
-Dimension 1 (ingredient recognition from photos) fails at 0.462 against its 0.60 threshold, and that failure is understood
+**Current result (re-baselined 2026-12-11 from run_1797042539 and run_1797045392; Dimension 1 alone re-baselined 2026-12-12 from run_1797135131): overall FAIL.** Four of five dimensions pass.
+Dimension 1 (ingredient recognition from photos) fails at 0.542 against its 0.60 threshold, and that failure is understood
 (see below). Every dimension was measured on the current corpus, matcher and 90-row demo pantry (section 3a); section 3 is
 the original run, kept as the historical record.
 
 | # | Dimension | Cases | Score | Threshold | Result |
 |---|---|---|---|---|---|
-| 1 | Ingredient recognition | 30 photos | 0.462 (F1) | 0.60 | **FAIL** |
+| 1 | Ingredient recognition | 30 photos | 0.542 (F1) | 0.60 | **FAIL** |
 | 2 | Constraint satisfaction | 55 | 1.000 | 1.00 (hard), 0.50 (soft) | PASS |
 | 3 | Match accuracy | 32 | 1.000 | 1.00 | PASS |
 | 4 | Freshness prioritization | 15 | 0.933 | 0.80 | PASS |
@@ -177,13 +177,28 @@ measured on under `measured_in`).
 
 | Dimension | Score | Run | Measured on |
 |---|---|---|---|
-| 1 ingredient recognition | 0.462 (was 0.488) | run_1797042539 | corpus `98dc361f9ff2`, 90-row fixture `a22be828984b` (content `f23f3314d453`), matcher `fcdc0646822e` |
+| 1 ingredient recognition | 0.542 (was 0.462, 0.488 before that) | run_1797135131 (Dimension 1 only) | corpus `98dc361f9ff2`, vision prompt `a96e7508167c`, matcher `fcdc0646822e`; read the real pantry database for its shelf-life table only (24 rows, content `97ba18a74c55`) |
 | 2 constraint satisfaction | 1.000 (55/55) | run_1797042539 | as above |
 | 3 match accuracy | 1.000 (32/32) | run_1797042539 | as above |
 | 4 freshness prioritization | 0.933 (14/15) | run_1797045392 (Dimension 4 only) | as above |
 | 5 personalization | 1.000 (20/20) | run_1797091245 | as above, plus per-recipe rating feedback (`ranking_weights` `88efd6a108e6`) |
 
-- **Dimension 1 moved 0.488 to 0.462 although nothing it reads changed.** It scores the vision model's output against the
+- **Dimension 1 moved 0.462 to 0.542 on 2026-12-12, and this time something it reads DID change.** A real-device test (a phone
+  photo of a real fridge: 15 of 24 items landed in "other" with the 7-day default) found vision fusing brand and packaging into
+  names ("mayonnaise hellmann s", "yogurt blue lid"). The fixes were a vision prompt change (`29437d278060` to `a96e7508167c`:
+  name the food, not the brand; quantity is how many are present, never label text) and post-processing: brand-suffix stripping,
+  stranded "or/and/with" removal in `normalize_ingredient`, a label-text unit guard, hedged-name handling and new category
+  entries. Precision rose 0.514 to 0.647 and adjusted recall 0.421 to 0.470 (run_1797135131). **The prompt and the
+  post-processing were measured together in one run and were not separated, and the improvement was found by real-device
+  testing, not by this corpus: the benchmark photos carry no brand labels.** One run only, so the 0.035 tolerance is not yet
+  re-validated for the new prompt. Dimension 1 stays known-failing against its unchanged 0.60 threshold.
+  **Dimensions 2-5 were not re-run, and are not affected:** none of them passes an image, so the vision prompt never reaches them
+  (their reasoning and extraction prompt hashes are identical in both runs); Dimension 3 was re-run on the new code and scored
+  1.000 (run_1797135400, no model calls); the normalizer change altered no string any dimension feeds (the only difference
+  across 1,321 strings from every case file, the recipe corpus and the pantry fixture was a prose explanation); the new category
+  entries are never read by matching, ranking or the agent. One provenance gap: the `matcher_normalization` hash does not cover
+  the new connector set, so it did not move although the normalizer did.
+- **Dimension 1 moved 0.488 to 0.462 (the 2026-12-11 re-baseline) although nothing it reads changed.** It scores the vision model's output against the
   ground-truth CSV. Its inputs are the 30 photos, the vision prompt (`29437d278060`), the model (`ministral-8b-2512`) and
   the synonym table (`7b33e1297cb5`, used to canonicalise names) and the shelf-life table (a category label, not scored).
   Every one of those is byte-identical to the 2026-11-07 runs; it does not read the recipe corpus or the pantry. The only
@@ -194,7 +209,7 @@ measured on under `measured_in`).
   0.031, not 0.007. A provider-side change to the model is possible and cannot be ruled out from here.
 - **The gate's old tolerance would have failed 0.462.** It was 0.010, and 0.4882 - 0.010 = 0.4782, because it was sized
   from five runs in a single session. It was widened to **0.035** on 2026-12-11, against the observed spread of 0.031. The
-  baseline records 0.4615, so a run fails below 0.4265 and a run at the old 0.488 passes as an improvement. A provider-side
+  baseline then recorded 0.4615 (it now records 0.5423, so a run fails below 0.5073). A provider-side
   change to `ministral-8b-2512` between the two sessions cannot be ruled out, so the baseline may need to move again.
 - **Dimension 2:** 55/55, 0 violations, one correct refusal (d2_15; the other three earlier refusals became satisfiable on
   the enriched pantry, section 6). Soft cuisine score 1.000 over the 10 cases where a hit was possible (5 unattainable
@@ -223,7 +238,7 @@ measured on under `measured_in`).
 
 ## 4. Dimension 1's failure and its cause
 
-Dimension 1 fails (0.488 at first, 0.462 in the 2026-12-11 re-baseline, against 0.60) and the cause is not a regression in the code. The original model, `mistral-medium-2505`,
+Dimension 1 fails (0.488 at first, 0.462 in the 2026-12-11 re-baseline, 0.542 after the 2026-12-12 prompt change, against 0.60) and the cause is not a regression in the code. The original model, `mistral-medium-2505`,
 scored a mean F1 of 0.64 and the 0.60 threshold was set against it. Mistral **retired that model**, and the medium tier (and
 every medium, small and magistral model) is **unavailable on this account's free plan** (0 requests per minute; see
 [`VISION_FINDINGS.md`](VISION_FINDINGS.md)). The best reachable replacement is `ministral-8b-2512`, which

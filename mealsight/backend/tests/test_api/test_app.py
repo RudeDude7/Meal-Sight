@@ -1078,3 +1078,53 @@ async def test_recommend_rejects_a_malformed_or_unknown_profile() -> None:
         )
     assert bad_json.status_code == unknown.status_code == ignored_field.status_code == 400
     assert bad_json.json()["code"] == "invalid_profile"
+
+
+async def test_add_item_goes_through_the_checked_confirm_path_with_expiry_and_auto_category() -> None:
+    done = {
+        "outcomes": [{"name": "yogurt", "stored_name": "yogurt", "status": "added", "quantity_after": 1.0}],
+        "added_count": 1,
+        "increased_count": 0,
+        "replaced_count": 0,
+        "failed_count": 0,
+    }
+    manager = FakeManager(
+        responses={("pantry_manager", "confirm_pantry_items"): ToolCallResult(success=True, data=done)}
+    )
+    async with running_client(manager) as (client, _manager):
+        reply = await client.post(
+            "/api/pantry/add",
+            json={
+                "item": {"name": "yogurt", "quantity": 1, "category": "auto", "expiry_date": "2027-01-05"},
+                "timezone": "America/New_York",
+            },
+        )
+    assert reply.status_code == 200
+    sent = next(args for _, t, args in manager.calls if t == "confirm_pantry_items")
+    assert sent["items"][0]["category"] == "auto" and sent["items"][0]["expiry_date"] == "2027-01-05"
+    assert sent["timezone"] == "America/New_York"
+
+
+async def test_add_item_refused_by_the_checks_says_why() -> None:
+    refused = {
+        "outcomes": [
+            {
+                "name": "!!!",
+                "stored_name": None,
+                "status": "failed",
+                "error": "That name does not contain an ingredient.",
+            }
+        ],
+        "added_count": 0,
+        "increased_count": 0,
+        "replaced_count": 0,
+        "failed_count": 1,
+    }
+    manager = FakeManager(
+        responses={("pantry_manager", "confirm_pantry_items"): ToolCallResult(success=True, data=refused)}
+    )
+    async with running_client(manager) as (client, _manager):
+        reply = await client.post("/api/pantry/add", json={"item": {"name": "!!!"}})
+    assert reply.status_code == 422
+    assert reply.json()["code"] == "invalid_item"
+    assert "does not contain an ingredient" in reply.json()["message"]

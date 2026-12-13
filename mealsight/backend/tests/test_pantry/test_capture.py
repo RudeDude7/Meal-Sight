@@ -261,3 +261,19 @@ def test_a_scan_ticket_can_be_spent_exactly_once() -> None:
 def test_a_ticket_expires() -> None:
     store = ScanStore(ttl_seconds=-1)
     assert store.spend(store.issue()) is False
+
+
+async def test_auto_category_works_the_category_out_from_the_name(pantry_db: Database) -> None:
+    result = await _confirm(pantry_db, [_item("ketchup", category="auto"), _item("kiwi", category="auto")])
+    assert result.added_count == 2
+    rows = await _rows(pantry_db)
+    assert rows["ketchup"]["category"] == "condiment"
+    assert rows["ketchup"]["estimated_shelf_days"] > 30, "a condiment, not the 7-day fallback"
+
+
+async def test_a_name_that_is_only_packaging_words_is_refused_not_stored_as_an_empty_row(
+    pantry_db: Database,
+) -> None:
+    result = await _confirm(pantry_db, [_item("fresh"), _item("!!!")])
+    assert result.failed_count == 2 and result.added_count == 0
+    assert await _rows(pantry_db) == {}

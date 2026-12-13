@@ -170,6 +170,36 @@ class PantryConfirmRequest(BaseModel):
     timezone: str | None = None
 
 
+class PantryAddRequest(BaseModel):
+    """One item typed in by hand. Same shape as a reviewed capture item (expiry fields included)."""
+
+    item: ConfirmItem
+    timezone: str | None = None
+
+
+@router.post("/add")
+async def add_pantry_item(body: PantryAddRequest, manager: MCPManagerDep) -> dict[str, Any]:
+    """Adds one hand-typed item through the same checked path as the grocery capture (a name that is only
+    packaging words, a bad unit or a bad date is refused with the reason), adding to the quantity when the
+    pantry already has it. Category "auto" works the category out from the name."""
+    if body.timezone:
+        try:
+            resolve_timezone(body.timezone)
+        except ExpiryInputError as exc:
+            raise APIError(400, "invalid_timezone", str(exc)) from exc
+    result = unwrap_mcp_result(
+        await manager.call_tool(
+            "pantry_manager",
+            "confirm_pantry_items",
+            {"items": [body.item.model_dump()], "timezone": body.timezone},
+        )
+    )
+    outcome = result["outcomes"][0]
+    if outcome["status"] == "failed":
+        raise APIError(422, "invalid_item", str(outcome.get("error") or "That item could not be added."))
+    return result
+
+
 @router.post("/scan")
 async def scan_groceries(
     request: Request,

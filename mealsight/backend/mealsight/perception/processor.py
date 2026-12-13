@@ -29,10 +29,11 @@ from mealsight.config.settings import settings
 from mealsight.db import get_pantry_db, get_recipe_db
 from mealsight.db.connection import Database
 from mealsight.matching.avoid import implied_dietary_tags
+from mealsight.matching.brand import food_words, strip_brand_suffix
 from mealsight.matching.normalize import normalize_ingredient
 from mealsight.matching.synonyms import load_synonym_map, resolve_canonical
 from mealsight.pantry.aliases import alias_key, load_alias_map
-from mealsight.pantry.category import resolve_category
+from mealsight.pantry.category import EXPLICIT_CATEGORY_MAP, resolve_category
 from mealsight.pantry.models import PantryItemInput
 from mealsight.pantry.shelf_life import load_shelf_life_map
 from mealsight.perception.dietary import normalize_dietary_restriction
@@ -46,6 +47,7 @@ from mealsight.perception.models import (
 )
 from mealsight.perception.prompt import VISION_PERCEPTION_PROMPT, build_extraction_prompt
 from mealsight.perception.restrictions import detect_dietary_restrictions
+from mealsight.perception.units import sanitize_quantity_unit
 from mealsight.perception.validation import (
     AudioValidationError,
     ImageValidationError,
@@ -182,6 +184,15 @@ async def analyze_fridge_photo(
     shelf_life_map = await load_shelf_life_map(pantry_db)
 
     aliases = await load_alias_map(pantry_db)
+    known = set(shelf_life_map) | set(EXPLICIT_CATEGORY_MAP) | set(synonym_map.values())
+
+    def is_known(candidate: str) -> bool:
+        # A whole name is known by an exact entry; a single leading word may also be known by a category rule.
+        return candidate in known or (
+            " " not in candidate and resolve_category(candidate, shelf_life_map) != "other"
+        )
+
+    vocabulary = food_words(known)
     # (name, corrected_from, analysis) per item; generic names are numbered afterwards, in one pass.
     staged: list[tuple[str, str | None, NameAnalysis]] = []
     for raw_item in raw.identified_items:
@@ -192,9 +203,8 @@ async def analyze_fridge_photo(
         elif analysis.generic:
             staged.append((generic_name(analysis), None, analysis))
         else:
-            staged.append(
-                (resolve_canonical(normalize_ingredient(raw_item.name), synonym_map), None, analysis)
-            )
+            canonical = resolve_canonical(normalize_ingredient(raw_item.name), synonym_map)
+            staged.append((strip_brand_suffix(canonical, is_known, vocabulary), None, analysis))
 
     generic_positions = [i for i, (_, _, a) in enumerate(staged) if a.generic and staged[i][1] is None]
     if generic_positions:
@@ -206,11 +216,12 @@ async def analyze_fridge_photo(
 
     items: list[IdentifiedItem] = []
     for raw_item, (name, corrected_from, analysis) in zip(raw.identified_items, staged, strict=True):
+        quantity, unit = sanitize_quantity_unit(raw_item.quantity, raw_item.unit)
         items.append(
             IdentifiedItem(
                 name=name,
-                quantity=raw_item.quantity,
-                unit=raw_item.unit,
+                quantity=quantity,
+                unit=unit,
                 category=resolve_category(name, shelf_life_map),
                 freshness=raw_item.freshness,
                 confidence=raw_item.confidence,

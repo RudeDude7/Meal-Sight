@@ -1,98 +1,149 @@
-import { useState } from 'react'
+import { useState, type FormEvent } from 'react'
 
+import { ApiError } from '@/api/client'
+import { ExpiryEditor } from '@/components/pantry/ExpiryEditor'
 import { Button } from '@/components/primitives/Button'
 import { Well } from '@/components/primitives/Well'
+import { expiryChangesFrom, expiryDraftFrom } from '@/lib/expiryDraft'
 import { PANTRY_CATEGORIES } from '@/lib/pantryCategories'
-import type { PantryItemInput } from '@/types/pantry'
+import type { ConfirmItemInput } from '@/types/pantry'
 
 interface AddPantryItemFormProps {
-  onAdd: (item: PantryItemInput) => Promise<void>
+  /** Rejects with an Error whose message is shown to the user when the item is refused. */
+  onAdd: (item: ConfirmItemInput) => Promise<void>
 }
 
+/** "auto" asks the backend to work the category out from the name, the way a photo's items are. */
+const AUTO = 'auto'
+
+const FIELD =
+  'rounded-sm border border-ink-900/10 bg-paper-raised px-3 py-2 text-body-lg text-ink-900'
+
 /**
- * Manually adding an item needs a category — the backend derives
- * estimated_shelf_days from it (mealsight/pantry/shelf_life.py's own
- * resolve_shelf_life), so leaving it out wouldn't just be an incomplete
- * form field, it would mean this item never gets a real days_remaining
- * at all. Category is therefore required here, not optional.
+ * Adds one item by hand. Category defaults to "work it out from the name" (the backend derives the shelf life from
+ * it, so a wrong default would quietly give an item the wrong life). Expiry uses the same editor as editing a saved
+ * item and reviewing a captured one. It is a real form, so Enter in a field submits it, and a refused item shows why
+ * instead of failing silently.
  */
 export function AddPantryItemForm({ onAdd }: AddPantryItemFormProps) {
   const [name, setName] = useState('')
   const [quantity, setQuantity] = useState('')
   const [unit, setUnit] = useState('')
-  const [category, setCategory] = useState<string>(PANTRY_CATEGORIES[0])
+  const [category, setCategory] = useState<string>(AUTO)
+  const [expiry, setExpiry] = useState(() => expiryDraftFrom(null))
   const [submitting, setSubmitting] = useState(false)
+  const [error, setError] = useState<string | null>(null)
 
   const canSubmit = name.trim().length > 0 && !submitting
 
-  async function handleSubmit(): Promise<void> {
+  async function handleSubmit(event: FormEvent<HTMLFormElement>): Promise<void> {
+    event.preventDefault()
     if (!canSubmit) return
+    const parsedQuantity = quantity.trim() === '' ? null : Number(quantity)
+    if (parsedQuantity !== null && (Number.isNaN(parsedQuantity) || parsedQuantity <= 0)) {
+      setError('Quantity must be more than 0. Leave it blank if you don’t know it.')
+      return
+    }
+    const expiryResult = expiryChangesFrom(expiry, null)
+    if (expiryResult.error !== null) {
+      setError(expiryResult.error)
+      return
+    }
     setSubmitting(true)
+    setError(null)
     try {
       await onAdd({
         name: name.trim(),
-        quantity: quantity.trim() ? Number(quantity) : null,
+        quantity: parsedQuantity,
         unit: unit.trim() || null,
         category,
+        mode: 'add',
+        ...expiryResult.changes,
       })
       setName('')
       setQuantity('')
       setUnit('')
+      setCategory(AUTO)
+      setExpiry(expiryDraftFrom(null))
+    } catch (caught) {
+      setError(
+        caught instanceof ApiError || caught instanceof Error
+          ? caught.message
+          : 'That item could not be added. Try again.',
+      )
     } finally {
       setSubmitting(false)
     }
   }
 
   return (
-    <Well className="flex flex-wrap items-end gap-3 p-4">
-      <label className="flex flex-col gap-1">
-        <span className="text-label text-ink-600">Item</span>
-        <input
-          type="text"
-          value={name}
-          onChange={(event) => setName(event.target.value)}
-          placeholder="e.g. flour"
-          className="w-40 rounded-sm border border-ink-900/10 bg-paper-raised px-3 py-2 text-body-lg text-ink-900"
-        />
-      </label>
-      <label className="flex flex-col gap-1">
-        <span className="text-label text-ink-600">Quantity</span>
-        <input
-          type="number"
-          min={0}
-          step="any"
-          value={quantity}
-          onChange={(event) => setQuantity(event.target.value)}
-          className="w-16 rounded-sm border border-ink-900/10 bg-paper-raised px-3 py-2 text-body-lg text-ink-900"
-        />
-      </label>
-      <label className="flex flex-col gap-1">
-        <span className="text-label text-ink-600">Unit</span>
-        <input
-          type="text"
-          value={unit}
-          onChange={(event) => setUnit(event.target.value)}
-          placeholder="optional"
-          className="w-24 rounded-sm border border-ink-900/10 bg-paper-raised px-3 py-2 text-body-lg text-ink-900"
-        />
-      </label>
-      <label className="flex flex-col gap-1">
-        <span className="text-label text-ink-600">Category</span>
-        <select
-          value={category}
-          onChange={(event) => setCategory(event.target.value)}
-          className="rounded-sm border border-ink-900/10 bg-paper-raised px-3 py-2 text-body-lg text-ink-900"
-        >
-          {PANTRY_CATEGORIES.map((cat) => (
-            <option key={cat} value={cat}>
-              {cat}
-            </option>
-          ))}
-        </select>
-      </label>
-      <Button variant="primary" onClick={handleSubmit} disabled={!canSubmit}>
-        {submitting ? 'Adding…' : 'Add item'}
-      </Button>
+    <Well className="p-4">
+      <form
+        onSubmit={(event) => void handleSubmit(event)}
+        className="flex flex-col gap-3"
+        aria-label="Add an item"
+      >
+        <div className="flex flex-wrap items-end gap-3">
+          <label className="flex flex-col gap-1">
+            <span className="text-label text-ink-600">Item</span>
+            <input
+              type="text"
+              value={name}
+              onChange={(event) => setName(event.target.value)}
+              placeholder="e.g. flour"
+              className={`w-40 ${FIELD}`}
+            />
+          </label>
+          <label className="flex flex-col gap-1">
+            <span className="text-label text-ink-600">Quantity</span>
+            <input
+              type="number"
+              min={0}
+              step="any"
+              value={quantity}
+              onChange={(event) => setQuantity(event.target.value)}
+              className={`w-16 ${FIELD}`}
+            />
+          </label>
+          <label className="flex flex-col gap-1">
+            <span className="text-label text-ink-600">Unit</span>
+            <input
+              type="text"
+              value={unit}
+              onChange={(event) => setUnit(event.target.value)}
+              placeholder="optional"
+              className={`w-24 ${FIELD}`}
+            />
+          </label>
+          <label className="flex flex-col gap-1">
+            <span className="text-label text-ink-600">Category</span>
+            <select
+              value={category}
+              onChange={(event) => setCategory(event.target.value)}
+              className={FIELD}
+              aria-label="Category for new item"
+            >
+              <option value={AUTO}>Work it out from the name</option>
+              {PANTRY_CATEGORIES.map((cat) => (
+                <option key={cat} value={cat}>
+                  {cat}
+                </option>
+              ))}
+            </select>
+          </label>
+        </div>
+        <ExpiryEditor draft={expiry} onChange={setExpiry} disabled={submitting} label="new item" />
+        <div className="flex flex-wrap items-center gap-3">
+          <Button type="submit" variant="primary" disabled={!canSubmit}>
+            {submitting ? 'Adding…' : 'Add item'}
+          </Button>
+          {error !== null && (
+            <p role="alert" className="text-label text-signal-negative">
+              {error}
+            </p>
+          )}
+        </div>
+      </form>
     </Well>
   )
 }

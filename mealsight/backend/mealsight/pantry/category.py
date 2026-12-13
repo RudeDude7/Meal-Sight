@@ -70,6 +70,13 @@ EXPLICIT_CATEGORY_MAP: dict[str, Category] = {
     "vinegar": "condiment",
     "mayonnaise": "condiment",
     "coconut": "fruit",
+    # Found in a real photo of a fridge: plain foods that matched nothing and fell to "other" with
+    # the 7-day default.
+    "applesauce": "fruit",
+    "edamame": "vegetable",
+    "olive": "condiment",
+    "mixed berry": "fruit",
+    "mixed fruit": "fruit",
     "coconut milk": "condiment",
     "coconut cream": "condiment",
     "almond milk": "dairy",

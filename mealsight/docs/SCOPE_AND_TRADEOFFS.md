@@ -20,7 +20,7 @@ The project is a single-user demo on free tiers. Everything below follows from t
 - **A recommendation takes about 62 seconds, almost all of it waiting.** The free tier allows 2 requests and 40,000
   tokens per minute (measured from response headers), and one run makes several model calls. The pipeline spends that
   time on a visible countdown rather than failing.
-- **Dimension 1 fails at 0.462 against a 0.60 threshold, and the threshold was kept.** It was set against
+- **Dimension 1 fails at 0.542 against a 0.60 threshold, and the threshold was kept.** It was set against
   `mistral-medium-2505` (mean F1 0.64). The provider retired that model and the medium tier is unavailable on this
   account's free plan. Lowering the bar to fit the replacement would turn a measured result into a pass by definition.
   CI gates on regression instead, so the failure is recorded and cannot get worse unnoticed.
@@ -61,8 +61,8 @@ The project is a single-user demo on free tiers. Everything below follows from t
 - **Pantry: deliberate, confirmed.** "Add groceries from a photo" is for coming back from the shop. Vision *proposes*
   items; each becomes an editable form (name, quantity, unit, category and the expiry fields), pre-filled with what vision
   found and the shelf-life table's estimate, and blank wherever vision found nothing. The user corrects, removes what is
-  wrong, adds what was missed, and confirms. **Nothing is written until then.** Vision scores F1 0.462 on this corpus, so
-  roughly half of what it reports is wrong, which is why this path exists.
+  wrong, adds what was missed, and confirms. **Nothing is written until then.** Vision scores F1 0.542 on this corpus (precision 0.65), so
+  roughly a third of what it reports is wrong, and more on a cluttered shelf, which is why this path exists.
 - **Add, not replace, by default.** What was just bought comes on top of what is already there, so a confirmed quantity is
   added to existing stock. Replacing would silently erase the rest of the stock. Each item that already exists shows the
   arithmetic ("Already in your pantry: 6 count. Adding 4 makes 10") and an add/replace choice, because correcting a count is

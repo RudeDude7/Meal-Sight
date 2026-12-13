@@ -54,9 +54,9 @@ VISION_PERCEPTION_PROMPT = (
     "    {\n"
     "      \"name\": \"<specific food name, e.g. 'chicken thighs' not 'meat', "
     "'red bell pepper' not 'pepper'>\",\n"
-    '      "quantity": <a number, or null if you cannot tell>,\n'
-    "      \"unit\": \"<a unit, e.g. 'count', 'lb', 'liter', or null if you "
-    'cannot tell>",\n'
+    '      "quantity": <how many of this item are present, or null if you cannot tell>,\n'
+    "      \"unit\": \"<what the quantity counts, e.g. 'count', 'lb', 'liter', "
+    "'jar', 'carton', 'bag', 'package', or null if you cannot tell>\",\n"
     '      "freshness": "<a brief freshness observation, e.g. \'fresh\', '
     "'wilted', 'moldy', or null if you cannot tell>\",\n"
     '      "confidence": "<high, medium, or low>"\n'
@@ -66,6 +66,23 @@ VISION_PERCEPTION_PROMPT = (
     '  "photo_quality": "<a brief note on lighting, angle, or clarity>",\n'
     '  "notes": "<any other brief relevant observation, or null>"\n'
     "}\n"
+    "\n"
+    "Name the FOOD, never the packaging or the brand. Leave out brand names, "
+    "product-line names, and anything about the container such as the colour "
+    "of a lid or label: write 'mayonnaise' not 'mayonnaise hellmann s', "
+    "'yogurt' not 'yogurt blue lid', 'ketchup' not 'ketchup heinz', 'milk' not "
+    "'milk land o lake'. Keep every word that is part of what the food is "
+    "('sweet potato', 'cream cheese', 'peanut butter', 'almond milk'). Several "
+    "containers of the same food are ONE item with a quantity, not several "
+    "items.\n"
+    "\n"
+    "quantity means how many of the item are present in the photo, counted by "
+    "you. It is never a number printed on the packaging: do not use servings "
+    "per container, calories, weights, volumes, prices, or dates as a "
+    "quantity, and never put label text such as 'servings' or 'servings per "
+    "container' in unit. A single sealed package, jar, bottle, carton or bag "
+    "is quantity 1 and the unit names the container ('package', 'jar', 'bottle', "
+    "'carton', 'bag').\n"
     "\n"
     "Only report a quantity, unit, or freshness value when you can actually "
     "tell from the photo — use null rather than guessing a plausible-sounding "

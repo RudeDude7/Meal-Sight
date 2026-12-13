@@ -126,6 +126,21 @@ export async function scanGroceries(photo: File, signal?: AbortSignal): Promise<
   return apiRequestMultipart<GroceryScan>('/api/pantry/scan', formData, signal)
 }
 
+/**
+ * POST /api/pantry/add: add one hand-typed item (with an optional expiry) through the same checked path as the
+ * grocery capture. A refused item (a bad name, unit or date) rejects with the reason in the ApiError message.
+ */
+export async function addPantryItem(
+  item: ConfirmItemInput,
+  signal?: AbortSignal,
+): Promise<ConfirmResult> {
+  return apiRequest<ConfirmResult>('/api/pantry/add', {
+    method: 'POST',
+    body: { item, timezone: clientTimezone() },
+    signal,
+  })
+}
+
 /** POST /api/pantry/confirm: write the items the user reviewed. The ticket is spent whatever the outcome. */
 export async function confirmGroceries(
   scanId: string,

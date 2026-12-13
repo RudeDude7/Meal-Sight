@@ -67,6 +67,7 @@ from mealsight.api.errors import APIError
 from mealsight.api.idempotency import derive_idempotency_key
 from mealsight.api.mcp_proxy import unwrap_mcp_result
 from mealsight.matching.normalize import normalize_ingredient
+from mealsight.pantry.unit_compat import units_comparable
 from mealsight.utils.logging import get_logger
 
 logger = get_logger("mealsight.api.cook")
@@ -119,7 +120,10 @@ async def _deduct_pantry(
     try:
         pantry = unwrap_mcp_result(await manager.call_tool("pantry_manager", "get_pantry", {}))
         pantry_items = pantry.get("items", [])
-        pantry_names = {normalize_ingredient(item["name"]) for item in pantry_items if item.get("name")}
+        pantry_by_name = {
+            normalize_ingredient(item["name"]): item for item in pantry_items if item.get("name")
+        }
+        pantry_names = set(pantry_by_name)
 
         candidate_names = await _candidate_ingredient_names(manager, body, pantry_items)
 
@@ -131,6 +135,7 @@ async def _deduct_pantry(
         servings_base = recipe.get("servings_base") or body.servings_made
         scale_factor = (body.servings_made / servings_base) if servings_base else 1.0
 
+        pantry_unit_by_name = {key: item.get("unit") for key, item in pantry_by_name.items()}
         to_remove: list[dict[str, Any]] = []
         for name in candidate_names:
             key = normalize_ingredient(name)
@@ -147,9 +152,23 @@ async def _deduct_pantry(
             if quantity is None:
                 skipped.append({"name": name, "reason": "quantity_unknown"})
                 continue
-            to_remove.append(
-                {"name": recipe_ingredient["name"], "quantity_used": round(quantity * scale_factor, 4)}
-            )
+            needed = round(quantity * scale_factor, 4)
+            pantry_item = pantry_by_name[key]
+            if not units_comparable(recipe_ingredient.get("unit"), pantry_item.get("unit")):
+                # "1 cup" against "2 jar" is not a subtraction anyone can do: leave the pantry as it is
+                # and say so, rather than removing a number that means something else.
+                skipped.append(
+                    {
+                        "name": name,
+                        "reason": "unit_mismatch",
+                        "recipe_quantity": needed,
+                        "recipe_unit": recipe_ingredient.get("unit"),
+                        "pantry_quantity": pantry_item.get("quantity"),
+                        "pantry_unit": pantry_item.get("unit"),
+                    }
+                )
+                continue
+            to_remove.append({"name": recipe_ingredient["name"], "quantity_used": needed})
 
         if to_remove:
             removal = unwrap_mcp_result(
@@ -168,6 +187,9 @@ async def _deduct_pantry(
                         "before": round(quantity_remaining + quantity_removed, 4),
                         "after": quantity_remaining,
                         "quantity_removed": quantity_removed,
+                        "quantity_requested": detail.get("quantity_requested", quantity_removed),
+                        "short_by": detail.get("discrepancy", 0.0),
+                        "unit": pantry_unit_by_name.get(normalize_ingredient(detail.get("name") or "")),
                     }
                 )
         return deducted, skipped, None

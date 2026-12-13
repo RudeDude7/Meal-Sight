@@ -12,15 +12,15 @@ copies: section 3 (numbers), section 4 (open items: strike or delete what is don
 section 5 (what the recorded evaluation scores describe). Keep entries short; if one
 needs a page, give it its own notes file and leave a pointer here.
 
-Last updated: 2026-12-13 (entries 1-30).
+Last updated: 2026-12-13 (entries 1-31).
 
 
 ---------------------------------------------------------------------
 1. WHERE THINGS STAND (read this first)
 ---------------------------------------------------------------------
 
- - Backend tests 1334 passed; ruff and mypy --strict clean (154 source files); frontend typecheck,
-   eslint, 104 tests, build all pass (as of entry 30).
+ - Backend tests 1351 passed; ruff and mypy --strict clean (155 source files); frontend typecheck,
+   eslint, 108 tests, build all pass (as of entry 31).
  - Committed: 404445f (re-baseline, D1 tolerance; entries 13-15), 5b2cdc3 (rating feedback, recipe
    steps, trace collapse, freshness wording, D5 cases, prettier; entries 16-18), e9fffa0 (iPhone MPO;
    entry 19), 5f49108 (pantry editing, bulk delete, Home notices; entry 20) and d52aa3c (expiry model,
@@ -166,7 +166,7 @@ Last updated: 2026-12-13 (entries 1-30).
                                  rule) -> 68 (after enrichment); vegetarian 9 -> 3 -> 33
  Biggest staple unlocks ........ eggs 26 (38% of the cookable set), garlic 13,
                                  chicken stock 7, lemon 6, baking powder 6
- Backend tests ................. 989 -> 1007 -> 1034 -> 1049 -> 1054 -> 1068 -> 1095 -> 1108 -> 1137 -> 1182 -> 1216 -> 1243 -> 1286 -> 1300 -> 1334
+ Backend tests ................. 989 -> 1007 -> 1034 -> 1049 -> 1054 -> 1068 -> 1095 -> 1108 -> 1137 -> 1182 -> 1216 -> 1243 -> 1286 -> 1300 -> 1334 -> 1351
  Recipe steps .................. 1412 -> 2946 (single-step recipes 6 -> 1); snapshot sha 628eb8fa9435 ->
                                  21f7505d4205; eval recipe_corpus hash unchanged
  Ranking weights hash .......... 32fdb421c1d2 -> 88efd6a108e6
@@ -610,6 +610,28 @@ Last updated: 2026-12-13 (entries 1-30).
    interactionView(+test), InteractionTicket, api/recipes.ts, types, three grocery renderers.
  - Open: "Open response" view only eyeballed; eval provenance hashes cover constants, none changed.
  - Counts: backend 1334 tests, frontend 104. ruff, mypy --strict clean. Nothing committed.
+
+31. PANTRY DEDUCTION: UNITS, SERVINGS, SHORTFALLS (2026-12-13, after entry 30)
+ - Report: cooking Peanut Butter Cookies at 4 servings deducted 1 peanut butter and 1 egg; brief suspected servings were ignored and
+   that the code subtracts 1 per ingredient. Neither was true: POST /api/cook already used the recipe's own quantities scaled by
+   servings_made / servings_base. The recipe's base is 4 (1 cup peanut butter, 1/2 cup sugar, 1 egg), so 4 servings correctly asked
+   for 1 and 1. The real bug: the pantry held "2 jar" and the recipe's "1 cup" was subtracted from it (consumption_log rows 117, 118)
+   because units were never compared. Skips and clamps were also never shown in the UI.
+ - Fix: pantry/unit_compat.units_comparable (same unit after case/plural folding, or both plain counts; no conversion table, so cup vs
+   tbsp is also "not comparable"). cook.py skips a mismatch with reason unit_mismatch plus recipe/pantry quantity and unit and leaves
+   the pantry untouched. Deducted entries now carry quantity_requested, short_by, unit.
+ - Decision: skip with a visible note, not clamp and not silent no-op. Clamping still removes a number that means something else;
+   silence hides it; conversion is separate work. Frontend: "Not taken off your pantry" list (lib/cookDisplay.ts), unit and shortfall
+   shown on deducted lines ("the recipe wanted 3, only 1 was on hand").
+ - Verified on a temp copy, real servers: pantry as the user has it (2 jar, 9 eggs): 2 servings -> egg 9 -> 8.5, peanut butter skipped;
+   4 servings -> egg 8.5 -> 7.5, skipped. Pantry in recipe units (3 cup PB, 2 cup sugar, 10 eggs): 2 servings -> 0.5 / 0.25 / 0.5;
+   4 -> 1 / 0.5 / 1; 8 -> 2 / 1 / 2. Shortfall (0.5 cup PB, 1 egg; 8 servings): PB requested 2.0 removed 0.5 short 1.5, egg requested
+   2.0 removed 1.0 short 1.0, both rows deleted, nothing negative; clamp-and-report still fires with real quantities.
+ - Note: 2 servings of a base-4 recipe takes 0.5 egg (plain scaling, unchanged).
+ - Files: new pantry/unit_compat.py, tests test_unit_compat, test_cook_quantities (real remove_items on a temp DB); changed
+   api/routers/cook.py, test_cook.py (exact-dict assertion gained the new fields), frontend types/cook.ts, CookThis.tsx, cookDisplay(+test).
+ - Open: unit conversion (cup <-> jar and friends) not attempted; the new list not seen in a browser (unit-tested only).
+ - Counts: backend 1351 tests, frontend 108. ruff, mypy --strict clean (155 files). Nothing committed.
 
 ---------------------------------------------------------------------
 5. WHAT THE RECORDED EVALUATION SCORES DESCRIBE

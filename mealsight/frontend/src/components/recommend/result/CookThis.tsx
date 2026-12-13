@@ -5,6 +5,7 @@ import { ApiError } from '@/api/client'
 import { Button } from '@/components/primitives/Button'
 import { Stamp } from '@/components/primitives/Stamp'
 import { Well } from '@/components/primitives/Well'
+import { deductedLine, notDeductedLine } from '@/lib/cookDisplay'
 import type { CookResponse } from '@/types/cook'
 
 interface CookThisProps {
@@ -64,6 +65,9 @@ export function CookThis({ recipeId, defaultServings, cuisine }: CookThisProps) 
   }
 
   if (status === 'success' && response) {
+    const notDeducted = response.skipped
+      .map(notDeductedLine)
+      .filter((line): line is string => line !== null)
     const changeText = preferenceChangeText(
       cuisine,
       response.preferences_before,
@@ -89,7 +93,20 @@ export function CookThis({ recipeId, defaultServings, cuisine }: CookThisProps) 
             <ul className="mt-1 flex flex-col gap-1">
               {response.deducted.map((item) => (
                 <li key={item.name} className="text-body-lg text-ink-900">
-                  {item.name}: {item.before} → {item.after}
+                  {deductedLine(item)}
+                </li>
+              ))}
+            </ul>
+          </div>
+        )}
+
+        {notDeducted.length > 0 && (
+          <div>
+            <p className="text-label font-medium text-ink-600">Not taken off your pantry</p>
+            <ul className="mt-1 flex flex-col gap-1">
+              {notDeducted.map((line) => (
+                <li key={line} className="text-label text-signal-info">
+                  {line}
                 </li>
               ))}
             </ul>

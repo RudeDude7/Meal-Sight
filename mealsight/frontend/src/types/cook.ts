@@ -17,13 +17,22 @@ export interface DeductedIngredient {
   before: number
   after: number
   quantity_removed: number
+  /** What the recipe asked for; more than quantity_removed when the pantry held less. */
+  quantity_requested: number
+  short_by: number
+  unit: string | null
 }
 
-export type SkipReason = 'not_in_recipe' | 'not_in_pantry' | 'quantity_unknown'
+export type SkipReason = 'not_in_recipe' | 'not_in_pantry' | 'quantity_unknown' | 'unit_mismatch'
 
 export interface SkippedIngredient {
   name: string
   reason: SkipReason
+  /** unit_mismatch only: what the recipe wanted and what the pantry holds, in their own units. */
+  recipe_quantity?: number
+  recipe_unit?: string | null
+  pantry_quantity?: number | null
+  pantry_unit?: string | null
 }
 
 /** POST /api/cook's own response — see cook.py's own module docstring. */

@@ -18,8 +18,9 @@ import json
 from typing import Any
 
 from fastapi import APIRouter, Form, Request, UploadFile
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
+from mealsight.agent.explore_context import build_explore_context
 from mealsight.agent.mcp_client import MCPClientManager
 from mealsight.agent.runner import run_recommendation
 from mealsight.agent.state import MealSightState
@@ -27,6 +28,8 @@ from mealsight.api.dependencies import MCPManagerDep, RateLimiterDep, SessionsDe
 from mealsight.api.errors import APIError
 from mealsight.api.sessions import RecommendationSession, SessionStore
 from mealsight.config.settings import settings
+from mealsight.db import get_recipe_db
+from mealsight.matching.explore import MAX_TICKED, ExploreContext, explore
 from mealsight.pantry.expiry import ExpiryInputError, resolve_timezone
 from mealsight.perception.validation import (
     AudioValidationError,
@@ -114,6 +117,9 @@ def _serialize_result(final_state: MealSightState) -> dict[str, object]:
             # UnifiedMealRequest is a pydantic model (what the system understood from the request); the raw
             # perception objects stay out. It holds no transcript, bytes or other visitor's data.
             result[field] = value.model_dump(mode="json") if hasattr(value, "model_dump") else value
+    explore_context = build_explore_context(final_state)
+    if explore_context is not None:
+        result["explore"] = explore_context
     top_recommendation = final_state.get("top_recommendation")
     if top_recommendation is not None and top_recommendation.get("available"):
         # Flattened here (rather than making the frontend reach into
@@ -237,6 +243,24 @@ async def start_recommendation(
         status=session.status,
         websocket_url=f"/ws/{session.session_id}",
     )
+
+
+class ExploreRequest(BaseModel):
+    """The `explore` block of a no-cookable result, plus the ingredients the user has ticked."""
+
+    explore: ExploreContext
+    ticked: list[str] = Field(default_factory=list, max_length=MAX_TICKED)
+
+
+@router.post("/explore")
+async def explore_what_if(body: ExploreRequest) -> dict[str, Any]:
+    """Re-matches the result's shortlist against the pantry plus the ticked ingredients.
+
+    Entirely local and deterministic (the same matcher the recommendation used; no model call), and it writes
+    nothing: ticking is hypothetical. Constraints are re-enforced here, so a ticked ingredient that breaks a
+    restriction comes back in `dropped_ticks` with the reason."""
+    result = await explore(get_recipe_db(), body.explore, body.ticked)
+    return result.model_dump(mode="json")
 
 
 @router.get("/{session_id}")

@@ -12,15 +12,15 @@ copies: section 3 (numbers), section 4 (open items: strike or delete what is don
 section 5 (what the recorded evaluation scores describe). Keep entries short; if one
 needs a page, give it its own notes file and leave a pointer here.
 
-Last updated: 2026-12-12 (entries 1-28).
+Last updated: 2026-12-13 (entries 1-29).
 
 
 ---------------------------------------------------------------------
 1. WHERE THINGS STAND (read this first)
 ---------------------------------------------------------------------
 
- - Backend tests 1286 passed; ruff and mypy --strict clean (152 source files); frontend typecheck,
-   eslint, 79 tests, build all pass (as of entry 27).
+ - Backend tests 1300 passed; ruff and mypy --strict clean (154 source files); frontend typecheck,
+   eslint, 89 tests, build all pass (as of entry 29).
  - Committed: 404445f (re-baseline, D1 tolerance; entries 13-15), 5b2cdc3 (rating feedback, recipe
    steps, trace collapse, freshness wording, D5 cases, prettier; entries 16-18), e9fffa0 (iPhone MPO;
    entry 19), 5f49108 (pantry editing, bulk delete, Home notices; entry 20) and d52aa3c (expiry model,
@@ -166,7 +166,7 @@ Last updated: 2026-12-12 (entries 1-28).
                                  rule) -> 68 (after enrichment); vegetarian 9 -> 3 -> 33
  Biggest staple unlocks ........ eggs 26 (38% of the cookable set), garlic 13,
                                  chicken stock 7, lemon 6, baking powder 6
- Backend tests ................. 989 -> 1007 -> 1034 -> 1049 -> 1054 -> 1068 -> 1095 -> 1108 -> 1137 -> 1182 -> 1216 -> 1243 -> 1286
+ Backend tests ................. 989 -> 1007 -> 1034 -> 1049 -> 1054 -> 1068 -> 1095 -> 1108 -> 1137 -> 1182 -> 1216 -> 1243 -> 1286 -> 1300
  Recipe steps .................. 1412 -> 2946 (single-step recipes 6 -> 1); snapshot sha 628eb8fa9435 ->
                                  21f7505d4205; eval recipe_corpus hash unchanged
  Ranking weights hash .......... 32fdb421c1d2 -> 88efd6a108e6
@@ -532,6 +532,46 @@ Last updated: 2026-12-12 (entries 1-28).
    Nothing committed.
  - Open: repeat the D1 run on the new prompt to re-validate the 0.035 tolerance; decide whether _CONNECTORS should join the
    matcher_normalization provenance hash (it would move that hash for every dimension).
+
+
+---------------------------------------------------------------------
+29. "WHAT IF I HAD THESE" EXPLORER ON THE NO-COOKABLE RESULT (2026-12-13, after entry 28)
+---------------------------------------------------------------------
+ - The result payload did NOT carry the candidates (only top_recommendation and the closest recipe's grocery list), so a
+   round trip was needed. Re-matching runs server-side in the real matcher (mealsight/matching/explore.py), not in a TypeScript
+   copy: two copies of the cookability rule (score, critical items, one-third gap rule, substitutions) would drift.
+ - Stateless: the result gains an `explore` block (20 recipe ids, the pantry names the run matched, the constraints), built by
+   agent/explore_context.py only for a run with nothing cookable. POST /api/recommend/explore takes that block plus the ticked
+   names. No model call, no MCP call, no pantry write. Pool = the search's full 20 candidates, not the 10 match_rank scored.
+ - Constraints enforced IN the explorer, not assumed from the search: tag-backed restrictions via the recipe's tag, ingredient-
+   enforced ones via the ingredient list, avoid/dislike terms, avoided dishes. A ticked ingredient is checked with the corpus's own
+   derive_dietary_tags, so "breaks vegetarian" means what it meant when recipes were tagged. Violating ticks come back in
+   dropped_ticks with a reason and are shown. Unenforceable restrictions are listed, not hidden.
+ - UI (WhatIfExplorer.tsx, existing primitives only): ranked ingredients (unlocks alone, then needed-by), "unlocks none on its own
+   . needed by N recipes", a headline plus "Now cookable: ..." / "No longer cookable: ..." transition, cards with score, time and
+   still-missing, "See full recipe" via the existing GET /api/recipes/{id}, Tick all / Clear, and a permanent scope note that the
+   search covers the shortlist, not every recipe. "Add these to my pantry" loops the existing POST /api/pantry/add (category auto).
+ - Measured (real vegetarian run, 20-recipe pool, 65 distinct missing ingredients, localhost): round trip median 14.5 ms, p95 17.8
+   ms, max 17.9 ms (40 calls); server side median 13.4 ms. Tick all 65: 14.9 ms, all 20 recipes cookable. Not measured: a deployed
+   host (network + cold start would dominate).
+ - Dietary check on a real pool with 3 real non-vegetarian recipes forced in: all 3 excluded ("not vegetarian"), 15 ingredient names
+   removed from the offers (chicken breast, king prawn, doner meat ...); ticking chicken, beef, gelatin dropped with reasons; a
+   vegan tick of milk, egg, honey dropped. "mincemeat" is still offered because its recipe is corpus-tagged vegetarian.
+ - Found while testing: a stray `pkill -f "uvicorn mealsight.api.app"` with no port would have killed the user's own dev server; it
+   was blocked. Test servers are now stopped only by exact port.
+ - Live UI run (real vegetarian request through the real pipeline, temp databases): explorer present, scope note and "ticking is only
+   a what-if" visible; tick milk -> "still nothing is cookable"; milk + sugar -> "1 recipe becomes cookable. Now cookable: Peanut
+   Butter Cookies" (match 0.67, 9 min, still missing: egg); pantry identical before and after; Tick all -> 19 recipes listed. The
+   headline now says "these 65 ingredients" past 4 ticks instead of listing every name. Not exercised live: "See full recipe" and the
+   "Add these to my pantry" button (covered by unit tests only).
+ - Note on the example in the brief: with this pantry sugar OR egg alone opens Cookies (two missing lines, the gap rule allows one),
+   so the "nothing, then something" demo used milk then sugar.
+ - Files: new matching/explore.py, agent/explore_context.py, tests test_explore.py + test_explore_endpoint.py, frontend
+   WhatIfExplorer.tsx + lib/explore.ts (+ tests); changed api/routers/recommend.py (explore field, endpoint), types, api/recommend.ts,
+   NoCookableResult.tsx.
+ - Open: latency on a deployed host unmeasured; nutrition is not shown for a newly cookable recipe; "mincemeat" reaches vegetarians
+   because the corpus tags its recipe vegetarian; docs (EVALUATION/SCOPE) do not yet describe the explorer.
+ - Counts: backend 1300 tests, frontend 89. ruff, mypy --strict clean. Nothing committed.
 
 
 ---------------------------------------------------------------------

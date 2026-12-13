@@ -1,0 +1,159 @@
+import { act } from 'react'
+import { createRoot } from 'react-dom/client'
+import type { Root } from 'react-dom/client'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+
+import { WhatIfExplorer } from '@/components/recommend/result/WhatIfExplorer'
+import type { ExploreContext, ExploreResult } from '@/types/recommendation'
+
+;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
+
+const exploreWhatIf = vi.fn()
+const addPantryItem = vi.fn()
+vi.mock('@/api/recommend', () => ({ exploreWhatIf: (...a: unknown[]) => exploreWhatIf(...a) }))
+vi.mock('@/api/pantry', () => ({ addPantryItem: (...a: unknown[]) => addPantryItem(...a) }))
+vi.mock('@/api/recipes', () => ({ getRecipe: vi.fn() }))
+
+const CONTEXT: ExploreContext = {
+  recipe_ids: ['cookies'],
+  pantry_names: ['flour'],
+  dietary_restrictions: ['vegetarian'],
+  avoid_terms: [],
+  avoid_dishes: [],
+  disliked_terms: [],
+}
+
+const base: ExploreResult = {
+  pool_size: 20,
+  considered: 18,
+  excluded: [{ name: 'Chicken Soup', reason: 'not vegetarian' }],
+  ticked: [],
+  dropped_ticks: [],
+  unenforced_restrictions: [],
+  ingredients: [
+    { name: 'egg', importance: 'critical', needed_by: 2, unlocks_alone: 0, unlocks: [] },
+    { name: 'sugar', importance: 'critical', needed_by: 1, unlocks_alone: 0, unlocks: [] },
+  ],
+  cookable: [],
+  cookable_before: 0,
+  closest: [],
+  elapsed_ms: 2,
+}
+
+const cookies = {
+  recipe_id: 'cookies',
+  name: 'Peanut Butter Cookies',
+  cuisine: null,
+  cook_time_minutes: 20,
+  match_score: 1,
+  can_cook: true,
+  still_missing: [],
+  newly_cookable: true,
+}
+
+let root: Root | undefined
+let container: HTMLElement | undefined
+beforeEach(() => {
+  vi.useFakeTimers()
+  exploreWhatIf.mockReset()
+  addPantryItem.mockReset()
+  exploreWhatIf.mockImplementation(async (_ctx: ExploreContext, ticked: string[]) => {
+    if (ticked.includes('egg') && ticked.includes('sugar')) {
+      return { ...base, ticked, ingredients: [], cookable: [cookies] }
+    }
+    if (ticked.includes('chicken')) {
+      return {
+        ...base,
+        ticked: ticked.filter((t) => t !== 'chicken'),
+        dropped_ticks: [{ name: 'chicken', reason: 'it is not vegetarian' }],
+      }
+    }
+    return { ...base, ticked }
+  })
+})
+afterEach(() => {
+  if (root) act(() => root?.unmount())
+  container?.remove()
+  root = undefined
+  container = undefined
+  vi.useRealTimers()
+})
+
+async function settle(): Promise<void> {
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(300)
+  })
+}
+
+async function mount(): Promise<HTMLElement> {
+  container = document.createElement('div')
+  document.body.appendChild(container)
+  root = createRoot(container)
+  act(() => root?.render(<WhatIfExplorer explore={CONTEXT} />))
+  await settle()
+  return container
+}
+
+async function tick(el: HTMLElement, name: string): Promise<void> {
+  const box = el.querySelector(`[aria-label="Have ${name}"]`) as HTMLInputElement
+  await act(async () => box.click())
+  await settle()
+}
+
+describe('WhatIfExplorer', () => {
+  it('always says the search is a filtered shortlist, not the whole corpus, and what was left out', async () => {
+    const el = await mount()
+    const scope = el.querySelector('[data-testid="explore-scope"]')?.textContent ?? ''
+    expect(scope).toMatch(/18 recipes shortlisted/)
+    expect(scope).toMatch(/not every recipe/)
+    expect(scope).toMatch(/1 shortlisted recipe was left out because it breaks your diet/)
+  })
+
+  it('shows the transition: one tick opens nothing, two open the recipe', async () => {
+    const el = await mount()
+    await tick(el, 'egg')
+    expect(el.querySelector('[data-testid="explore-answer"]')?.textContent).toMatch(
+      /With egg, still nothing is cookable/,
+    )
+    await tick(el, 'sugar')
+    const answer = el.querySelector('[data-testid="explore-answer"]')?.textContent ?? ''
+    expect(answer).toMatch(/With egg and sugar, 1 recipe becomes cookable/)
+    expect(answer).toMatch(/Now cookable: Peanut Butter Cookies/)
+    expect(el.textContent).toMatch(/now cookable/)
+    expect(el.textContent).toMatch(/match 1\.00/)
+  })
+
+  it('writes nothing to the pantry on ticking, only when the button is pressed', async () => {
+    addPantryItem.mockResolvedValue({})
+    const el = await mount()
+    await tick(el, 'egg')
+    await tick(el, 'sugar')
+    expect(addPantryItem).not.toHaveBeenCalled()
+    const button = [...el.querySelectorAll('button')].find(
+      (b) => b.textContent === 'Add these to my pantry',
+    ) as HTMLButtonElement
+    await act(async () => button.click())
+    await settle()
+    expect(addPantryItem).toHaveBeenCalledTimes(2)
+    expect(addPantryItem.mock.calls[0]?.[0]).toMatchObject({
+      name: 'egg',
+      category: 'auto',
+      mode: 'add',
+    })
+  })
+
+  it('shows why a ticked ingredient was left out instead of ignoring it', async () => {
+    exploreWhatIf.mockResolvedValue({
+      ...base,
+      dropped_ticks: [{ name: 'chicken', reason: 'it is not vegetarian' }],
+    })
+    const el = await mount()
+    const dropped = el.querySelector('[data-testid="explore-dropped"]')?.textContent ?? ''
+    expect(dropped).toBe('Left out chicken: it is not vegetarian.')
+  })
+
+  it('says an ingredient that unlocks nothing alone is still needed by several recipes', async () => {
+    const el = await mount()
+    expect(el.textContent).toMatch(/unlocks none on its own · needed by 2 recipes/)
+  })
+})

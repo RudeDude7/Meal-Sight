@@ -172,6 +172,53 @@ export interface RecommendationResult {
   waste_candidates?: WasteCandidate[]
   /** Flattened from top_recommendation.recipe_id when available. */
   recipe_id?: string
+  /** Only on a run that found nothing cookable: what the "what if I had these" explorer re-matches. */
+  explore?: ExploreContext
+}
+
+/** The shortlist and constraints of a no-cookable run; sent back unchanged to POST /api/recommend/explore. */
+export interface ExploreContext {
+  recipe_ids: string[]
+  pantry_names: string[]
+  dietary_restrictions: string[]
+  avoid_terms: string[]
+  avoid_dishes: string[]
+  disliked_terms: string[]
+}
+
+/** One missing ingredient, ranked by what adding it (on top of what is ticked) would open up. */
+export interface ExploreIngredient {
+  name: string
+  importance: 'critical' | 'important' | 'optional'
+  needed_by: number
+  unlocks_alone: number
+  unlocks: string[]
+}
+
+export interface ExploreRecipe {
+  recipe_id: string
+  name: string
+  cuisine: string | null
+  cook_time_minutes: number | null
+  match_score: number
+  can_cook: boolean
+  still_missing: string[]
+  newly_cookable: boolean
+}
+
+export interface ExploreResult {
+  /** Recipes in the shortlist, and how many were still considered after the diet and avoid-list checks. */
+  pool_size: number
+  considered: number
+  excluded: { name: string; reason: string }[]
+  ticked: string[]
+  dropped_ticks: { name: string; reason: string }[]
+  unenforced_restrictions: string[]
+  ingredients: ExploreIngredient[]
+  cookable: ExploreRecipe[]
+  cookable_before: number
+  closest: ExploreRecipe[]
+  elapsed_ms: number
 }
 
 export type RecommendationSessionStatus = 'pending' | 'running' | 'complete' | 'failed'

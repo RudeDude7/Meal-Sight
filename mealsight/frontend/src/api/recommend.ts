@@ -1,6 +1,11 @@
 import { apiRequest, apiRequestMultipart } from '@/api/client'
 import { clientTimezone } from '@/lib/timezone'
-import type { RecommendationAccepted, RecommendationSessionResponse } from '@/types/recommendation'
+import type {
+  ExploreContext,
+  ExploreResult,
+  RecommendationAccepted,
+  RecommendationSessionResponse,
+} from '@/types/recommendation'
 
 export interface RecommendInput {
   image?: File
@@ -36,4 +41,20 @@ export async function getRecommendationSession(
       signal,
     },
   )
+}
+
+/**
+ * POST /api/recommend/explore: re-match the no-cookable result's shortlist against the pantry plus the ticked
+ * ingredients. Local and deterministic (no model call) and it writes nothing: ticking is hypothetical.
+ */
+export async function exploreWhatIf(
+  explore: ExploreContext,
+  ticked: string[],
+  signal?: AbortSignal,
+): Promise<ExploreResult> {
+  return apiRequest<ExploreResult>('/api/recommend/explore', {
+    method: 'POST',
+    body: { explore, ticked },
+    signal,
+  })
 }

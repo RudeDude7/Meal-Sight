@@ -1,0 +1,210 @@
+"""The "what if I had these" explorer: deterministic re-matching against a hypothetical pantry."""
+
+from __future__ import annotations
+
+from collections.abc import AsyncIterator
+from pathlib import Path
+from typing import Any
+
+import pytest
+
+from mealsight.agent.explore_context import build_explore_context
+from mealsight.db.connection import SCHEMA_DIR, Database
+from mealsight.db.init import init_database
+from mealsight.matching.explore import ExploreContext, explore
+from mealsight.matching.substitutions import reset_substitution_cache
+from mealsight.matching.synonyms import reset_synonym_cache
+from tests.test_recipe_engine.conftest import insert_recipe
+
+
+@pytest.fixture(autouse=True)
+def _reset_caches() -> None:
+    reset_synonym_cache()
+    reset_substitution_cache()
+
+
+@pytest.fixture
+async def db(tmp_path: Path) -> AsyncIterator[Database]:
+    database = Database(tmp_path / "recipes_test.db", name="recipes", schema_path=SCHEMA_DIR / "recipes.sql")
+    await init_database(database, database.schema_path)
+    yield database
+    await database.close()
+
+
+def line(name: str, importance: str = "critical") -> dict[str, Any]:
+    return {"name": name, "quantity": 1, "unit": "", "importance": importance}
+
+
+async def seed(db: Database) -> None:
+    # Cookies: pantry has peanut butter and flour; eggs AND sugar are both critical and missing.
+    await insert_recipe(
+        db,
+        recipe_id="cookies",
+        name="Peanut Butter Cookies",
+        ingredients=[line("peanut butter"), line("flour", "important"), line("egg"), line("sugar")],
+        dietary_tags=["vegetarian"],
+    )
+    # Omelette needs eggs and cheese (cheese missing too), so eggs alone do not open it either.
+    await insert_recipe(
+        db,
+        recipe_id="omelette",
+        name="Cheese Omelette",
+        ingredients=[line("egg"), line("cheese"), line("butter")],
+        dietary_tags=["vegetarian"],
+    )
+    # Not vegetarian: chicken is a critical missing ingredient.
+    await insert_recipe(
+        db,
+        recipe_id="chicken",
+        name="Chicken Soup",
+        ingredients=[line("chicken"), line("onion"), line("carrot")],
+        dietary_tags=[],
+    )
+
+
+def context(**overrides: Any) -> ExploreContext:
+    base: dict[str, Any] = {
+        "recipe_ids": ["cookies", "omelette", "chicken"],
+        "pantry_names": ["peanut butter", "flour", "butter", "onion", "carrot"],
+    }
+    return ExploreContext(**{**base, **overrides})
+
+
+async def test_ticking_one_ingredient_opens_nothing_and_two_open_the_recipe(db: Database) -> None:
+    await seed(db)
+    ctx = context()
+
+    none = await explore(db, ctx, [])
+    assert none.cookable == [] and none.cookable_before == 0
+
+    one = await explore(db, ctx, ["eggs"])
+    assert one.ticked == ["egg"], "ticks are canonicalised the way pantry names are"
+    assert one.cookable == [], "eggs alone leave sugar (critical) missing"
+
+    two = await explore(db, ctx, ["eggs", "sugar"])
+    assert [r.name for r in two.cookable] == ["Peanut Butter Cookies"]
+    assert two.cookable[0].newly_cookable and two.cookable[0].still_missing == []
+    assert two.cookable_before == 0
+
+
+async def test_missing_ingredients_are_ranked_by_what_they_unlock_and_unlocking_nothing_is_stated(
+    db: Database,
+) -> None:
+    await seed(db)
+    # Chicken alone WOULD open the soup (the pantry has the rest), so it ranks first when allowed...
+    open_pool = await explore(db, context(), [])
+    assert open_pool.ingredients[0].name == "chicken" and open_pool.ingredients[0].unlocks_alone == 1
+    # ...and for a vegetarian nothing unlocks on its own, but egg is needed by two recipes and stays visible.
+    first = await explore(db, context(dietary_restrictions=["vegetarian"]), [])
+    by_name = {i.name: i for i in first.ingredients}
+    assert all(i.unlocks_alone == 0 for i in first.ingredients)
+    assert by_name["egg"].needed_by == 2
+    assert first.ingredients[0].name == "egg"
+
+    # With sugar ticked, egg alone now opens the cookies: it unlocks one and is ranked first with a reason.
+    after = await explore(db, context(dietary_restrictions=["vegetarian"]), ["sugar"])
+    egg = next(i for i in after.ingredients if i.name == "egg")
+    assert egg.unlocks_alone == 1 and egg.unlocks == ["Peanut Butter Cookies"]
+    assert after.ingredients[0].name == "egg"
+
+
+async def test_closest_recipes_say_what_is_still_missing_when_nothing_opens(db: Database) -> None:
+    await seed(db)
+    result = await explore(db, context(), ["eggs"])
+    cookies = next(r for r in result.closest if r.name == "Peanut Butter Cookies")
+    assert cookies.still_missing == ["sugar"]
+
+
+async def test_a_vegetarian_is_never_offered_the_ingredients_of_a_non_vegetarian_recipe(db: Database) -> None:
+    await seed(db)
+    ctx = context(dietary_restrictions=["vegetarian"])
+    result = await explore(db, ctx, [])
+    # The chicken recipe IS in the shortlist; it is excluded here, with the reason.
+    assert [e.name for e in result.excluded] == ["Chicken Soup"]
+    assert "vegetarian" in result.excluded[0].reason
+    assert "chicken" not in {i.name for i in result.ingredients}
+    assert result.considered == 2 and result.pool_size == 3
+    # Without the restriction the same shortlist DOES offer chicken: the exclusion is what removed it.
+    open_pool = await explore(db, context(), [])
+    assert "chicken" in {i.name for i in open_pool.ingredients}
+
+
+async def test_a_ticked_ingredient_that_breaks_a_restriction_is_dropped_with_a_visible_reason(
+    db: Database,
+) -> None:
+    await seed(db)
+    ctx = context(dietary_restrictions=["vegetarian"])
+    result = await explore(db, ctx, ["chicken", "eggs", "bacon"])
+    assert result.ticked == ["egg"]
+    dropped = {d.name: d.reason for d in result.dropped_ticks}
+    assert dropped == {"chicken": "it is not vegetarian", "bacon": "it is not vegetarian"}
+
+
+async def test_ingredient_enforced_and_avoided_ingredients_are_dropped_too(db: Database) -> None:
+    await seed(db)
+    peanut = await explore(db, context(dietary_restrictions=["peanut-free"]), ["peanut butter", "sugar"])
+    assert [d.name for d in peanut.dropped_ticks] == ["peanut butter"]
+    assert "peanut" in peanut.dropped_ticks[0].reason
+    assert "Peanut Butter Cookies" in [e.name for e in peanut.excluded]
+
+    avoided = await explore(db, context(avoid_terms=["egg"]), ["eggs", "sugar"])
+    assert [d.reason for d in avoided.dropped_ticks] == ["you asked to avoid egg"]
+    assert {e.name for e in avoided.excluded} == {"Peanut Butter Cookies", "Cheese Omelette"}
+
+
+async def test_a_vegan_cannot_tick_dairy_or_egg(db: Database) -> None:
+    await seed(db)
+    result = await explore(db, context(dietary_restrictions=["vegan"]), ["cheese", "eggs", "sugar"])
+    assert {d.name for d in result.dropped_ticks} == {"cheese", "egg"}
+    assert result.ticked == ["sugar"]
+
+
+async def test_restrictions_the_system_cannot_check_are_returned_not_hidden(db: Database) -> None:
+    await seed(db)
+    result = await explore(db, context(dietary_restrictions=["low-sodium"]), [])
+    assert result.unenforced_restrictions == ["low-sodium"]
+
+
+async def test_ticking_everything_at_once_opens_every_eligible_recipe_and_ranks_nothing_left(
+    db: Database,
+) -> None:
+    await seed(db)
+    first = await explore(db, context(), [])
+    everything = [i.name for i in first.ingredients]
+    result = await explore(db, context(), everything)
+    assert {r.name for r in result.cookable} == {"Peanut Butter Cookies", "Cheese Omelette", "Chicken Soup"}
+    assert result.ingredients == [] and result.closest == []
+    assert result.elapsed_ms < 1000
+
+
+async def test_blank_and_repeated_ticks_are_handled_and_nothing_is_written(db: Database) -> None:
+    await seed(db)
+    ctx = context()
+    result = await explore(db, ctx, ["!!!", "egg", "eggs", "EGG"])
+    assert result.ticked == ["egg"]
+    assert [d.name for d in result.dropped_ticks] == ["!!!"]
+    assert ctx.pantry_names == ["peanut butter", "flour", "butter", "onion", "carrot"], (
+        "the context is frozen"
+    )
+
+
+async def test_an_expired_or_unknown_recipe_id_is_skipped_not_an_error(db: Database) -> None:
+    await seed(db)
+    result = await explore(db, context(recipe_ids=["cookies", "no-such-recipe"]), [])
+    assert result.pool_size == 2 and result.considered == 1
+
+
+def test_the_context_is_built_only_for_a_run_that_found_nothing_cookable() -> None:
+    state: Any = {
+        "recipe_candidates": [{"recipe_id": "a"}, {"id": "b"}],
+        "top_recommendation": {"available": False},
+        "pantry_items": [
+            {"name": "egg", "category": "protein", "estimated_shelf_days": 20, "days_remaining": 10}
+        ],
+        "user_profile": {"disliked_ingredients": ["olives"]},
+    }
+    built = build_explore_context(state)
+    assert built is not None
+    assert built["recipe_ids"] == ["a", "b"] and built["disliked_terms"] == ["olives"]
+    assert build_explore_context({**state, "top_recommendation": {"available": True}}) is None
+    assert build_explore_context({**state, "recipe_candidates": []}) is None

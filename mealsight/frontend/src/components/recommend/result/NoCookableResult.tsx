@@ -1,5 +1,6 @@
 import { Stamp } from '@/components/primitives/Stamp'
 import { Ticket } from '@/components/primitives/Ticket'
+import { WhatIfExplorer } from '@/components/recommend/result/WhatIfExplorer'
 import type { RecommendationResult } from '@/types/recommendation'
 
 interface NoCookableResultProps {
@@ -28,6 +29,8 @@ export function NoCookableResult({ result }: NoCookableResultProps) {
       <div className="flex flex-col gap-4">
         <Stamp signal="negative">no cookable match</Stamp>
         <p className="text-body-lg text-ink-900">{explanation}</p>
+
+        {result.explore && <WhatIfExplorer explore={result.explore} />}
 
         {result.grocery_list && (
           <div>

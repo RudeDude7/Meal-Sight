@@ -19,6 +19,7 @@ scripts/*
 !scripts/reset_demo_pantry.py
 test_data/*
 !test_data/demo_pantry.json
+!test_data/demo_pantry_amounts.json
 Dockerfile
 deploy
 backend/seed_meal_history_tmp.py

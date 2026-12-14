@@ -4,7 +4,9 @@ import { ApiError } from '@/api/client'
 import { createMealPlan } from '@/api/mealPlan'
 import { AfterCookNotice } from '@/components/mealplan/AfterCookNotice'
 import { PlanDayCard } from '@/components/mealplan/PlanDayCard'
+import { PlanExportBar } from '@/components/mealplan/PlanExportBar'
 import { PlanReadiness } from '@/components/mealplan/PlanReadiness'
+import { WeeklyNutrition } from '@/components/mealplan/WeeklyNutrition'
 import { PlanShoppingList } from '@/components/mealplan/PlanShoppingList'
 import { SharedIngredients } from '@/components/mealplan/SharedIngredients'
 import { PlanSettingsForm } from '@/components/mealplan/PlanSettingsForm'
@@ -18,6 +20,8 @@ import { addDays, daysBetween, formatDay, todayIn } from '@/lib/planDates'
 import {
   affectedDays,
   cookableOnlySpecs,
+  leftoverOffer,
+  leftoverSpecs,
   loadSeenRecipes,
   markCooked,
   planDrift,
@@ -354,6 +358,13 @@ export function MealPlan() {
     if (!plan) return
     void replan({ kind: 'regenerate' }, cookableOnlySpecs(plan), [])
   }
+  /** "Cook once, eat twice": the next day becomes leftovers of this one. The server does the rest. */
+  const addLeftoverDay = (index: number): void => {
+    if (!plan) return
+    const { target } = leftoverOffer(plan, index, locks)
+    if (target === null) return
+    void replan({ kind: 'regenerate' }, leftoverSpecs(plan, index, target), [])
+  }
   const regenerate = (): void => {
     if (!plan) return
     const specs = regenerateSpecs(plan, locks)
@@ -373,7 +384,7 @@ export function MealPlan() {
         remove the ones you don't.
       </p>
 
-      <div className="mt-6">
+      <div className="mt-6 print:hidden">
         <PlanSettingsForm
           settings={settings}
           onChange={setSettings}
@@ -426,6 +437,16 @@ export function MealPlan() {
               </Ticket>
             )}
 
+            {plan.leftover_notices && plan.leftover_notices.length > 0 && (
+              <Ticket padding="compact">
+                <ul className="text-body-lg text-ink-900" data-testid="leftover-notices">
+                  {plan.leftover_notices.map((note) => (
+                    <li key={note}>{note}</li>
+                  ))}
+                </ul>
+              </Ticket>
+            )}
+
             {afterCook && (
               <AfterCookNotice
                 cookedDate={afterCook.date}
@@ -461,11 +482,13 @@ export function MealPlan() {
                 >
                   {action?.kind === 'regenerate' ? 'Re-rolling…' : 'Re-roll unlocked days'}
                 </Button>
-                <span className="text-label text-steel-400">
+                <span className="text-label text-steel-400 print:hidden">
                   {locks.length} locked, {unlockedCount} unlocked. Locked days are never touched.
                 </span>
               </div>
             </Ticket>
+
+            <PlanExportBar plan={plan} checked={checked} />
 
             <PlanReadiness plan={plan} busy={busy} onRelax={relax} onCookableOnly={cookableOnly} />
 
@@ -487,6 +510,12 @@ export function MealPlan() {
                   onSwap={() => swapDay(day.day_index)}
                   onRemove={() => removeDay(day.day_index)}
                   onAddBack={() => addBackDay(day.day_index)}
+                  onAddLeftover={
+                    leftoverOffer(plan, day.day_index, locks).target !== null
+                      ? () => addLeftoverDay(day.day_index)
+                      : undefined
+                  }
+                  leftoverReason={leftoverOffer(plan, day.day_index, locks).reason}
                   cooked={cooked[String(day.day_index)]}
                   onCooked={(response, rating) =>
                     void handleCooked(day.day_index, response, rating)
@@ -499,38 +528,7 @@ export function MealPlan() {
               ))}
             </div>
 
-            <div>
-              <h2 className="text-heading text-ink-900">Weekly nutrition</h2>
-              <p className="mt-1 text-label text-steel-400">
-                {plan.nutrition_summary.coverage_note}
-              </p>
-              <dl className="mt-2 grid grid-cols-2 gap-2 text-body-lg text-ink-900 sm:grid-cols-3">
-                <div>
-                  <dt className="text-label text-steel-400">Calories</dt>
-                  <dd>{plan.nutrition_summary.total_calories.toFixed(0)}</dd>
-                </div>
-                <div>
-                  <dt className="text-label text-steel-400">Protein</dt>
-                  <dd>{plan.nutrition_summary.total_protein_g.toFixed(0)}g</dd>
-                </div>
-                <div>
-                  <dt className="text-label text-steel-400">Carbs</dt>
-                  <dd>{plan.nutrition_summary.total_carbs_g.toFixed(0)}g</dd>
-                </div>
-                <div>
-                  <dt className="text-label text-steel-400">Fat</dt>
-                  <dd>{plan.nutrition_summary.total_fat_g.toFixed(0)}g</dd>
-                </div>
-                <div>
-                  <dt className="text-label text-steel-400">Fiber</dt>
-                  <dd>{plan.nutrition_summary.total_fiber_g.toFixed(0)}g</dd>
-                </div>
-                <div>
-                  <dt className="text-label text-steel-400">Sodium</dt>
-                  <dd>{plan.nutrition_summary.total_sodium_mg.toFixed(0)}mg</dd>
-                </div>
-              </dl>
-            </div>
+            <WeeklyNutrition summary={plan.nutrition_summary} />
 
             <SharedIngredients
               shared={plan.shared_ingredients}

@@ -816,6 +816,28 @@ Last updated: 2026-12-14 (entries 1-38).
  - Docs: SCOPE_AND_TRADEOFFS "What a meal plan promises when it cannot be filled"; KNOWN_ISSUES #6 resolved.
  - Counts: backend 2227 tests, frontend 227. ruff, mypy --strict mealsight eval clean (182 files). Nothing committed.
 
+40. MEAL PLANNER: LEFTOVERS, EXPORT, WEEKLY NUTRITION COVERAGE (2026-12-14)
+ - Leftovers (planning/leftovers.py): planning construct only. Day spec "leftover" + source_index; scheduler treats it as off; source cooks servings x (1 + leftover
+   days) and the shopping quantities, sufficiency and nutrition lookup use that. Never writes the pantry or meal history (test asserts no write tool is called); user is
+   never asked to report eating them; UI states that an uneaten leftover is invisible to the system. User-requested only ("Cook once, eat twice").
+ - Rules: leftover day after its source, at most 3 days later, at most 2 leftover days per source (one cook covers 3 days; longer is a food-safety call), no chains,
+   only unsettled days offered (locked/cooked never turned into leftovers). Bad requests are a 400. Source removed -> leftover days become cook days again + notice.
+   Source swapped -> leftovers follow the new recipe at the same doubled servings. Source cooked -> cook form defaults to doubled servings, existing deduction takes double.
+   Source unfilled/removed recipe -> leftover day shown unfilled. Convert back = "Cook this day instead" (open). cookableOnly also drops leftover days of dropped sources.
+ - Deduction confirmed live on a temp pantry: Yaki Udon at 2 servings took udon 125 g and shiitake 5; at 4 took 250 g and 10. Could not add a jar via the hand-add endpoint,
+   so container doubling rests on the existing 704-case test_cook_agrees_with_sufficiency (servings 1-12 incl. container rows), which passes. Shopping list live: 125 g -> 250 g udon.
+ - Weekly nutrition (planning/week_nutrition.py): calculate_nutrition is PER SERVING with per-recipe ingredient coverage; the old summary ignored coverage and summed
+   presence. Now one serving per eating day (per person); leftover day = second eating day, not a second cook. Grades: complete (all days full) -> totals; partial (mean
+   coverage >= 0.75) -> "at least" totals; poor -> no weekly figure, only the average over complete days, labelled. Per-day coverage list. Cooked days now included
+   (looked up); removed recipe = no data. Real corpus: 96/250 recipes full coverage, 218 >= 75%, median 90.9, min 44.4, so most real weeks read "at least". Not tuned.
+   Live: partial week (89/89/90/90/100) -> at least 2993 kcal, 1 complete day avg 857; poor week (44/46/50/100/100) -> no total, avg of 2 complete days 1030.
+ - Export: no dependency. Print = browser print dialog (can save as PDF) + small @media print rule (hides nav, settings, buttons; day cards do not split); Copy the week and
+   Copy shopping list = clipboard API with hidden-textarea fallback, plain text "[ ] item - amount" by store section with ticks as they stand. Print layout not
+   demonstrated in this session.
+ - Stored plans from before this lack the new nutrition fields and still render with the old figures and note.
+ - Docs: SCOPE_AND_TRADEOFFS "Leftovers, and what the weekly nutrition figure claims".
+ - Counts: backend 2249 tests, frontend 249. ruff, mypy --strict mealsight eval clean (184 files). Nothing committed.
+
 ---------------------------------------------------------------------
 5. WHAT THE RECORDED EVALUATION SCORES DESCRIBE
 ---------------------------------------------------------------------

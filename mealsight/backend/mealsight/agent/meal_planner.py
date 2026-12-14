@@ -56,8 +56,10 @@ from mealsight.planning import (
     PlanDaySpec,
     build_schedule,
 )
+from mealsight.planning.leftovers import resolve_leftovers
 from mealsight.planning.skip_days import skip_evidence
 from mealsight.planning.variety import Seen, Sighting, variety_scores
+from mealsight.planning.week_nutrition import EatingDay, summarize_week
 from mealsight.seed.recipe_parsing import PROTEIN_TERMS
 from mealsight.utils.logging import bind_trace_id, get_logger
 
@@ -502,36 +504,6 @@ async def _enrich_day(
     return grocery_entry, nutrition_data, sufficiency
 
 
-def _nutrition_summary(nutrition_by_day: list[dict[str, Any] | None]) -> dict[str, Any]:
-    fields = ("calories", "protein_g", "carbs_g", "fat_g", "fiber_g", "sodium_mg")
-    totals = dict.fromkeys(fields, 0.0)
-    covered = [n for n in nutrition_by_day if n is not None]
-    for entry in covered:
-        for field in fields:
-            value = entry.get(field)
-            if isinstance(value, (int, float)):
-                totals[field] += float(value)
-
-    days_total = len(nutrition_by_day)
-    days_covered = len(covered)
-    coverage_note = (
-        f"calculated from {days_covered} of {days_total} day(s) — the rest had no nutrition data available"
-        if days_covered < days_total
-        else f"calculated from all {days_total} day(s)"
-    )
-    return {
-        "total_calories": totals["calories"],
-        "total_protein_g": totals["protein_g"],
-        "total_carbs_g": totals["carbs_g"],
-        "total_fat_g": totals["fat_g"],
-        "total_fiber_g": totals["fiber_g"],
-        "total_sodium_mg": totals["sodium_mg"],
-        "days_with_nutrition": days_covered,
-        "days_total": days_total,
-        "coverage_note": coverage_note,
-    }
-
-
 async def _locked_candidate(
     manager: MCPClientManager,
     recipe_id: str,
@@ -699,6 +671,13 @@ async def generate_meal_plan(
     for index, spec in enumerate(specs):
         if spec.state in ("locked", "done") and not spec.recipe_id:
             raise ValueError(f"day {index + 1} is {spec.state} but names no recipe.")
+    leftover_plan = resolve_leftovers(specs)
+    specs = leftover_plan.specs
+    leftover_of = {i: src for src, idxs in leftover_plan.sources.items() for i in idxs}
+
+    def cook_servings(index: int) -> int:
+        """What a cook day makes: the plan's servings, once more for each leftover day that eats from it."""
+        return servings * (1 + len(leftover_plan.sources.get(index, [])))
 
     zone = resolve_timezone(timezone)
     today = today or today_in(zone)
@@ -773,10 +752,11 @@ async def generate_meal_plan(
             conflicts_by_day[index] = built[1]
 
         off_days = {i for i, spec in enumerate(specs) if spec.state == "off"}
+        leftover_days = {i for i, spec in enumerate(specs) if spec.state == "leftover"}
         open_days = [i for i, spec in enumerate(specs) if spec.state == "open"]
         schedule_args: dict[str, Any] = {
             "fixed": fixed,
-            "off_days": {*off_days, *unavailable, *done_unknown},
+            "off_days": {*off_days, *unavailable, *done_unknown, *leftover_days},
             "excluded_recipe_ids": exclude_recipe_ids or [],
             "start_offset_days": start_offset,
         }
@@ -882,20 +862,33 @@ async def generate_meal_plan(
                 )
 
         missing_by_recipe = []
-        nutrition_by_day = []
+        nutrition_by_day: dict[int, dict[str, Any] | None] = {}
         by_index: dict[int, dict[str, Any]] = {}
         for day in schedule.days:
             date_text = (start + timedelta(days=day.day_index)).isoformat()
+            day_servings = cook_servings(day.day_index)
             if day.day_index in done_known:
                 by_index[day.day_index] = _done_day(
-                    day.day_index, date_text, done_known[day.day_index], servings
+                    day.day_index, date_text, done_known[day.day_index], day_servings
+                )
+                done_nutrition = await active_manager.call_tool(
+                    "recipe_engine",
+                    "calculate_nutrition",
+                    {"recipe_id": day.recipe_id, "servings": day_servings},
+                )
+                nutrition_by_day[day.day_index] = (
+                    done_nutrition.data
+                    if done_nutrition.success
+                    and isinstance(done_nutrition.data, dict)
+                    and not done_nutrition.data.get("error")
+                    else None
                 )
                 continue
             grocery_entry, nutrition_data, sufficiency = await _enrich_day(
-                active_manager, day, servings, date_text, pantry_rows
+                active_manager, day, day_servings, date_text, pantry_rows
             )
             missing_by_recipe.append(grocery_entry)
-            nutrition_by_day.append(nutrition_data)
+            nutrition_by_day[day.day_index] = nutrition_data
             by_index[day.day_index] = {
                 "day_index": day.day_index,
                 "date": (start + timedelta(days=day.day_index)).isoformat(),
@@ -905,7 +898,12 @@ async def generate_meal_plan(
                 "recipe_name": day.name,
                 "cuisine": day.cuisine,
                 "protein_type": day.protein_type,
-                "servings": servings,
+                "servings": day_servings,
+                "portions": servings,
+                "leftover_days": [
+                    (start + timedelta(days=i)).isoformat()
+                    for i in leftover_plan.sources.get(day.day_index, [])
+                ],
                 "match_score": day.match_score,
                 "can_cook": day.can_cook,
                 "uses_expiring_ingredient_names": day.uses_expiring_ingredient_names,
@@ -955,7 +953,56 @@ async def generate_meal_plan(
                     "locked": False,
                     "reason": "No recipe is left that fits your settings for this day.",
                 }
+        for index in sorted(leftover_days):
+            src = leftover_of.get(index)
+            source_day = by_index.get(src) if src is not None else None
+            date_text = (start + timedelta(days=index)).isoformat()
+            if (
+                source_day is not None
+                and source_day["state"] in ("planned", "done")
+                and source_day.get("recipe_id")
+            ):
+                by_index[index] = {
+                    "day_index": index,
+                    "date": date_text,
+                    "state": "leftover",
+                    "locked": False,
+                    "source_index": src,
+                    "source_date": source_day["date"],
+                    "recipe_id": source_day["recipe_id"],
+                    "recipe_name": source_day["recipe_name"],
+                    "cuisine": source_day.get("cuisine"),
+                    "servings": servings,
+                }
+            else:
+                by_index[index] = {
+                    "day_index": index,
+                    "date": date_text,
+                    "state": "unfilled",
+                    "locked": False,
+                    "reason": "The day this was leftovers from could not be cooked.",
+                }
         plan_days = [by_index[i] for i in range(days)]
+        eating: list[EatingDay] = []
+        for plan_day in plan_days:
+            if plan_day["state"] in ("planned", "done"):
+                eating.append(
+                    EatingDay(
+                        plan_day["date"],
+                        plan_day["recipe_name"],
+                        False,
+                        nutrition_by_day.get(plan_day["day_index"]),
+                    )
+                )
+            elif plan_day["state"] == "leftover":
+                eating.append(
+                    EatingDay(
+                        plan_day["date"],
+                        plan_day["recipe_name"],
+                        True,
+                        nutrition_by_day.get(plan_day["source_index"]),
+                    )
+                )
         planned = [d for d in plan_days if d["state"] == "planned"]
 
         grocery_list = None
@@ -994,7 +1041,8 @@ async def generate_meal_plan(
             "grocery_list": grocery_list,
             "total_distinct_ingredients": len(all_missing),
             "shared_ingredient_count": len(overlap["shared_ingredients"]),
-            "nutrition_summary": _nutrition_summary(nutrition_by_day),
+            "nutrition_summary": summarize_week(eating),
+            "leftover_notices": leftover_plan.notices,
             "already_have": overlap["already_have"],
             "shared_ingredients": overlap["shared_ingredients"],
             "purchases_saved": overlap["purchases_saved"],

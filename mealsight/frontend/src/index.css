@@ -63,3 +63,18 @@
     background-repeat: repeat;
   }
 }
+
+/* Printing the meal plan (the browser's own print dialog, which can also save as PDF): the navigation and the
+   controls are dropped, cards do not split across pages, and the page is plain black on white. */
+@media print {
+  nav,
+  header {
+    display: none !important;
+  }
+  body {
+    background: #fff;
+  }
+  [data-testid^='day-'] {
+    break-inside: avoid;
+  }
+}

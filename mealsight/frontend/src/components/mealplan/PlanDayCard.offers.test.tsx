@@ -105,3 +105,82 @@ describe('the other new notes', () => {
     expect(onRemove).toHaveBeenCalledOnce()
   })
 })
+
+describe('leftovers', () => {
+  it('shows a leftover day as nothing to cook, with the honest limit, and converts back with one click', () => {
+    const onAddBack = vi.fn()
+    const host = document.createElement('div')
+    document.body.append(host)
+    hosts.push(host)
+    act(() =>
+      createRoot(host).render(
+        <PlanDayCard
+          day={{
+            state: 'leftover',
+            day_index: 1,
+            date: '2026-12-15',
+            locked: false,
+            source_index: 0,
+            source_date: '2026-12-14',
+            recipe_id: 'r0',
+            recipe_name: 'Pierogi',
+            cuisine: null,
+            servings: 2,
+          }}
+          locked={false}
+          past={false}
+          busy={false}
+          swapping={false}
+          error={null}
+          onToggleLock={vi.fn()}
+          onSwap={vi.fn()}
+          onRemove={vi.fn()}
+          onAddBack={onAddBack}
+          onCooked={vi.fn()}
+          idempotencyKey="k"
+        />,
+      ),
+    )
+    expect(host.querySelector('[data-testid="leftover-line"]')?.textContent).toContain(
+      'Leftovers from Mon Dec 14: nothing to cook, nothing to buy.',
+    )
+    expect(host.textContent).toContain('if the leftovers are not eaten, nothing will know')
+    expect(host.querySelector('button[data-testid="cook"]')).toBeNull()
+    act(() => host.querySelector('button')?.click())
+    expect(onAddBack).toHaveBeenCalledOnce()
+  })
+
+  it('tells the source day how many servings it cooks and for which days, and offers the control', () => {
+    const onAddLeftover = vi.fn()
+    const host = document.createElement('div')
+    document.body.append(host)
+    hosts.push(host)
+    act(() =>
+      createRoot(host).render(
+        <PlanDayCard
+          day={{ ...base, servings: 4, portions: 2, leftover_days: ['2026-12-15'] }}
+          locked={false}
+          past={false}
+          busy={false}
+          swapping={false}
+          error={null}
+          onToggleLock={vi.fn()}
+          onSwap={vi.fn()}
+          onRemove={vi.fn()}
+          onAddBack={vi.fn()}
+          onAddLeftover={onAddLeftover}
+          onCooked={vi.fn()}
+          idempotencyKey="k"
+        />,
+      ),
+    )
+    expect(host.querySelector('[data-testid="leftover-source"]')?.textContent).toContain(
+      'Cook 4 servings: also eaten Tue Dec 15',
+    )
+    const button = [...host.querySelectorAll('button')].find(
+      (b) => b.textContent === 'Eat it another day',
+    )
+    act(() => button?.click())
+    expect(onAddLeftover).toHaveBeenCalledOnce()
+  })
+})

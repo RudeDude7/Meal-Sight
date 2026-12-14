@@ -223,6 +223,28 @@ shrinkage the cuisine scores use, so one rating is weak evidence.
   cannot be used for this: it keeps counts per (weekday, hour) with no dates, so it cannot say how much history exists.
   Accepting an offer is the existing "Remove" (a day off); declining changes nothing.
 
+## Leftovers, and what the weekly nutrition figure claims
+
+- **Leftovers are a planning construct only.** A "leftover" day has nothing to cook and nothing to buy; the day it eats
+  from cooks `servings x (1 + leftover days)`. Nothing is written to the pantry or meal history for a leftover day, and the
+  user is never asked to report eating them. If they are not eaten the plan was wrong and nothing can know; nothing
+  downstream depends on it, and the UI says so on both days.
+- **Only the user asks.** The planner never proposes it ("Cook once, eat twice" is a button on a cooked-from day). One cook
+  covers at most three days (the cook plus two leftover days, within three days of it): longer is a food-safety call the
+  planner will not make. No chains.
+- **The source day goes away.** Removed: its leftover days become ordinary cook days and the plan says so. Swapped: the new
+  recipe cooks the same doubled servings and the leftover days follow it. Cooked: the cook is logged at the doubled servings
+  (the form defaults to them), so the existing servings-aware deduction takes double from the pantry, containers included;
+  the leftover days stay. A leftover day converts back with "Cook this day instead".
+- **Weekly nutrition is graded, not summed blindly.** `calculate_nutrition` is per serving with a per-recipe ingredient
+  coverage. A week is one serving per EATING day, so a leftover day counts again but is not a second cook. Every day complete:
+  totals. Average ingredient coverage at least 75%: totals shown as "at least". Below that: no weekly figure, only the average
+  of the days that are complete, labelled. Real corpus: 96 of 250 recipes have full coverage, 218 have at least 75%, so
+  most real weeks are "at least". Done days are included (their nutrition is looked up); a removed recipe counts as no data.
+- **Export has no dependency.** Print uses the browser's print dialog (which can save as PDF) and a small `@media print`
+  rule; copy uses the clipboard API with a hidden-textarea fallback. The shopping list copies as plain `[ ] item - amount`
+  lines by store section, with ticks as they stand.
+
 ## Features that are present but shallow
 
 - **`cooking_skill` and `budget_sensitivity` are stored and have no code effect.** They reach the model only as a line of prompt

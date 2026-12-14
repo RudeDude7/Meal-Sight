@@ -8,9 +8,11 @@ import type { Sufficiency } from '@/types/sufficiency'
 
 /** What the user has settled about one day: locked keeps a recipe, off cooks nothing, open is (re)chosen. */
 export interface PlanDaySpec {
-  state: 'open' | 'locked' | 'off' | 'done'
+  state: 'open' | 'locked' | 'off' | 'done' | 'leftover'
   recipe_id?: string | null
   recipe_name?: string | null
+  /** leftover only: the earlier day this one eats from. */
+  source_index?: number | null
 }
 
 export interface MealPlanRequest {
@@ -69,6 +71,10 @@ export interface PlannedDay extends PlanDayBase {
   restriction_conflicts: string[]
   /** Is there enough of what you have for this day, at the plan's servings? Display only. */
   sufficiency?: Sufficiency | null
+  /** What the kitchen makes that day: `portions` times one more for each leftover day eating from it. */
+  portions?: number
+  /** The dates that eat this cook's leftovers (empty when none): a planning note, never an inventory row. */
+  leftover_days?: string[]
   /** Set when a recipe you cooked, were recommended or were shown in a plan recently was chosen anyway. */
   seen_note?: string | null
   /** Set when you have never cooked on this weekday in the history window: an offer to skip, never imposed. */
@@ -106,7 +112,20 @@ export interface UnfilledDay extends PlanDayBase {
   reason: string
 }
 
-export type MealPlanDay = PlannedDay | OffDay | UnavailableDay | DoneDay | UnfilledDay
+/** Nothing to cook: this day eats the leftovers of an earlier day's cook. */
+export interface LeftoverDay extends PlanDayBase {
+  state: 'leftover'
+  locked: false
+  source_index: number
+  source_date: string
+  recipe_id: string
+  recipe_name: string
+  cuisine: string | null
+  /** Portions eaten that day (the plan's servings). */
+  servings: number
+}
+
+export type MealPlanDay = PlannedDay | OffDay | UnavailableDay | DoneDay | UnfilledDay | LeftoverDay
 
 /** One change to the settings that would fill the days that cannot be filled now (each was tried). */
 export interface Relaxation {
@@ -165,7 +184,29 @@ export interface AlreadyHave {
   days: string[]
 }
 
+export interface WeekNutritionDay {
+  date: string
+  recipe_name: string
+  leftover: boolean
+  /** Share of the recipe's ingredients with nutrition data, 0 to 100; null when there is no result at all. */
+  coverage_pct: number | null
+}
+
+export type NutritionConfidence = 'complete' | 'partial' | 'poor' | 'none'
+
 export interface MealPlanNutritionSummary {
+  /** Absent in a plan stored before the weekly summary carried coverage. */
+  confidence?: NutritionConfidence
+  per?: string
+  eating_days?: number
+  cooking_days?: number
+  complete_days?: number
+  partial_days?: number
+  no_data_days?: number
+  week_coverage?: number
+  /** Average over only the days with complete data (partial and poor weeks); null when there is none. */
+  average_per_complete_day?: Record<string, number> | null
+  days?: WeekNutritionDay[]
   total_calories: number
   total_protein_g: number
   total_carbs_g: number
@@ -201,5 +242,7 @@ export interface MealPlanResult {
   unfilled_days?: { day_index: number; date: string }[]
   relaxations?: Relaxation[]
   readiness?: Readiness
+  /** Leftover days that went back to cook days because the day they ate from was removed. */
+  leftover_notices?: string[]
   skip_days?: SkipDays
 }

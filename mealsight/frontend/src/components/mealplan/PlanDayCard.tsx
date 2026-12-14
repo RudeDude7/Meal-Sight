@@ -26,6 +26,10 @@ interface PlanDayCardProps {
   onSwap: () => void
   onRemove: () => void
   onAddBack: () => void
+  /** "Cook once, eat twice": make the next day leftovers of this one. Absent when it cannot be offered. */
+  onAddLeftover?: () => void
+  /** Why the control is not offered, when it is not. */
+  leftoverReason?: string | null
   /** Set once the day has been cooked: the server meal it became. */
   cooked?: CookedRecord
   /** Called when the cook was logged through the existing /api/cook, with the key that makes it once-only. */
@@ -63,6 +67,8 @@ export function PlanDayCard({
   onSwap,
   onRemove,
   onAddBack,
+  onAddLeftover,
+  leftoverReason,
   cooked,
   onCooked,
   affectedNote,
@@ -110,6 +116,38 @@ export function PlanDayCard({
                 {swapping ? 'Adding…' : 'Add a meal back'}
               </Button>
             </div>
+          </div>
+          {error && (
+            <p role="alert" className="mt-3 text-label text-signal-negative">
+              {error}
+            </p>
+          )}
+        </Ticket>
+      </div>
+    )
+  }
+
+  if (day.state === 'leftover') {
+    return (
+      <div data-testid={`day-${day.day_index}`}>
+        <Ticket>
+          <div className="flex items-start justify-between gap-3">
+            <div>
+              <p className="text-label text-steel-400">{heading}</p>
+              <h3 className="text-heading text-ink-900">{day.recipe_name}</h3>
+              <p className="mt-1 text-label text-steel-400" data-testid="leftover-line">
+                Leftovers from {formatDay(day.source_date)}: nothing to cook, nothing to buy.
+              </p>
+            </div>
+            <Stamp signal="info">leftovers</Stamp>
+          </div>
+          <p className="mt-3 text-label text-steel-400">
+            This is a plan, not a record: if the leftovers are not eaten, nothing will know.
+          </p>
+          <div className="mt-3 flex items-center gap-2">
+            <Button variant="ghost" onClick={onAddBack} disabled={busy}>
+              {swapping ? 'Choosing…' : 'Cook this day instead'}
+            </Button>
           </div>
           {error && (
             <p role="alert" className="mt-3 text-label text-signal-negative">
@@ -239,6 +277,14 @@ export function PlanDayCard({
 
         <SufficiencyNote sufficiency={day.sufficiency} />
 
+        {day.leftover_days && day.leftover_days.length > 0 && (
+          <p className="mt-3 text-label text-signal-info" data-testid="leftover-source">
+            Cook {day.servings} servings: also eaten{' '}
+            {day.leftover_days.map(formatDay).join(' and ')}. Shopping and nutrition are counted for
+            the larger cook. Leftovers are a plan only: if they are not eaten, nothing will know.
+          </p>
+        )}
+
         {day.seen_note && (
           <p className="mt-3 text-label text-steel-400" data-testid="seen-note">
             {day.seen_note} Nothing else fit as well.
@@ -285,7 +331,15 @@ export function PlanDayCard({
           <Button variant="ghost" onClick={onRemove} disabled={busy}>
             Remove
           </Button>
+          {onAddLeftover && (
+            <Button variant="ghost" onClick={onAddLeftover} disabled={busy}>
+              {day.leftover_days && day.leftover_days.length > 0
+                ? 'Eat it another day'
+                : 'Cook once, eat twice'}
+            </Button>
+          )}
         </div>
+        {leftoverReason && <p className="mt-1 text-label text-steel-400">{leftoverReason}</p>}
         {error && (
           <p role="alert" className="mt-2 text-label text-signal-negative">
             {error}

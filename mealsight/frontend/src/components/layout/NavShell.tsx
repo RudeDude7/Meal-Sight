@@ -130,7 +130,7 @@ export function NavShell() {
           spacing debt — the same category of fixed exception as
           Stamp's 2px border or fontSize's own closed scale, outside the
           4-point spacing scale's jurisdiction on purpose. */}
-      <header className="fixed inset-x-0 top-0 z-30 h-14 bg-paper-raised">
+      <header className="fixed inset-x-0 top-0 z-30 h-14 bg-paper-raised print:hidden">
         <div className="flex h-full items-center justify-between px-6">
           <span className="text-title text-ink-900">MealSight</span>
           <span className="font-mono text-label text-ink-600">

@@ -48,7 +48,8 @@ function validDay(day: unknown): day is MealPlanDay {
     day.state === 'off' ||
     day.state === 'unavailable' ||
     day.state === 'done' ||
-    day.state === 'unfilled'
+    day.state === 'unfilled' ||
+    day.state === 'leftover'
   )
 }
 
@@ -129,6 +130,7 @@ const keep = (day: MealPlanDay): PlanDaySpec => {
   if (day.state === 'off') return { state: 'off' }
   // A day nothing could fill is tried again: the pantry or the settings may have changed.
   if (day.state === 'unfilled') return { state: 'open' }
+  if (day.state === 'leftover') return { state: 'leftover', source_index: day.source_index }
   if (day.state === 'done')
     return { state: 'done', recipe_id: day.recipe_id, recipe_name: day.recipe_name }
   return { state: 'locked', recipe_id: day.recipe_id, recipe_name: day.recipe_name }
@@ -289,8 +291,14 @@ export function shoppingDays(plan: MealPlanResult): number[] {
 }
 
 /** The smaller plan: every day that needs shopping (or could not be filled) becomes a day off, the rest kept. */
-export const cookableOnlySpecs = (plan: MealPlanResult): PlanDaySpec[] =>
-  specsFor(plan, { off: shoppingDays(plan) })
+export function cookableOnlySpecs(plan: MealPlanResult): PlanDaySpec[] {
+  const shopping = new Set(shoppingDays(plan))
+  // A day that eats a dropped day's leftovers has nothing left to eat.
+  const eatsDropped = plan.days.flatMap((d) =>
+    d.state === 'leftover' && shopping.has(d.source_index) ? [d.day_index] : [],
+  )
+  return specsFor(plan, { off: [...shopping, ...eatsDropped] })
+}
 
 // ---- variety across plans: what earlier plans showed -------------------------------------------------------
 
@@ -335,4 +343,46 @@ export function rememberPlan(plan: MealPlanResult, today: string): void {
   } catch {
     // storage unavailable: the next plan just has less to vary from
   }
+}
+
+// ---- leftovers: cook once, eat twice -----------------------------------------------------------------------
+
+/** Mirrors mealsight.planning.leftovers: one cook covers at most this many leftover days, within this many days. */
+export const MAX_LEFTOVER_DAYS = 2
+export const MAX_LEFTOVER_GAP = 3
+
+export interface LeftoverOffer {
+  /** The day that would become leftovers, or null when none can. */
+  target: number | null
+  /** Why not, in words, when it is worth saying (the cook already covers as many days as it can). */
+  reason: string | null
+}
+
+/**
+ * Can this planned day cover another day's meal, and which day would that be? The day right after it (and after any
+ * leftovers it already covers), and only a day the user has not settled: a cooked or locked day is never turned into
+ * leftovers behind their back.
+ */
+export function leftoverOffer(plan: MealPlanResult, index: number, locks: number[]): LeftoverOffer {
+  const source = plan.days[index]
+  if (!source || source.state !== 'planned') return { target: null, reason: null }
+  const have = plan.days.filter((d) => d.state === 'leftover' && d.source_index === index).length
+  if (have >= MAX_LEFTOVER_DAYS)
+    return { target: null, reason: `One cook covers at most ${MAX_LEFTOVER_DAYS + 1} days.` }
+  const next = plan.days[index + have + 1]
+  if (!next) return { target: null, reason: 'No later day in this plan.' }
+  if (next.day_index - index > MAX_LEFTOVER_GAP)
+    return { target: null, reason: 'Too long after the cook.' }
+  const free =
+    next.state === 'off' ||
+    next.state === 'unfilled' ||
+    (next.state === 'planned' && !locks.includes(next.day_index))
+  return free ? { target: next.day_index, reason: null } : { target: null, reason: null }
+}
+
+/** The plan with `target` turned into leftovers of `source`, every other day kept as it is. */
+export function leftoverSpecs(plan: MealPlanResult, source: number, target: number): PlanDaySpec[] {
+  return specsFor(plan).map((spec, i) =>
+    i === target ? { state: 'leftover', source_index: source } : spec,
+  )
 }

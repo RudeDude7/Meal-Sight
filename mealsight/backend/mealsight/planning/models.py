@@ -25,14 +25,17 @@ class PlanDaySpec(BaseModel):
         cooked that day (eating out, away). done: already cooked: the recipe still counts as used (no repeat,
         protein cap, cuisine adjacency) but asks nothing more of the pantry or the shopping list.
         recipe_name only rides along so a locked recipe that no
-        longer exists can still be named to the user.
+        longer exists can still be named to the user. leftover: nothing is cooked; the day named by
+        source_index cooks enough for this day too.
     """
 
     model_config = ConfigDict(frozen=True)
 
-    state: Literal["open", "locked", "off", "done"] = "open"
+    state: Literal["open", "locked", "off", "done", "leftover"] = "open"
     recipe_id: str | None = None
     recipe_name: str | None = None
+    # leftover only: the earlier day whose cook this day eats (mealsight.planning.leftovers).
+    source_index: int | None = None
 
 
 class PlanCandidate(BaseModel):

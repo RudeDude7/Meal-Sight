@@ -39,6 +39,7 @@ from typing import Any
 
 from mealsight.agent.grocery_feed import grocery_ingredients
 from mealsight.agent.mcp_client import MCPClientManager
+from mealsight.agent.nodes.match_rank import recipe_rating_adjustment
 from mealsight.config.settings import settings
 from mealsight.matching.avoid import ingredient_hits as avoid_ingredient_hits
 from mealsight.matching.cuisine import lookup_cuisine_score
@@ -55,6 +56,8 @@ from mealsight.planning import (
     PlanDaySpec,
     build_schedule,
 )
+from mealsight.planning.skip_days import skip_evidence
+from mealsight.planning.variety import Seen, Sighting, variety_scores
 from mealsight.seed.recipe_parsing import PROTEIN_TERMS
 from mealsight.utils.logging import bind_trace_id, get_logger
 
@@ -118,7 +121,9 @@ def _all_ingredient_names(match_data: dict[str, Any]) -> list[str]:
 
 async def _gather_context(
     manager: MCPClientManager, timezone: str | None = None
-) -> tuple[list[str], dict[str, int], dict[str, float], list[str], list[str], list[dict[str, Any]]]:
+) -> tuple[
+    list[str], dict[str, int], dict[str, float], list[str], list[str], list[dict[str, Any]], dict[str, float]
+]:
     """The pantry, what is expiring, and the saved profile. `timezone` is the viewer's IANA zone, so
     "expiring" counts days on the same calendar the Pantry page shows (UTC when omitted)."""
     tz_args: dict[str, Any] = {"timezone": timezone} if timezone else {}
@@ -160,7 +165,85 @@ async def _gather_context(
                 saved_restrictions.append(norm)
         disliked = [str(d) for d in (profile_result.data.get("disliked_ingredients") or []) if d]
 
-    return pantry_names, expiring_days, cuisine_preferences, saved_restrictions, disliked, pantry_rows
+    recipe_ratings: dict[str, float] = {}
+    if profile_result.success and isinstance(profile_result.data, dict):
+        raw_ratings = profile_result.data.get("recipe_ratings") or {}
+        recipe_ratings = {str(k): float(v) for k, v in raw_ratings.items() if isinstance(v, (int, float))}
+
+    return (
+        pantry_names,
+        expiring_days,
+        cuisine_preferences,
+        saved_restrictions,
+        disliked,
+        pantry_rows,
+        recipe_ratings,
+    )
+
+
+# How far back the cooked-meal history is read: the variety window (28 days) and the skip-day window (56).
+HISTORY_DAYS_BACK = 56
+RECOMMENDATION_DAYS_BACK = 14
+WEEKDAY_NAMES = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"]
+
+
+def _parse_day(value: Any) -> date | None:
+    try:
+        return date.fromisoformat(str(value)[:10])
+    except ValueError:
+        return None
+
+
+async def _gather_history(
+    manager: MCPClientManager, today: date, recently_planned: dict[str, date]
+) -> tuple[list[Sighting], list[date]]:
+    """What the user has recently cooked, been recommended, and been shown in a plan (as sightings for
+    planning.variety), and the dates of every cooked meal in the skip-day window. Same tools every other
+    node calls; a failed call is just no history, never a failed plan."""
+    meals_result, interactions_result = await asyncio.gather(
+        manager.call_tool("user_intelligence", "get_meal_history", {"days_back": HISTORY_DAYS_BACK}),
+        manager.call_tool(
+            "user_intelligence",
+            "get_interaction_history",
+            {"days_back": RECOMMENDATION_DAYS_BACK, "limit": 50},
+        ),
+    )
+    sightings: list[Sighting] = []
+    meal_dates: list[date] = []
+    if meals_result.success and isinstance(meals_result.data, dict):
+        for meal in meals_result.data.get("meals") or []:
+            when = _parse_day(meal.get("date"))
+            if when is None:
+                continue
+            meal_dates.append(when)
+            if meal.get("recipe_id"):
+                sightings.append(Sighting(str(meal["recipe_id"]), "cooked", (today - when).days))
+    if interactions_result.success and isinstance(interactions_result.data, dict):
+        for row in interactions_result.data.get("interactions") or []:
+            when = _parse_day(row.get("created_at"))
+            if when is not None and row.get("recommended_recipe_id"):
+                sightings.append(
+                    Sighting(str(row["recommended_recipe_id"]), "recommended", (today - when).days)
+                )
+    for recipe_id, shown in recently_planned.items():
+        sightings.append(Sighting(recipe_id, "planned", (today - shown).days))
+    return sightings, meal_dates
+
+
+def _with_signals(
+    candidates: list[PlanCandidate], recipe_ratings: dict[str, float], seen: dict[str, Seen]
+) -> list[PlanCandidate]:
+    """Each candidate with the user's own rating of it and how recently they have seen it."""
+    out: list[PlanCandidate] = []
+    for c in candidates:
+        update: dict[str, Any] = {}
+        if c.recipe_id in recipe_ratings:
+            update["rating_adjustment"] = recipe_rating_adjustment(recipe_ratings[c.recipe_id])
+        if c.recipe_id in seen:
+            update["variety_score"] = seen[c.recipe_id].score
+            update["seen_note"] = seen[c.recipe_id].note
+        out.append(c.model_copy(update=update) if update else c)
+    return out
 
 
 def _candidate_from(
@@ -569,6 +652,8 @@ async def generate_meal_plan(
     trace_id: str | None = None,
     timezone: str | None = None,
     today: date | None = None,
+    allow_partial: bool = False,
+    recently_planned: dict[str, date] | None = None,
 ) -> dict[str, Any]:
     """Runs one full multi-day meal plan end to end, or re-plans the open days of an existing one.
 
@@ -591,10 +676,18 @@ async def generate_meal_plan(
         project's own verification run, section 3) — always True for a real user-facing plan; setting it
         False is a diagnostic, not a feature.
 
-    Raises PlanConstraintsUnsatisfiable — never returns a plan with an open day left unfilled — when the
-        given constraints genuinely cannot be filled honestly (see build_schedule's own docstring for
-        exactly when this fires; its day_index names the day) or ValueError for a bad
-        days/servings/day_specs.
+    allow_partial: by default (False) a plan with a day no eligible recipe can fill is refused with
+        PlanConstraintsUnsatisfiable. True returns the days that CAN be filled, marks the rest
+        state "unfilled", sets plan_status "partial", and lists the relaxations that would fill them
+        (each one tried, not guessed). Only when not a single day can be planned is it refused, and the
+        exception then carries the same relaxations (none at all: the request itself is impossible).
+
+    recently_planned: recipe id -> the date a plan the user was shown included it (the browser keeps
+        these), the "planned" signal of cross-plan variety.
+
+    Raises PlanConstraintsUnsatisfiable when the given constraints genuinely cannot be filled honestly
+        (see build_schedule's own docstring for exactly when this fires; its day_index names the day)
+        or ValueError for a bad days/servings/day_specs.
     """
     if days <= 0:
         raise ValueError(f"days must be a positive integer, got {days}.")
@@ -628,7 +721,10 @@ async def generate_meal_plan(
             saved_restrictions,
             disliked,
             pantry_rows,
+            recipe_ratings,
         ) = await _gather_context(active_manager, timezone)
+        sightings, meal_dates = await _gather_history(active_manager, today, recently_planned or {})
+        seen = variety_scores(sightings)
         disliked = list(dict.fromkeys([*disliked, *(disliked_ingredients or [])]))
         merged_restrictions = list(
             dict.fromkeys([*(r.lower().replace("_", "-") for r in dietary_restrictions), *saved_restrictions])
@@ -678,18 +774,93 @@ async def generate_meal_plan(
 
         off_days = {i for i, spec in enumerate(specs) if spec.state == "off"}
         open_days = [i for i, spec in enumerate(specs) if spec.state == "open"]
-        candidates: list[PlanCandidate] = []
-        if open_days:
-            candidates = await _build_candidates(
+        schedule_args: dict[str, Any] = {
+            "fixed": fixed,
+            "off_days": {*off_days, *unavailable, *done_unknown},
+            "excluded_recipe_ids": exclude_recipe_ids or [],
+            "start_offset_days": start_offset,
+        }
+
+        async def _candidates_for(
+            restrictions: list[str], max_time: int | None, avoid: list[str]
+        ) -> list[PlanCandidate]:
+            built = await _build_candidates(
                 active_manager,
-                merged_restrictions,
-                max_cook_time_minutes,
-                avoid_ingredients,
+                restrictions,
+                max_time,
+                avoid,
                 pantry_names,
                 expiring_days,
                 cuisine_preferences,
                 disliked,
             )
+            return _with_signals(built, recipe_ratings, seen)
+
+        async def _relaxations() -> list[dict[str, Any]]:
+            """What, if the user changed it, would fill the days that cannot be filled now. Each lever is
+            TRIED (the pool is rebuilt and the schedule re-run), so none is a guess. A lever that gains no
+            day is not offered; an empty list means nothing short of a different request will do."""
+            levers: list[tuple[str, str, str | None, list[str], int | None, list[str]]] = []
+            if max_cook_time_minutes is not None:
+                levers.append(
+                    (
+                        "Allow recipes of any cooking time",
+                        "max_cook_time",
+                        None,
+                        merged_restrictions,
+                        None,
+                        avoid_ingredients,
+                    )
+                )
+            for restriction in merged_restrictions:
+                rest = [r for r in merged_restrictions if r != restriction]
+                label = f"Drop the “{restriction}” restriction"
+                levers.append(
+                    (label, "restriction", restriction, rest, max_cook_time_minutes, avoid_ingredients)
+                )
+            for term in avoid_ingredients:
+                rest_avoid = [a for a in avoid_ingredients if a != term]
+                label = f"Stop avoiding “{term}”"
+                levers.append((label, "avoid", term, merged_restrictions, max_cook_time_minutes, rest_avoid))
+            found: list[dict[str, Any]] = []
+            for label, kind, value, restrictions, max_time, avoid in levers:
+                try:
+                    pool = await _candidates_for(restrictions, max_time, avoid)
+                    trial = build_schedule(
+                        pool,
+                        days,
+                        settings.max_same_protein_per_week,
+                        enable_overlap_bonus=False,
+                        allow_partial=True,
+                        **schedule_args,
+                    )
+                except PlanConstraintsUnsatisfiable:
+                    continue
+                filled = len(open_days) - len(trial.unfilled)
+                if filled > planned_open:
+                    found.append(
+                        {
+                            "change": label,
+                            "kind": kind,
+                            "value": value,
+                            "fills_days": filled,
+                            "of_days": len(open_days),
+                        }
+                    )
+            found.sort(key=lambda r: -r["fills_days"])
+            return found
+
+        candidates: list[PlanCandidate] = []
+        planned_open = 0
+        if open_days:
+            try:
+                candidates = await _candidates_for(
+                    merged_restrictions, max_cook_time_minutes, avoid_ingredients
+                )
+            except PlanConstraintsUnsatisfiable as exc:
+                if not allow_partial:
+                    raise
+                raise PlanConstraintsUnsatisfiable(exc.day_index, exc.reason, await _relaxations()) from exc
         # A day whose locked recipe no longer exists is neither planned nor open: it is reported as
         # such, and the user decides (swap it, or remove it). Treating it as off for scheduling
         # keeps it from being refilled.
@@ -698,11 +869,17 @@ async def generate_meal_plan(
             days,
             settings.max_same_protein_per_week,
             enable_overlap_bonus=use_overlap_optimization,
-            fixed=fixed,
-            off_days={*off_days, *unavailable, *done_unknown},
-            excluded_recipe_ids=exclude_recipe_ids or [],
-            start_offset_days=start_offset,
+            allow_partial=allow_partial,
+            **schedule_args,
         )
+        planned_open = len(open_days) - len(schedule.unfilled)
+        relaxations: list[dict[str, Any]] = []
+        if schedule.unfilled:
+            relaxations = await _relaxations()
+            if not schedule.days:
+                raise PlanConstraintsUnsatisfiable(
+                    schedule.unfilled[0], schedule.unfilled_reason or "no day could be filled.", relaxations
+                )
 
         missing_by_recipe = []
         nutrition_by_day = []
@@ -741,6 +918,7 @@ async def generate_meal_plan(
                 "cuisine_repeat_forced": day.cuisine_repeat_forced,
                 "restriction_conflicts": conflicts_by_day.get(day.day_index, []),
                 "sufficiency": sufficiency,
+                "seen_note": day.seen_note,
             }
         for index in range(days):
             date_text = (start + timedelta(days=index)).isoformat()
@@ -769,6 +947,14 @@ async def generate_meal_plan(
                 }
             elif index in off_days:
                 by_index[index] = {"day_index": index, "date": date_text, "state": "off", "locked": False}
+            elif index in schedule.unfilled:
+                by_index[index] = {
+                    "day_index": index,
+                    "date": date_text,
+                    "state": "unfilled",
+                    "locked": False,
+                    "reason": "No recipe is left that fits your settings for this day.",
+                }
         plan_days = [by_index[i] for i in range(days)]
         planned = [d for d in plan_days if d["state"] == "planned"]
 
@@ -787,6 +973,19 @@ async def generate_meal_plan(
         overlap = _overlap(planned, schedule.days)
         all_missing = set(overlap["buy_names"])
 
+        # Days that could be cooked from the pantry as it is, and the recipes that could not, which the API
+        # layer hands to the what-if explorer to find the fewest things to buy.
+        needs_shopping = [d for d in planned if not d["can_cook"]]
+        skip = skip_evidence(meal_dates, today)
+        skip_dates = {WEEKDAY_NAMES[w]: w for w in skip.weekdays_never}
+        for plan_day in plan_days:
+            weekday = date.fromisoformat(plan_day["date"]).weekday()
+            if plan_day["state"] == "planned" and not plan_day["locked"] and weekday in skip.weekdays_never:
+                plan_day["skip_suggested"] = (
+                    f"You haven't cooked on a {WEEKDAY_NAMES[weekday]} in the last "
+                    f"{skip.window_days // 7} weeks."
+                )
+
         return {
             "days": plan_days,
             "start_date": start.isoformat(),
@@ -799,6 +998,33 @@ async def generate_meal_plan(
             "already_have": overlap["already_have"],
             "shared_ingredients": overlap["shared_ingredients"],
             "purchases_saved": overlap["purchases_saved"],
+            "plan_status": "partial" if schedule.unfilled else "complete",
+            "unfilled_days": [
+                {"day_index": i, "date": (start + timedelta(days=i)).isoformat()} for i in schedule.unfilled
+            ],
+            "relaxations": relaxations,
+            "readiness": {
+                "planned_days": len(planned),
+                "cookable_days": len(planned) - len(needs_shopping),
+                "needs_shopping_days": [d["day_index"] for d in needs_shopping],
+            },
+            "readiness_context": {
+                "recipe_ids": [d["recipe_id"] for d in needs_shopping][:30],
+                "pantry_names": pantry_names,
+                "dietary_restrictions": merged_restrictions,
+                "avoid_terms": avoid_ingredients,
+                "disliked_terms": disliked,
+                "servings": servings,
+            },
+            "skip_days": {
+                "enough_history": skip.enough_history,
+                "meals_logged": skip.meals_logged,
+                "weeks_covered": skip.weeks_covered,
+                "window_days": skip.window_days,
+                "min_meals": skip.min_meals,
+                "min_weeks": skip.min_weeks,
+                "never_cooked": list(skip_dates),
+            },
             "pantry_fingerprint": _pantry_fingerprint(pantry_names),
             "pantry_size": len(set(pantry_names)),
             "wall_clock_seconds": round(time.monotonic() - started_at, 2),

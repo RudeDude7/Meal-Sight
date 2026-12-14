@@ -8,4 +8,6 @@ export interface ApiErrorEnvelope {
   trace_id: string | null
   /** plan_unsatisfiable only: the 0-based day that could not be filled. */
   day_index?: number
+  /** plan_unsatisfiable only: single changes that would give a plan. Empty: nothing short of a different request will. */
+  relaxations?: unknown[]
 }

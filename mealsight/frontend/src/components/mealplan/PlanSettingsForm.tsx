@@ -2,6 +2,7 @@ import { Button } from '@/components/primitives/Button'
 import { Well } from '@/components/primitives/Well'
 import { RESTRICTION_OPTIONS, type BrowserProfile } from '@/lib/browserProfile'
 import { profileSources, type PlanSettings } from '@/lib/planSettings'
+import type { Relaxation } from '@/types/mealPlan'
 
 interface PlanSettingsFormProps {
   settings: PlanSettings
@@ -14,6 +15,9 @@ interface PlanSettingsFormProps {
   /** Whether a plan already exists, so the button can say it will replace it. */
   hasPlan: boolean
   error: string | null
+  /** After a refused plan: single changes that would give one (each was tried). */
+  relaxations?: Relaxation[]
+  onRelax?: (relaxation: Relaxation) => void
 }
 
 const FIELD =
@@ -37,6 +41,8 @@ export function PlanSettingsForm({
   disabled,
   hasPlan,
   error,
+  relaxations = [],
+  onRelax,
 }: PlanSettingsFormProps) {
   const sources = profileSources(settings, profile)
   const set = (patch: Partial<PlanSettings>): void => onChange({ ...settings, ...patch })
@@ -214,6 +220,21 @@ export function PlanSettingsForm({
         <p role="alert" className="text-label text-signal-negative">
           {error}
         </p>
+      )}
+      {error && relaxations.length > 0 && onRelax && (
+        <ul className="flex flex-col gap-2" data-testid="relaxations">
+          {relaxations.map((r) => (
+            <li key={`${r.kind}:${r.value ?? ''}`} className="flex flex-wrap items-center gap-3">
+              <Button variant="secondary" onClick={() => onRelax(r)} disabled={disabled}>
+                {r.change}
+              </Button>
+              <span className="text-label text-steel-400">
+                would fill {r.fills_days >= r.of_days ? 'all' : `${r.fills_days} of`} {r.of_days}
+                {r.fills_days >= r.of_days ? ' days' : ''}
+              </span>
+            </li>
+          ))}
+        </ul>
       )}
     </Well>
   )

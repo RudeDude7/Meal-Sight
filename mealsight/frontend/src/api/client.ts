@@ -1,4 +1,5 @@
 import type { ApiErrorEnvelope } from '@/types/errors'
+import type { Relaxation } from '@/types/mealPlan'
 
 // Empty string in production means "same origin as the deployed
 // frontend" (a real API_BASE_URL should be set for that case); empty
@@ -13,6 +14,8 @@ export class ApiError extends Error {
   readonly traceId: string | null
   /** plan_unsatisfiable only: which day (0-based) could not be filled. */
   readonly dayIndex: number | null
+  /** plan_unsatisfiable only: single changes to the request that would give a plan. */
+  readonly relaxations: Relaxation[]
 
   constructor(status: number, envelope: ApiErrorEnvelope) {
     super(envelope.message)
@@ -21,6 +24,7 @@ export class ApiError extends Error {
     this.code = envelope.code
     this.traceId = envelope.trace_id
     this.dayIndex = envelope.day_index ?? null
+    this.relaxations = (envelope.relaxations ?? []) as Relaxation[]
   }
 }
 
@@ -45,6 +49,7 @@ async function parseErrorEnvelope(response: Response): Promise<ApiErrorEnvelope>
         message: record.message as string,
         trace_id: typeof record.trace_id === 'string' ? record.trace_id : null,
         ...(typeof record.day_index === 'number' ? { day_index: record.day_index } : {}),
+        ...(Array.isArray(record.relaxations) ? { relaxations: record.relaxations } : {}),
       }
     }
   } catch {

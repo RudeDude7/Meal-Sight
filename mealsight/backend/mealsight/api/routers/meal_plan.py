@@ -23,6 +23,9 @@ from pydantic import BaseModel, Field
 from mealsight.agent.meal_planner import generate_meal_plan
 from mealsight.api.dependencies import MCPManagerDep
 from mealsight.api.errors import APIError
+from mealsight.db import get_recipe_db
+from mealsight.matching.explore import ExploreContext
+from mealsight.matching.unlock import minimal_unlock
 from mealsight.pantry.expiry import ExpiryInputError, resolve_timezone, today_in
 from mealsight.perception.dietary import normalize_dietary_restriction
 from mealsight.planning import PlanConstraintsUnsatisfiable, PlanDaySpec
@@ -44,6 +47,13 @@ class PlanDayBody(BaseModel):
     recipe_name: str | None = Field(default=None, max_length=200)
 
 
+class SeenPlan(BaseModel):
+    """A recipe an earlier plan showed the user, and the day that plan was made (the browser keeps these)."""
+
+    recipe_id: str = Field(max_length=64)
+    shown_on: date
+
+
 class MealPlanRequest(BaseModel):
     days: int = Field(default=5, ge=1, le=MAX_PLAN_DAYS)
     servings: int = Field(default=2, ge=1, le=24)
@@ -63,6 +73,12 @@ class MealPlanRequest(BaseModel):
     day_specs: list[PlanDayBody] | None = Field(default=None, max_length=MAX_PLAN_DAYS)
     # Recipes the open days must not choose (what a swap or re-roll is replacing).
     exclude_recipe_ids: list[str] | None = Field(default=None, max_length=80)
+    # True (the default) for a new plan or a re-check: days no recipe fits come back "unfilled" in a
+    # partial plan. False for a swap or re-roll, which must fail and leave the plan as it was rather
+    # than punch a hole in it.
+    allow_partial: bool = True
+    # Recipes from plans shown recently, so the next plan varies from them (planning/variety.py).
+    recently_planned: list[SeenPlan] | None = Field(default=None, max_length=120)
 
 
 def _restrictions(values: list[str] | None) -> list[str]:
@@ -101,8 +117,12 @@ async def create_meal_plan(body: MealPlanRequest, manager: MCPManagerDep) -> dic
     if body.day_specs is not None and len(body.day_specs) != body.days:
         raise APIError(400, "validation_error", f"day_specs needs one entry per day ({body.days}).")
     restrictions = _restrictions(body.dietary_restrictions)
+    seen_plans: dict[str, date] = {}
+    for seen in body.recently_planned or []:
+        if seen.recipe_id not in seen_plans or seen.shown_on > seen_plans[seen.recipe_id]:
+            seen_plans[seen.recipe_id] = seen.shown_on
     try:
-        return await generate_meal_plan(
+        plan = await generate_meal_plan(
             days=body.days,
             servings=body.servings,
             dietary_restrictions=restrictions,
@@ -117,8 +137,21 @@ async def create_meal_plan(body: MealPlanRequest, manager: MCPManagerDep) -> dic
             manager=manager,
             timezone=body.timezone or None,
             today=today,
+            allow_partial=body.allow_partial,
+            recently_planned=seen_plans,
         )
     except ValueError as exc:
         raise APIError(400, "validation_error", str(exc)) from exc
     except PlanConstraintsUnsatisfiable as exc:
-        raise APIError(422, "plan_unsatisfiable", str(exc), details={"day_index": exc.day_index}) from exc
+        raise APIError(
+            422,
+            "plan_unsatisfiable",
+            str(exc),
+            details={"day_index": exc.day_index, "relaxations": exc.suggestions},
+        ) from exc
+    context = plan.pop("readiness_context")
+    readiness = plan["readiness"]
+    if context["recipe_ids"]:
+        unlock = await minimal_unlock(get_recipe_db(), ExploreContext(**context))
+        readiness["unlock"] = unlock.model_dump(mode="json")
+    return plan

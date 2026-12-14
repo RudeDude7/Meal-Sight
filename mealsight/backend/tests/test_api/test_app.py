@@ -934,15 +934,67 @@ async def test_meal_plan_post_returns_a_real_plan() -> None:
     assert "total_distinct_ingredients" in body
 
 
-async def test_meal_plan_post_unsatisfiable_constraints_becomes_422() -> None:
+async def test_meal_plan_post_a_short_pool_is_a_200_partial_plan_not_an_error() -> None:
     recipe_ids = [("r0", "italian"), ("r1", "mexican")]
     manager = _meal_plan_manager(recipe_ids)
 
     async with running_client(manager) as (client, _manager):
         response = await client.post("/api/meal-plan", json={"days": 5, "servings": 2})
 
+    assert response.status_code == 200
+    body = response.json()
+    assert body["plan_status"] == "partial"
+    assert [d["state"] for d in body["days"]] == ["planned", "planned", "unfilled", "unfilled", "unfilled"]
+    assert "readiness_context" not in body  # an internal hand-off, never sent to the browser
+    assert body["readiness"]["cookable_days"] == 2
+
+
+async def test_meal_plan_post_with_nothing_plannable_is_422_with_the_changes_that_would_help() -> None:
+    manager = _meal_plan_manager([("r0", "italian"), ("r1", "mexican"), ("r2", "thai")])
+    with_results = manager._responses[("recipe_engine", "search_recipes")]
+    call_tool = manager.call_tool
+
+    async def call(server: str, tool: str, arguments: dict[str, Any] | None = None) -> ToolCallResult:
+        if tool == "search_recipes" and (arguments or {}).get("max_cook_time"):
+            return ToolCallResult(success=True, data={"results": [], "total_matched": 0})
+        return await call_tool(server, tool, arguments)
+
+    manager.call_tool = call  # type: ignore[method-assign]
+    assert with_results.data["results"]  # without a time limit the recipes are there
+
+    async with running_client(manager) as (client, _manager):
+        response = await client.post(
+            "/api/meal-plan", json={"days": 3, "servings": 2, "max_cook_time_minutes": 1}
+        )
+
     assert response.status_code == 422
-    assert response.json()["code"] == "plan_unsatisfiable"
+    body = response.json()
+    assert body["code"] == "plan_unsatisfiable"
+    assert [r["kind"] for r in body["relaxations"]] == ["max_cook_time"]
+
+
+async def test_meal_plan_post_an_impossible_request_is_422_with_no_suggestions() -> None:
+    manager = _meal_plan_manager([])
+
+    async with running_client(manager) as (client, _manager):
+        response = await client.post("/api/meal-plan", json={"days": 3, "servings": 2})
+
+    assert response.status_code == 422
+    assert response.json()["relaxations"] == []
+
+
+async def test_meal_plan_post_accepts_the_recipes_earlier_plans_showed() -> None:
+    manager = _meal_plan_manager([(f"r{i}", f"cuisine{i}") for i in range(6)])
+    shown = [{"recipe_id": "r0", "shown_on": "2026-12-14"}]
+
+    async with running_client(manager) as (client, _manager):
+        ok = await client.post("/api/meal-plan", json={"days": 3, "recently_planned": shown})
+        bad = await client.post(
+            "/api/meal-plan", json={"days": 3, "recently_planned": [{"recipe_id": "r0", "shown_on": "soon"}]}
+        )
+
+    assert ok.status_code == 200
+    assert bad.status_code in (400, 422)  # a malformed date is refused, not ignored
 
 
 async def test_waste_get_validation_error_becomes_400() -> None:

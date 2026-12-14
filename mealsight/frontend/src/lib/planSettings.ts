@@ -111,6 +111,26 @@ export function settingsError(settings: PlanSettings): string | null {
   return null
 }
 
+/** The settings with one relaxation applied (what the server found would fill the missing days). */
+export function applyRelaxation(
+  settings: PlanSettings,
+  relaxation: { kind: 'max_cook_time' | 'restriction' | 'avoid'; value: string | null },
+): PlanSettings {
+  if (relaxation.kind === 'max_cook_time') return { ...settings, maxCookTime: '' }
+  if (relaxation.kind === 'restriction')
+    return {
+      ...settings,
+      restrictions: settings.restrictions.filter((r) => r !== relaxation.value),
+    }
+  const wanted = (relaxation.value ?? '').toLowerCase()
+  return {
+    ...settings,
+    avoidText: list(settings.avoidText)
+      .filter((t) => t.toLowerCase() !== wanted)
+      .join(', '),
+  }
+}
+
 /** The request body for this form. `daySpecs`/`exclude` are set when re-planning an existing plan. */
 export function toRequest(
   settings: PlanSettings,

@@ -198,6 +198,31 @@ shrinkage the cuisine scores use, so one rating is weak evidence.
 - **User data stays out of the corpus.** `recipes.average_rating` and `recipes.times_recommended` are reference-corpus
   columns and are deliberately unused. Ratings live in `user_intelligence.db`.
 
+## What a meal plan promises when it cannot be filled
+
+- **Two different shortfalls, kept apart.** A day can be *unfilled* (no recipe passes the diet, time and avoid filters, or
+  the protein cap and cuisine-adjacency rules ran out), or *filled but not cookable* from the pantry (it needs shopping).
+  The first is fixed by changing settings; the second by buying. A plan reports both, never one as the other.
+- **Partial is a 200, not an error.** The response carries what was filled. A 422 (`plan_unsatisfiable`) is kept for a
+  request where not one day can be planned. Its body lists the single changes that would give a plan, each *tried* (the
+  pool is rebuilt and the schedule re-run), so none is a guess. An empty list means no single change helps. Combinations of
+  two changes are not searched.
+- **Impossible vs possible-if-you-shop.** Shopping never unlocks an unfilled day: the corpus filters are pantry-independent.
+  Shopping only changes how many filled days are cookable now.
+- **The shopping delta is minimal, not the full list.** `matching/unlock.py` repeats the what-if explorer's own ranking
+  (tick the top missing ingredient, ask again) until every planned recipe is cookable. "Cookable" is the matcher's
+  `can_cook`, which tolerates up to a third of lines missing, so this list is roughly half the plan's shopping list.
+  Greedy, not optimal (set cover); each step names what it opens.
+- **Variety across plans is a nudge.** A recipe cooked (28 days), shown in a plan (28 days) or recommended (14 days) loses up
+  to `0.15` of score, fading linearly, and weighted 1.0 / 0.6 / 0.4. A dish the user rates highly is exempt. A dish that the
+  pantry makes cookable while the alternatives need shopping still wins: the penalty (at most 0.15) is smaller than the
+  ingredient-match term (0.5), by design. The constant is `VARIETY_PENALTY_WEIGHT`; it was not tuned to any benchmark.
+  "Planned" sightings live in the browser (a plan the user did not cook is not in `meal_history`).
+- **Skip days are offered only on strong evidence.** At least 20 cooked meals across at least 5 calendar weeks in the last
+  56 days, and a weekday with no meal at all (chance of that for a random cook with 20 meals: ~4.6%). `cooking_patterns`
+  cannot be used for this: it keeps counts per (weekday, hour) with no dates, so it cannot say how much history exists.
+  Accepting an offer is the existing "Remove" (a day off); declining changes nothing.
+
 ## Features that are present but shallow
 
 - **`cooking_skill` and `budget_sensitivity` are stored and have no code effect.** They reach the model only as a line of prompt

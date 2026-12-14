@@ -44,7 +44,12 @@ function validDay(day: unknown): day is MealPlanDay {
     return false
   if (day.state === 'planned')
     return typeof day.recipe_id === 'string' && typeof day.recipe_name === 'string'
-  return day.state === 'off' || day.state === 'unavailable' || day.state === 'done'
+  return (
+    day.state === 'off' ||
+    day.state === 'unavailable' ||
+    day.state === 'done' ||
+    day.state === 'unfilled'
+  )
 }
 
 function sanitizeCooked(value: unknown): Record<string, CookedRecord> {
@@ -122,6 +127,8 @@ export function clearStoredPlan(): void {
 
 const keep = (day: MealPlanDay): PlanDaySpec => {
   if (day.state === 'off') return { state: 'off' }
+  // A day nothing could fill is tried again: the pantry or the settings may have changed.
+  if (day.state === 'unfilled') return { state: 'open' }
   if (day.state === 'done')
     return { state: 'done', recipe_id: day.recipe_id, recipe_name: day.recipe_name }
   return { state: 'locked', recipe_id: day.recipe_id, recipe_name: day.recipe_name }
@@ -270,4 +277,62 @@ export function affectedDays(
     })
   }
   return out
+}
+
+// ---- partial plans: choosing the smaller version ---------------------------------------------------------
+
+/** The days that could not be cooked from the pantry as it is, plus the ones nothing could fill. */
+export function shoppingDays(plan: MealPlanResult): number[] {
+  return plan.days
+    .filter((d) => (d.state === 'planned' && !d.can_cook) || d.state === 'unfilled')
+    .map((d) => d.day_index)
+}
+
+/** The smaller plan: every day that needs shopping (or could not be filled) becomes a day off, the rest kept. */
+export const cookableOnlySpecs = (plan: MealPlanResult): PlanDaySpec[] =>
+  specsFor(plan, { off: shoppingDays(plan) })
+
+// ---- variety across plans: what earlier plans showed -------------------------------------------------------
+
+export const SEEN_STORAGE_KEY = 'mealsight.plans.seen.v1'
+/** Matches the longest variety window on the server (28 days); older sightings carry no weight there. */
+const SEEN_KEEP_DAYS = 28
+const SEEN_MAX = 120
+
+export interface SeenRecipe {
+  recipe_id: string
+  shown_on: string
+}
+
+export function loadSeenRecipes(): SeenRecipe[] {
+  try {
+    const raw = storage()?.getItem(SEEN_STORAGE_KEY)
+    const parsed: unknown = raw ? JSON.parse(raw) : []
+    if (!Array.isArray(parsed)) return []
+    return parsed.filter(
+      (r): r is SeenRecipe =>
+        isObject(r) &&
+        typeof r.recipe_id === 'string' &&
+        typeof r.shown_on === 'string' &&
+        isIsoDate(r.shown_on),
+    )
+  } catch {
+    return []
+  }
+}
+
+/** Remember the recipes a NEWLY generated plan showed, dropping sightings too old to matter. */
+export function rememberPlan(plan: MealPlanResult, today: string): void {
+  try {
+    const cutoff = new Date(`${today}T00:00:00Z`).getTime() - SEEN_KEEP_DAYS * 86_400_000
+    const added = plan.days.flatMap((d) =>
+      d.state === 'planned' ? [{ recipe_id: d.recipe_id, shown_on: today }] : [],
+    )
+    const kept = loadSeenRecipes().filter(
+      (r) => new Date(`${r.shown_on}T00:00:00Z`).getTime() >= cutoff,
+    )
+    storage()?.setItem(SEEN_STORAGE_KEY, JSON.stringify([...added, ...kept].slice(0, SEEN_MAX)))
+  } catch {
+    // storage unavailable: the next plan just has less to vary from
+  }
 }

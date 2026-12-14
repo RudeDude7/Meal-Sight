@@ -128,19 +128,15 @@ heuristic cook-time estimate with a floor or a source value; then re-seed, re-de
 recipes (d2_12, d2_39, d2_54) and refresh the baseline.
 
 
-## 6. The meal planner ignores per-recipe ratings (and the browser profile)
+## 6. The meal planner ignored per-recipe ratings (resolved 2026-12-14)
 
-**Description:** Per-recipe rating feedback (2026-12-12) is a term in `match_rank`'s ranking, so it shapes a single
-recommendation. The meal planner (`agent/meal_planner.py`) builds its own composite from cuisine scores and does not read
-`recipe_ratings`, so a recipe a user rated 1 star can still appear in a generated plan. It also reads only the server
-profile, not the browser-local one (see the onboarding notes).
+**Description:** Per-recipe ratings shaped a single recommendation but not a plan, so a 1-star recipe could appear in a
+generated plan. The planner now reads `recipe_ratings` from the profile it already fetches and applies the same
+`match_rank.recipe_rating_adjustment` as a recommendation (one function, so the two cannot disagree). A liked dish is also
+exempt from the cross-plan variety penalty, so the lift and that penalty never fight.
 
-**Why deferred:** the planner scores five days against each other with its own variety rules; adding the rating term
-there needs the same asymmetric treatment and its own tests, and no evaluation dimension covers the planner.
-
-**What a fix would involve:** pass `recipe_ratings` into the planner's candidate scoring through
-`match_rank.recipe_rating_adjustment` (one function, so the two cannot disagree), and test a plan that avoids a
-1-star recipe while another cookable recipe exists.
+**Still open:** the planner reads the server profile for ratings, restrictions and dislikes; the browser-local profile
+reaches it only as request fields (restrictions, dislikes, servings). A rating given on another browser is not seen.
 
 ## 7. A renamed vision name comes back on the next scan (partly resolved 2026-12-12)
 

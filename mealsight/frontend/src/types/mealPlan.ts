@@ -30,6 +30,10 @@ export interface MealPlanRequest {
   day_specs?: PlanDaySpec[]
   /** Recipes the open days must not choose: what a swap or re-roll is replacing. */
   exclude_recipe_ids?: string[]
+  /** Recipes earlier plans showed, with the day each was made, so this plan varies from them. */
+  /** False for a swap or re-roll, which must fail and leave the plan as it was; true (the default) otherwise. */
+  allow_partial?: boolean
+  recently_planned?: { recipe_id: string; shown_on: string }[]
 }
 
 interface PlanDayBase {
@@ -65,6 +69,10 @@ export interface PlannedDay extends PlanDayBase {
   restriction_conflicts: string[]
   /** Is there enough of what you have for this day, at the plan's servings? Display only. */
   sufficiency?: Sufficiency | null
+  /** Set when a recipe you cooked, were recommended or were shown in a plan recently was chosen anyway. */
+  seen_note?: string | null
+  /** Set when you have never cooked on this weekday in the history window: an offer to skip, never imposed. */
+  skip_suggested?: string
 }
 
 export interface OffDay extends PlanDayBase {
@@ -91,7 +99,56 @@ export interface DoneDay extends PlanDayBase {
   servings: number
 }
 
-export type MealPlanDay = PlannedDay | OffDay | UnavailableDay | DoneDay
+/** A day no recipe could fill under the current settings (only in a partial plan). */
+export interface UnfilledDay extends PlanDayBase {
+  state: 'unfilled'
+  locked: false
+  reason: string
+}
+
+export type MealPlanDay = PlannedDay | OffDay | UnavailableDay | DoneDay | UnfilledDay
+
+/** One change to the settings that would fill the days that cannot be filled now (each was tried). */
+export interface Relaxation {
+  change: string
+  kind: 'max_cook_time' | 'restriction' | 'avoid'
+  value: string | null
+  fills_days: number
+  of_days: number
+}
+
+export interface UnlockStep {
+  name: string
+  importance: string
+  /** The recipes this purchase makes cookable that were not already, given the earlier steps. */
+  unlocks: string[]
+}
+
+/** The fewest things to buy to cook the days that cannot be cooked from the pantry as it is. */
+export interface Unlock {
+  steps: UnlockStep[]
+  recipes: number
+  cookable_before: number
+  cookable_after: number
+  complete: boolean
+}
+
+export interface Readiness {
+  planned_days: number
+  cookable_days: number
+  needs_shopping_days: number[]
+  unlock?: Unlock
+}
+
+export interface SkipDays {
+  enough_history: boolean
+  meals_logged: number
+  weeks_covered: number
+  window_days: number
+  min_meals: number
+  min_weeks: number
+  never_cooked: string[]
+}
 
 /** A to-buy line more than one day needs, with the days. */
 export interface SharedIngredient {
@@ -139,4 +196,10 @@ export interface MealPlanResult {
   nutrition_summary: MealPlanNutritionSummary
   wall_clock_seconds: number
   trace_id: string
+  /** 'partial' when some days could not be filled at all under the settings. */
+  plan_status?: 'complete' | 'partial'
+  unfilled_days?: { day_index: number; date: string }[]
+  relaxations?: Relaxation[]
+  readiness?: Readiness
+  skip_days?: SkipDays
 }

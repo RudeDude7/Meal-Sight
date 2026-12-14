@@ -793,6 +793,29 @@ Last updated: 2026-12-14 (entries 1-38).
  - Not changed: duplicate recipe lines for one ingredient still use the last; unit mismatch and unconvertible lines are still skipped and reported.
  - Counts: backend 2187 tests, frontend 208. ruff, mypy --strict mealsight eval clean (179 files). Nothing committed.
 
+39. MEAL PLANNER: HONEST PARTIAL PLANS, VARIETY ACROSS PLANS, SKIP DAYS (2026-12-14)
+ - Finding: the old 422 was constraint-bound and pantry-independent (recipes passing diet/time/avoid filters < days, or protein cap / cuisine adjacency ran
+   out); shopping never unlocks it. Two shortfalls are now kept apart: UNFILLED days (settings could change) and FILLED-BUT-NOT-COOKABLE days (pantry could).
+ - Partial is a 200 with plan_status "partial", unfilled days (state "unfilled") and relaxations. 422 plan_unsatisfiable stays for "not one day plannable";
+   its body carries relaxations too (empty list = no single change helps). Relaxations are TRIED (pool rebuilt, schedule re-run), single-lever only
+   (cook time, one restriction, one avoided ingredient); combinations not searched. Request flag allow_partial (default true); the UI sends false for swap and
+   re-roll so they still fail and leave the plan alone (the old swap-422 test caught this).
+ - Shopping delta: matching/unlock.py repeats the explorer's own ranking (tick top missing ingredient, re-ask, until all planned recipes can_cook; max 40
+   steps). Greedy, not optimal. Live: 11 things vs a 21-line plan list. The smaller version = non-cookable days set to the existing "off" state.
+ - Variety: planning/variety.py. cooked (meal_history) 1.0/28d, planned (browser-held recently_planned) 0.6/28d, recommended (interaction_history) 0.4/14d,
+   linear fade, strongest sighting wins; VARIETY_PENALTY_WEIGHT 0.15, waived for liked dishes (rating adjustment > 0). Planner now also applies
+   match_rank.recipe_rating_adjustment (KNOWN_ISSUES #6 resolved). A/B live: A shown today -> B shares 1 of 5; with a pantry that makes two dishes
+   cookable they still return (penalty 0.15 < match term 0.5, by design); A shown 21 days ago -> 4 of 5 return. Not tuned to a benchmark.
+ - Skip days: planning/skip_days.py from meal_history DATES, not cooking_patterns (counts per weekday/hour, no dates, cannot say how much history exists).
+   Offer needs >=20 meals, >=5 calendar weeks, last 56 days, and a weekday with zero meals (chance ~4.6% for a random cook at 20 meals). Offered, never
+   imposed: day stays planned with a Skip button, which is the existing Remove (shared mechanism with eating out). Locked days never offered. Live: 2 meals ->
+   enough_history false, nothing shown; 27 meals/7 weeks -> Tuesday and Friday offered.
+ - Known: Escovitch Fish (red snapper) is corpus-tagged vegetarian and appears in vegetarian plans (KNOWN_ISSUES). Dropping a restriction that exists only on
+   the server profile cannot be done from the browser settings. No dietary-only impossible combination found in the corpus; the demonstrated impossible
+   422 is avoid-list based.
+ - Docs: SCOPE_AND_TRADEOFFS "What a meal plan promises when it cannot be filled"; KNOWN_ISSUES #6 resolved.
+ - Counts: backend 2227 tests, frontend 227. ruff, mypy --strict mealsight eval clean (182 files). Nothing committed.
+
 ---------------------------------------------------------------------
 5. WHAT THE RECORDED EVALUATION SCORES DESCRIBE
 ---------------------------------------------------------------------

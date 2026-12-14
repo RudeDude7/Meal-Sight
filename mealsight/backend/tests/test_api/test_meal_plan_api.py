@@ -88,12 +88,27 @@ async def test_a_swap_with_no_alternative_is_a_422_that_names_the_day() -> None:
             "days": 2,
             "day_specs": [{"state": "locked", "recipe_id": "r0"}, {"state": "open"}],
             "exclude_recipe_ids": [f"r{i}" for i in range(1, 8)],
+            "allow_partial": False,
         }
     )
 
     assert status == 422
     assert body["code"] == "plan_unsatisfiable"
     assert body["day_index"] == 1
+
+
+async def test_the_same_swap_without_the_flag_is_a_partial_plan_with_the_day_unfilled() -> None:
+    status, body = await _post(
+        {
+            "days": 2,
+            "day_specs": [{"state": "locked", "recipe_id": "r0"}, {"state": "open"}],
+            "exclude_recipe_ids": [f"r{i}" for i in range(1, 8)],
+        }
+    )
+
+    assert status == 200
+    assert body["plan_status"] == "partial"  # type: ignore[index]
+    assert body["days"][1]["state"] == "unfilled"  # type: ignore[index]
 
 
 async def test_more_days_than_the_cap_is_refused() -> None:

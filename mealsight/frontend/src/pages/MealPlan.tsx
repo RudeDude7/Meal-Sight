@@ -4,6 +4,7 @@ import { ApiError } from '@/api/client'
 import { createMealPlan } from '@/api/mealPlan'
 import { AfterCookNotice } from '@/components/mealplan/AfterCookNotice'
 import { PlanDayCard } from '@/components/mealplan/PlanDayCard'
+import { PlanReadiness } from '@/components/mealplan/PlanReadiness'
 import { PlanShoppingList } from '@/components/mealplan/PlanShoppingList'
 import { SharedIngredients } from '@/components/mealplan/SharedIngredients'
 import { PlanSettingsForm } from '@/components/mealplan/PlanSettingsForm'
@@ -16,6 +17,8 @@ import { useBrowserProfile } from '@/lib/browserProfileContext'
 import { addDays, daysBetween, formatDay, todayIn } from '@/lib/planDates'
 import {
   affectedDays,
+  cookableOnlySpecs,
+  loadSeenRecipes,
   markCooked,
   planDrift,
   loadStoredPlan,
@@ -23,6 +26,7 @@ import {
   recipesAt,
   refreshSpecs,
   regenerateSpecs,
+  rememberPlan,
   removeSpecs,
   saveStoredPlan,
   specsFor,
@@ -32,6 +36,7 @@ import {
   type PlanDrift,
 } from '@/lib/planState'
 import {
+  applyRelaxation,
   resetToProfile,
   settingsError,
   settingsFromProfile,
@@ -40,7 +45,7 @@ import {
 } from '@/lib/planSettings'
 import { clientTimezone } from '@/lib/timezone'
 import type { CookResponse } from '@/types/cook'
-import type { MealPlanResult, PlanDaySpec } from '@/types/mealPlan'
+import type { MealPlanResult, PlanDaySpec, Relaxation } from '@/types/mealPlan'
 
 function useElapsedSeconds(startedAt: number | null): number {
   const [elapsed, setElapsed] = useState(0)
@@ -119,6 +124,7 @@ export function MealPlan() {
   const [startedAt, setStartedAt] = useState<number | null>(null)
   const [action, setAction] = useState<Action | null>(null)
   const [error, setError] = useState<string | null>(null)
+  const [relaxations, setRelaxations] = useState<Relaxation[]>([])
   const [dayErrors, setDayErrors] = useState<Record<number, string>>({})
   const [drift, setDrift] = useState<{ fresh: MealPlanResult; drift: PlanDrift } | null>(null)
 
@@ -154,34 +160,58 @@ export function MealPlan() {
   }, [initial])
 
   const request = useCallback(
-    (daySpecs: PlanDaySpec[] | undefined, exclude: string[] | undefined, count: number) =>
-      createMealPlan({ ...toRequest(settings, { daySpecs, exclude, days: count }), timezone }),
+    (
+      daySpecs: PlanDaySpec[] | undefined,
+      exclude: string[] | undefined,
+      count: number,
+      allowPartial = true,
+    ) =>
+      createMealPlan({
+        ...toRequest(settings, { daySpecs, exclude, days: count }),
+        allow_partial: allowPartial,
+        recently_planned: loadSeenRecipes(),
+        timezone,
+      }),
     [settings, timezone],
   )
 
-  async function handleGenerate(): Promise<void> {
-    const problem = settingsError(settings)
+  async function handleGenerate(using: PlanSettings = settings): Promise<void> {
+    const problem = settingsError(using)
     if (problem) {
       setError(problem)
       return
     }
     setLoading(true)
     setError(null)
+    setRelaxations([])
     setDayErrors({})
     setDrift(null)
     setStartedAt(Date.now())
     try {
-      const result = await request(undefined, undefined, Number(settings.days))
+      const result =
+        using === settings
+          ? await request(undefined, undefined, Number(settings.days))
+          : await createMealPlan({
+              ...toRequest(using, { days: Number(using.days) }),
+              recently_planned: loadSeenRecipes(),
+              timezone,
+            })
       setPlan(result)
+      rememberPlan(result, today)
       setLocks([])
       setCooked({})
       setChecked([])
       setAfterCook(null)
       setAffectedNotes({})
     } catch (err) {
+      setRelaxations(err instanceof ApiError ? err.relaxations : [])
       setError(
         err instanceof ApiError && err.code === 'plan_unsatisfiable'
-          ? `Couldn't build a plan with these constraints: ${err.message}`
+          ? `Couldn't build a plan with these constraints: ${err.message}${
+              err.relaxations.length === 0
+                ? ' Nothing short of a different request would fill it.'
+                : ''
+            }`
           : err instanceof ApiError
             ? err.message
             : 'Could not generate a meal plan.',
@@ -205,7 +235,8 @@ export function MealPlan() {
     setDrift(null)
     setAfterCook(null)
     try {
-      const result = await request(specs, exclude, plan.days.length)
+      // A swap or re-roll that cannot be done fails and leaves the plan alone: it must not punch a hole in it.
+      const result = await request(specs, exclude, plan.days.length, false)
       const stillLockable = new Set(lockableIndices(result))
       const released = next.kind === 'regenerate' ? [] : [next.index]
       setPlan(result)
@@ -312,6 +343,17 @@ export function MealPlan() {
     if (!plan) return
     void replan({ kind: 'add-back', index }, swapSpecs(plan, index), [])
   }
+  /** Change one setting the server found would fill the missing days, and plan again from scratch. */
+  const relax = (relaxation: Relaxation): void => {
+    const next = applyRelaxation(settings, relaxation)
+    setSettings(next)
+    void handleGenerate(next)
+  }
+  /** Keep only the days that can be cooked now: the others become days off (the existing day-off state). */
+  const cookableOnly = (): void => {
+    if (!plan) return
+    void replan({ kind: 'regenerate' }, cookableOnlySpecs(plan), [])
+  }
   const regenerate = (): void => {
     if (!plan) return
     const specs = regenerateSpecs(plan, locks)
@@ -338,6 +380,8 @@ export function MealPlan() {
           profile={profile}
           onResetToProfile={() => setSettings((current) => resetToProfile(current, profile))}
           onGenerate={() => void handleGenerate()}
+          relaxations={relaxations}
+          onRelax={relax}
           disabled={busy}
           hasPlan={plan !== null}
           error={error}
@@ -423,6 +467,8 @@ export function MealPlan() {
               </div>
             </Ticket>
 
+            <PlanReadiness plan={plan} busy={busy} onRelax={relax} onCookableOnly={cookableOnly} />
+
             <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
               {plan.days.map((day) => (
                 <PlanDayCard
@@ -447,7 +493,7 @@ export function MealPlan() {
                   }
                   affectedNote={affectedNotes[day.day_index]}
                   idempotencyKey={`plan:${plan.start_date}:${day.day_index}:${
-                    day.state === 'off' ? 'off' : (day.recipe_id ?? 'none')
+                    'recipe_id' in day ? (day.recipe_id ?? 'none') : day.state
                   }`}
                 />
               ))}

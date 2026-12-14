@@ -121,6 +121,27 @@ export function PlanDayCard({
     )
   }
 
+  if (day.state === 'unfilled') {
+    return (
+      <div data-testid={`day-${day.day_index}`}>
+        <Ticket>
+          <div className="flex items-start justify-between gap-3">
+            <div>
+              <p className="text-heading text-steel-400">{heading}</p>
+              <p className="mt-1 text-body-lg text-ink-600">{day.reason}</p>
+            </div>
+            <Stamp signal="negative">unfilled</Stamp>
+          </div>
+          <div className="mt-3 flex items-center gap-2">
+            <Button variant="ghost" onClick={onRemove} disabled={busy}>
+              Not cooking this day
+            </Button>
+          </div>
+        </Ticket>
+      </div>
+    )
+  }
+
   if (day.state === 'unavailable') {
     return (
       <div data-testid={`day-${day.day_index}`}>
@@ -217,6 +238,21 @@ export function PlanDayCard({
         )}
 
         <SufficiencyNote sufficiency={day.sufficiency} />
+
+        {day.seen_note && (
+          <p className="mt-3 text-label text-steel-400" data-testid="seen-note">
+            {day.seen_note} Nothing else fit as well.
+          </p>
+        )}
+
+        {day.skip_suggested && !locked && (
+          <div className="mt-3 flex flex-wrap items-center gap-2" data-testid="skip-offer">
+            <span className="text-label text-signal-info">{day.skip_suggested}</span>
+            <Button variant="ghost" onClick={onRemove} disabled={busy}>
+              Skip this day
+            </Button>
+          </div>
+        )}
 
         {affectedNote && (
           <p className="mt-3 text-label text-signal-info" data-testid="affected-note">

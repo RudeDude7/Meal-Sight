@@ -92,6 +92,11 @@ CRITICAL_MISSING_PENALTY = 1.0
 # ingredient isn't outweighed by a recipe needing one shared item out
 # of ten.
 OVERLAP_BONUS_WEIGHT = 0.2
+# Cross-plan variety (see planning/variety.py): a recipe cooked, recommended or planned recently
+# loses up to this much, scaled by how recent. Soft: nothing is ever removed for it. It is waived
+# for a dish the user likes, so the per-recipe rating lift is never fought by it. Chosen by
+# measurement; see docs/SCOPE_AND_TRADEOFFS.md.
+VARIETY_PENALTY_WEIGHT = 0.15
 
 
 def _usable_expiring(candidate: PlanCandidate, remaining_expiring: set[str], offset_days: int) -> set[str]:
@@ -127,6 +132,9 @@ def _score(
     score += _decayed_freshness_bonus(uses_expiring, day_index, days)
     score += CUISINE_PREFERENCE_WEIGHT * candidate.cuisine_score
     score -= REPETITION_PENALTY_WEIGHT * candidate.repetition_score
+    score += candidate.rating_adjustment
+    if candidate.rating_adjustment <= 0:  # a liked dish is exempt: the rating lift and this must not fight
+        score -= VARIETY_PENALTY_WEIGHT * candidate.variety_score
     if candidate.critical_missing:
         score -= CRITICAL_MISSING_PENALTY
 
@@ -149,37 +157,40 @@ def build_schedule(
     off_days: Collection[int] = (),
     excluded_recipe_ids: Collection[str] = (),
     start_offset_days: int = 0,
+    allow_partial: bool = False,
 ) -> ScheduleResult:
     """Assigns one candidate per open day, greedily, around any fixed and off days.
 
-    Hard filters, applied in this order, before any candidate is
-    scored for a given open day:
-      1. Never repeat an exact recipe_id already in the plan (fixed days included) or in excluded_recipe_ids.
-      2. Never let one protein_type exceed max_same_protein_per_week
-         across the whole plan (a genuine hard cap, not a penalty —
-         the only way to GUARANTEE it, not just usually achieve it).
-         Fixed days count toward the cap; they are never removed for exceeding it.
-      3. Never repeat the cuisine of an adjacent planned day (the day before, or a fixed day after) — UNLESS
-         doing so would leave zero eligible candidates for this day, in
-         which case the cuisine-repeat filter alone is relaxed for
-         this one day (and DayAssignment.cuisine_repeat_forced records
-         it honestly) rather than failing the whole plan over a
-         variety preference. Dietary restrictions and the protein cap
-         are never relaxed this way — only this one, softer goal is.
+        Hard filters, applied in this order, before any candidate is
+        scored for a given open day:
+          1. Never repeat an exact recipe_id already in the plan (fixed days included) or in
+             excluded_recipe_ids.
+          2. Never let one protein_type exceed max_same_protein_per_week
+             across the whole plan (a genuine hard cap, not a penalty —
+             the only way to GUARANTEE it, not just usually achieve it).
+             Fixed days count toward the cap; they are never removed for exceeding it.
+          3. Never repeat the cuisine of an adjacent planned day (the day before, or a fixed day
+             after) — UNLESS
+             doing so would leave zero eligible candidates for this day, in
+             which case the cuisine-repeat filter alone is relaxed for
+             this one day (and DayAssignment.cuisine_repeat_forced records
+             it honestly) rather than failing the whole plan over a
+             variety preference. Dietary restrictions and the protein cap
+             are never relaxed this way — only this one, softer goal is.
 
-    start_offset_days is how many days after today day 0 falls, so an expiring ingredient only counts as a use
-    on days it is still good.
+    start_offset_days is how many days after today day 0 falls, so an expiring ingredient only counts as
+        a use on days it is still good.
 
-    Raises PlanConstraintsUnsatisfiable, naming the first open day that ran
-    out of eligible candidates even after that one relaxation, rather
-    than silently returning a shorter-than-requested plan.
+    When an open day runs out of eligible candidates even after that one relaxation: with
+        allow_partial=False (the default) this raises PlanConstraintsUnsatisfiable naming the day, so a
+        caller is never handed a shorter-than-requested plan by accident. With allow_partial=True the
+        days that could be filled are returned and the rest are listed in ScheduleResult.unfilled with
+        the reason; the caller then says so, loudly.
 
-    enable_overlap_bonus (default True) exists so a caller can measure
-    the cross-day overlap optimization's own real effect (see
-    meal_planner.py's own use_overlap_optimization parameter and this
-    project's own verification run) by generating the same plan twice
-    and comparing total distinct ingredients — never to be turned off
-    in a real user-facing plan.
+    enable_overlap_bonus (default True) exists so a caller can measure the cross-day overlap
+        optimization's own real effect (see meal_planner.py's own use_overlap_optimization parameter and
+        this project's own verification run) by generating the same plan twice and comparing total
+        distinct ingredients — never to be turned off in a real user-facing plan.
     """
     fixed = dict(fixed or {})
     off = set(off_days)
@@ -205,6 +216,8 @@ def build_schedule(
         committed_missing |= set(locked.missing_ingredient_names)
         remaining_expiring -= _usable_expiring(locked, remaining_expiring, start_offset_days + day_index)
 
+    unfilled: list[int] = []
+    unfilled_reason: str | None = None
     for day_index in range(days):
         if day_index in off or day_index in fixed:
             continue
@@ -227,12 +240,16 @@ def build_schedule(
             # else: relaxed for this day (recorded below), or the pool is already empty (handled next).
 
         if not pool:
-            raise PlanConstraintsUnsatisfiable(
-                day_index,
+            reason = (
                 "no eligible candidate remained (exhausted after dietary filtering, the "
                 "protein-variety cap, and available recipe count) — the requested plan cannot "
-                "be filled honestly with these constraints.",
+                "be filled honestly with these constraints."
             )
+            if not allow_partial:
+                raise PlanConstraintsUnsatisfiable(day_index, reason)
+            unfilled.append(day_index)  # the pool only shrinks, so every later open day is unfilled too
+            unfilled_reason = reason
+            continue
 
         scored = [
             (
@@ -262,7 +279,11 @@ def build_schedule(
         remaining_expiring -= _usable_expiring(chosen, remaining_expiring, start_offset_days + day_index)
         committed_missing |= set(chosen.missing_ingredient_names)
 
-    return ScheduleResult(days=_assignments(chosen_by_day, fixed, start_offset_days))
+    return ScheduleResult(
+        days=_assignments(chosen_by_day, fixed, start_offset_days),
+        unfilled=unfilled,
+        unfilled_reason=unfilled_reason,
+    )
 
 
 def _assignments(
@@ -301,6 +322,7 @@ def _assignments(
                 locked=day_index in fixed,
                 matched_ingredient_names=candidate.matched_ingredient_names,
                 matched_recipe_names=candidate.matched_recipe_names,
+                seen_note=candidate.seen_note if candidate.variety_score > 0 else None,
                 covered_ingredients=candidate.covered_ingredients,
                 expiring_days_remaining={
                     n: candidate.expiring_days_remaining[n]

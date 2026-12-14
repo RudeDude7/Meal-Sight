@@ -409,3 +409,34 @@ def test_the_report_names_the_first_day_to_use_an_expiring_ingredient_and_when_i
     assert day0.uses_expiring_ingredient_names == ["spinach"]  # day 0 is the first day to use it
     assert day0.expiring_days_remaining == {"spinach": 2}  # ... and it carries when it expires
     assert day1.uses_expiring_ingredient_names == []  # the locked day after it gets no second credit
+
+
+# --------------------------------------------------------------------
+# partial plans
+# --------------------------------------------------------------------
+
+
+def test_a_partial_schedule_returns_the_days_it_can_fill_and_names_the_rest() -> None:
+    pool = [_candidate("a", cuisine="x"), _candidate("b", cuisine="y")]
+    result = build_schedule(pool, 5, 3, enable_overlap_bonus=False, allow_partial=True)
+    assert [d.day_index for d in result.days] == [0, 1]
+    assert result.unfilled == [2, 3, 4]
+    assert result.unfilled_reason
+
+
+def test_without_allow_partial_a_short_pool_is_still_refused() -> None:
+    pool = [_candidate("a", cuisine="x"), _candidate("b", cuisine="y")]
+    with pytest.raises(PlanConstraintsUnsatisfiable) as caught:
+        build_schedule(pool, 5, 3, enable_overlap_bonus=False)
+    assert caught.value.day_index == 2
+
+
+def test_a_complete_schedule_has_nothing_unfilled_even_when_partial_is_allowed() -> None:
+    pool = [_candidate(n, cuisine=n) for n in "abc"]
+    result = build_schedule(pool, 3, 3, enable_overlap_bonus=False, allow_partial=True)
+    assert result.unfilled == [] and result.unfilled_reason is None
+
+
+def test_partial_with_no_candidates_at_all_fills_nothing() -> None:
+    result = build_schedule([], 3, 3, enable_overlap_bonus=False, allow_partial=True)
+    assert result.days == [] and result.unfilled == [0, 1, 2]

@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import Literal
+from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -21,11 +21,11 @@ class CoveredIngredient(BaseModel):
 class PlanDaySpec(BaseModel):
     """What the user has said about one calendar day of a plan.
 
-open: the scheduler chooses (or re-chooses) it. locked: keep exactly this recipe. off: nothing is
-    cooked that day (eating out, away). done: already cooked: the recipe still counts as used (no repeat,
-    protein cap, cuisine adjacency) but asks nothing more of the pantry or the shopping list.
-    recipe_name only rides along so a locked recipe that no
-    longer exists can still be named to the user.
+    open: the scheduler chooses (or re-chooses) it. locked: keep exactly this recipe. off: nothing is
+        cooked that day (eating out, away). done: already cooked: the recipe still counts as used (no repeat,
+        protein cap, cuisine adjacency) but asks nothing more of the pantry or the shopping list.
+        recipe_name only rides along so a locked recipe that no
+        longer exists can still be named to the user.
     """
 
     model_config = ConfigDict(frozen=True)
@@ -77,6 +77,14 @@ class PlanCandidate(BaseModel):
     # canonical matched name -> the recipe's own spelling of that line (to find its quantity)
     matched_recipe_names: dict[str, str] = Field(default_factory=dict)
     covered_ingredients: list[CoveredIngredient] = Field(default_factory=list)
+    # The user's own rating of this recipe as a ranking adjustment
+    # (match_rank.recipe_rating_adjustment): positive for a liked dish, negative for a disliked one,
+    # 0 when unrated. The same lift a recommendation gives.
+    rating_adjustment: float = 0.0
+    # How recently this recipe was seen, 0 to 1 (see planning/variety.py), and a sentence saying why. A SOFT
+    # penalty in scoring, waived for a liked dish; never a filter.
+    variety_score: float = 0.0
+    seen_note: str | None = None
 
 
 class DayAssignment(BaseModel):
@@ -110,12 +118,17 @@ class DayAssignment(BaseModel):
     # canonical matched name -> the recipe's own spelling of that line (to find its quantity)
     matched_recipe_names: dict[str, str] = Field(default_factory=dict)
     covered_ingredients: list[CoveredIngredient] = Field(default_factory=list)
+    # Set when a recipe the user saw or cooked recently was chosen anyway (nothing better fit).
+    seen_note: str | None = None
 
 
 class ScheduleResult(BaseModel):
     model_config = ConfigDict(frozen=True)
 
     days: list[DayAssignment]
+    # Open days no eligible recipe could fill (only when the caller allowed a partial plan), and why.
+    unfilled: list[int] = Field(default_factory=list)
+    unfilled_reason: str | None = None
 
 
 class PlanConstraintsUnsatisfiable(Exception):
@@ -124,7 +137,10 @@ class PlanConstraintsUnsatisfiable(Exception):
     silently returned as a partial plan. Names which day (0-based)
     first ran out of eligible candidates and why."""
 
-    def __init__(self, day_index: int, reason: str) -> None:
+    def __init__(self, day_index: int, reason: str, suggestions: list[dict[str, Any]] | None = None) -> None:
         super().__init__(f"Day {day_index + 1}: {reason}")
         self.day_index = day_index
         self.reason = reason
+        # What WOULD give a plan, when anything would: relaxations the caller worked out. Empty for a request
+        # that nothing short of a different request can satisfy.
+        self.suggestions = suggestions or []

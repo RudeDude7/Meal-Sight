@@ -44,6 +44,15 @@ export interface PantryItem {
   /** What vision wrote for this row, kept even when the shown name was corrected. Null for hand-added rows. */
   vision_text?: string | null
   vision_uncertain?: boolean
+  /**
+   * A real amount for a packaged item: the size of ONE container and what is left across all of them, in g or ml.
+   * All null for an item with no amount (it is shown and edited exactly as before). quantity stays the container
+   * count. fullness is remaining as a fraction (0 to 1) of the containers on hand.
+   */
+  package_amount?: number | null
+  package_unit?: 'g' | 'ml' | null
+  remaining_amount?: number | null
+  fullness?: number | null
 }
 
 export interface PantryChangeDetail {
@@ -189,6 +198,10 @@ export interface PantryEditChanges {
   manufactured_date?: string | null
   duration_value?: number | null
   duration_unit?: string | null
+  /** An amount per container and what is left, both in package_amount_unit; package_amount null stops tracking. */
+  package_amount?: number | null
+  remaining_amount?: number | null
+  package_amount_unit?: string
 }
 
 /**
@@ -282,6 +295,9 @@ export interface ConfirmItemInput {
   duration_unit?: string | null
   vision_text?: string | null
   vision_confidence?: string | null
+  /** The amount in ONE container, from the label, and its unit (any weight or volume unit). */
+  package_amount?: number | null
+  package_amount_unit?: string | null
 }
 
 export interface ConfirmOutcome {

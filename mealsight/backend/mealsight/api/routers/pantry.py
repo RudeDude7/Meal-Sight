@@ -26,6 +26,7 @@ from mealsight.api.errors import APIError
 from mealsight.api.mcp_proxy import unwrap_mcp_result
 from mealsight.config.settings import settings
 from mealsight.pantry import ConfirmItem, DetectedItem, propose_items
+from mealsight.pantry.amounts import to_package_amount
 from mealsight.pantry.expiry import ExpiryInputError, resolve_timezone
 from mealsight.perception.processor import VISION_UNAVAILABLE_NOTE, analyze_fridge_photo
 from mealsight.perception.validation import ImageValidationError, validate_image
@@ -56,6 +57,11 @@ class PantryItemEditRequest(BaseModel):
     manufactured_date: str | None = None
     duration_value: int | None = None
     duration_unit: str | None = None
+    # A real amount for a packaged item: the size of ONE container and how much is left across all of them, in
+    # any weight or volume unit (stored as g or ml). package_amount: null stops tracking the amount.
+    package_amount: float | None = None
+    package_amount_unit: str | None = None
+    remaining_amount: float | None = None
 
 
 class PantryBulkDeleteRequest(BaseModel):
@@ -115,7 +121,23 @@ async def edit_pantry_item(
 ) -> dict[str, Any]:
     """Sets absolute values on one row (name, quantity, unit, category). PATCH /api/pantry, on the collection,
     stays add-only: it is for sightings, where "add this much more" is the right meaning."""
-    changes = {field: getattr(body, field) for field in body.model_fields_set}
+    changes = {
+        field: getattr(body, field) for field in body.model_fields_set if field != "package_amount_unit"
+    }
+    amount_fields = {"package_amount", "remaining_amount"} & set(changes)
+    if amount_fields and not (amount_fields == {"package_amount"} and changes["package_amount"] is None):
+        for field in amount_fields:
+            if changes[field] is None:
+                continue
+            converted = to_package_amount(changes[field], body.package_amount_unit)
+            if converted is None:
+                raise APIError(
+                    400,
+                    "invalid_amount_unit",
+                    "Give the amount in a weight or volume unit (g, kg, oz, lb, ml, l, cup).",
+                )
+            changes[field] = converted[0]
+            changes["package_unit"] = converted[1]
     result = await manager.call_tool(
         "pantry_manager",
         "edit_pantry_item",

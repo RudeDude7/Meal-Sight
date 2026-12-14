@@ -1,5 +1,6 @@
 import { expiryChangesFrom, expiryDraftFrom, type ExpiryDraft } from '@/lib/expiryDraft'
 import { formatExpiryDate } from '@/lib/expiry'
+import { amountError, amountFields, blankAmount, type AmountDraft } from '@/lib/packageAmount'
 import { PANTRY_CATEGORIES } from '@/lib/pantryCategories'
 import type {
   ConfirmItemInput,
@@ -20,6 +21,8 @@ export interface CaptureForm {
   /** What confirming does when the pantry already has this item. */
   mode: 'add' | 'replace'
   expiry: ExpiryDraft
+  /** The size of one container, from the label; blank means no amount. */
+  amount: AmountDraft
   existing: ExistingStock | null
   /** The name vision proposed, and what the pantry held under it: `existing` follows the name (see withName). */
   proposedName: string
@@ -50,6 +53,7 @@ export function blankForm(): CaptureForm {
     category: 'other',
     mode: 'add',
     expiry: expiryDraftFrom(null),
+    amount: blankAmount(),
     existing: null,
     proposedName: '',
     proposedExisting: null,
@@ -92,6 +96,7 @@ export function formsFromScan(scan: GroceryScan): CaptureForm[] {
       : 'other',
     mode: 'add',
     expiry: expiryDraftFrom(null),
+    amount: blankAmount(),
     existing: item.existing,
     proposedName: item.name,
     proposedExisting: item.existing,
@@ -113,7 +118,7 @@ export function validateForm(form: CaptureForm): string | null {
       return 'Quantity must be more than 0. Leave it blank if you don’t know it.'
     }
   }
-  return expiryChangesFrom(form.expiry, null).error
+  return amountError(form.amount) ?? expiryChangesFrom(form.expiry, null).error
 }
 
 /** The payload for one reviewed form. Blank quantity and unit stay null: unknown is not zero and not "1". */
@@ -126,6 +131,7 @@ export function toConfirmItem(form: CaptureForm): ConfirmItemInput {
     mode: form.existing === null ? 'add' : form.mode,
     vision_text: form.visionText,
     vision_confidence: form.visionConfidence,
+    ...amountFields(form.amount),
     ...expiryChangesFrom(form.expiry, null).changes,
   }
 }

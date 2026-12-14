@@ -1,0 +1,71 @@
+import type { PantryItem } from '@/types/pantry'
+
+/** The units a label amount can be typed in. Anything here is stored as g (mass) or ml (volume). */
+export const AMOUNT_UNITS = ['g', 'kg', 'oz', 'lb', 'ml', 'l'] as const
+
+export interface AmountDraft {
+  /** Size of ONE container, as typed. Blank means "no amount", the item behaves as it always did. */
+  size: string
+  unit: string
+}
+
+export function blankAmount(): AmountDraft {
+  return { size: '', unit: 'g' }
+}
+
+/** What is wrong with a typed amount, in words, or null (a blank amount is fine). */
+export function amountError(draft: AmountDraft): string | null {
+  if (draft.size.trim() === '') return null
+  const size = Number(draft.size)
+  if (Number.isNaN(size) || size <= 0)
+    return 'The amount must be more than 0. Leave it blank if you don’t know it.'
+  return null
+}
+
+/** The fields to send for a typed amount; none when it is blank. */
+export function amountFields(draft: AmountDraft): {
+  package_amount?: number
+  package_amount_unit?: string
+} {
+  if (draft.size.trim() === '' || amountError(draft) !== null) return {}
+  return { package_amount: Number(draft.size), package_amount_unit: draft.unit }
+}
+
+const trim = (n: number): string => String(Number(n.toFixed(1)))
+
+/** "322 g", or "1.2 kg" / "1.5 l" once it is a thousand or more. */
+export function formatAmount(value: number, unit: string): string {
+  if (value >= 1000 && unit === 'g') return `${trim(value / 1000)} kg`
+  if (value >= 1000 && unit === 'ml') return `${trim(value / 1000)} l`
+  return `${trim(value)} ${unit}`
+}
+
+export type FullnessTone = 'positive' | 'active' | 'negative'
+
+/** Colour for a bar: plenty left, getting low, nearly gone. The same signals the rest of the app uses. */
+export function fullnessTone(fullness: number): FullnessTone {
+  if (fullness <= 0.15) return 'negative'
+  if (fullness <= 0.4) return 'active'
+  return 'positive'
+}
+
+export interface FullnessView {
+  fraction: number
+  /** "322 g left of 450 g" (or "of 2 × 450 g" with more than one container). */
+  text: string
+  tone: FullnessTone
+}
+
+/** What to show for an item's remaining amount, or null for an item with no amount (it shows as it always did). */
+export function fullnessView(item: PantryItem): FullnessView | null {
+  const { remaining_amount: remaining, package_amount: size, package_unit: unit } = item
+  if (remaining == null || size == null || !unit || item.fullness == null) return null
+  const containers = item.quantity ?? 1
+  const total =
+    containers > 1 ? `${trim(containers)} × ${formatAmount(size, unit)}` : formatAmount(size, unit)
+  return {
+    fraction: item.fullness,
+    text: `${formatAmount(remaining, unit)} left of ${total}`,
+    tone: fullnessTone(item.fullness),
+  }
+}

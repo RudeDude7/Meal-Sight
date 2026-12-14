@@ -31,7 +31,16 @@ CREATE TABLE IF NOT EXISTS pantry (
     -- vision_uncertain is 1 when that text was hedged ("meat likely pork"); see utils/vision_uncertainty.py.
     vision_text TEXT,
     vision_confidence TEXT,
-    vision_uncertain INTEGER NOT NULL DEFAULT 0
+    vision_uncertain INTEGER NOT NULL DEFAULT 0,
+    -- An optional real amount for a packaged item ("1 jar, 450 g"). All three are NULL for an item with no
+    -- amount, which behaves exactly as before. `quantity` and `unit` keep their old meaning (how many containers,
+    -- and of what); these add the amount inside them. package_amount is the size of ONE container, in
+    -- package_unit ('g' or 'ml'); remaining_amount is what is left across ALL containers, in the same unit.
+    -- While tracked, quantity is always ceil(remaining_amount / package_amount): the container count only
+    -- drops when a container is used up. See mealsight/pantry/amounts.py.
+    package_amount REAL,
+    package_unit TEXT,
+    remaining_amount REAL
 );
 
 -- Per-installation corrections: "when vision writes THIS hedged phrase, the user meant THAT". Applied when a
@@ -73,6 +82,9 @@ CREATE TABLE IF NOT EXISTS consumption_log (
     item_name TEXT NOT NULL,
     quantity_used REAL,
     used_for_recipe TEXT,
+    -- NULL: quantity_used counts containers/items (the original meaning). 'g' or 'ml': it is an amount drawn
+    -- from a packaged item's remaining_amount.
+    unit TEXT,
     consumed_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
 );
 

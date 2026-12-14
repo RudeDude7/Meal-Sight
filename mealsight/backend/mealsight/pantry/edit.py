@@ -27,6 +27,7 @@ from mealsight.matching.normalize import normalize_ingredient
 from mealsight.matching.synonyms import load_synonym_map, resolve_canonical
 from mealsight.pantry._datetime_utils import parse_sqlite_timestamp
 from mealsight.pantry.aliases import record_correction
+from mealsight.pantry.amounts import EMPTY_EPSILON, PACKAGE_UNITS, container_count
 from mealsight.pantry.category import PANTRY_CATEGORIES, resolve_category
 from mealsight.pantry.expiry import (
     ExpiryInputError,
@@ -48,7 +49,8 @@ MAX_NAME_LENGTH = 80
 MAX_UNIT_LENGTH = 24
 MANUFACTURE_FIELDS = frozenset({"manufactured_date", "duration_value", "duration_unit"})
 EXPIRY_FIELDS = frozenset({"expiry_date"}) | MANUFACTURE_FIELDS
-EDITABLE_FIELDS = frozenset({"name", "quantity", "unit", "category"}) | EXPIRY_FIELDS
+AMOUNT_FIELDS = frozenset({"package_amount", "package_unit", "remaining_amount"})
+EDITABLE_FIELDS = frozenset({"name", "quantity", "unit", "category"}) | EXPIRY_FIELDS | AMOUNT_FIELDS
 ESTIMATED_COLUMNS: dict[str, Any] = {
     "expiry_date": None,
     "expiry_source": "estimated",
@@ -104,6 +106,22 @@ def _clean_changes(changes: Mapping[str, Any]) -> dict[str, Any]:
         if len(unit) > MAX_UNIT_LENGTH:
             raise PantryEditError("invalid", f"Keep the unit under {MAX_UNIT_LENGTH} characters.", "unit")
         cleaned["unit"] = unit or None
+    for field in ("package_amount", "remaining_amount"):
+        if field in changes:
+            value = changes[field]
+            if value is not None and (
+                isinstance(value, bool)
+                or not isinstance(value, int | float)
+                or not math.isfinite(value)
+                or value <= 0
+            ):
+                raise PantryEditError("invalid", "An amount must be a number above 0.", field)
+            cleaned[field] = None if value is None else float(value)
+    if "package_unit" in changes:
+        package_unit = changes["package_unit"]
+        if package_unit not in (None, *PACKAGE_UNITS):
+            raise PantryEditError("invalid", "The amount's unit must be g or ml.", "package_unit")
+        cleaned["package_unit"] = package_unit
     if "category" in changes:
         category = str(changes["category"] or "").strip().lower()
         if category not in PANTRY_CATEGORIES:
@@ -185,6 +203,59 @@ def _row_expiry(columns: Mapping[str, Any], added: str, shelf_days: int | None, 
     return estimated_expiry(parse_sqlite_timestamp(added), shelf_days, tz)
 
 
+def _resolve_amounts(
+    row: Any, cleaned: Mapping[str, Any], quantity: float | None
+) -> tuple[float | None, float | None, str | None, float | None]:
+    """(quantity, package_amount, package_unit, remaining_amount) after this edit.
+
+    Giving an amount starts tracking (remaining defaults to a full set of containers); clearing package_amount
+    stops it. While tracked, quantity and remaining must agree (quantity = ceil(remaining / size)), so a bare
+    change to the container count moves the remaining amount with it: one more container adds a full size,
+    fewer containers cap what can be left.
+    """
+    package, unit, remaining = row["package_amount"], row["package_unit"], row["remaining_amount"]
+    if any(field in cleaned for field in AMOUNT_FIELDS):
+        package = cleaned.get("package_amount", package)
+        unit = cleaned.get("package_unit", unit)
+        if package is None:
+            return quantity, None, None, None
+        if unit is None:
+            raise PantryEditError("invalid", "Say whether the amount is in g or ml.", "package_unit")
+        containers = quantity if quantity is not None else 1.0
+        if "remaining_amount" in cleaned:
+            remaining = cleaned["remaining_amount"]
+        elif row["package_amount"] is None or "package_amount" in cleaned:
+            remaining = containers * package  # newly given or resized: full containers
+        if remaining is None:
+            remaining = containers * package
+        if remaining > containers * package + EMPTY_EPSILON:
+            raise PantryEditError(
+                "invalid",
+                f"{remaining:g} {unit} left is more than {containers:g} container(s) of {package:g} {unit}.",
+                "remaining_amount",
+            )
+        if container_count(remaining, package) != round(containers):
+            raise PantryEditError(
+                "invalid",
+                f"{remaining:g} {unit} left fits in {container_count(remaining, package)} container(s) of "
+                f"{package:g} {unit}, not {containers:g}. Change one so they agree.",
+                "remaining_amount",
+            )
+        return float(containers), float(package), unit, float(remaining)
+    if package is not None and "quantity" in cleaned:
+        if quantity is None:
+            raise PantryEditError(
+                "invalid", "This item has an amount, so it needs a number of containers.", "quantity"
+            )
+        old = float(row["quantity"] or 0.0)
+        remaining = float(remaining or 0.0)
+        remaining = (
+            remaining + (quantity - old) * package if quantity > old else min(remaining, quantity * package)
+        )
+        return quantity, float(package), unit, remaining
+    return quantity, package, unit, remaining
+
+
 def _same_unit(a: str | None, b: str | None) -> bool:
     return (a or "").strip().lower() == (b or "").strip().lower()
 
@@ -241,11 +312,14 @@ async def edit_pantry_item(
     if typed_name is not None and not new_name:
         raise PantryEditError("invalid", "That name does not contain an ingredient.", "name")
     renamed = new_name != previous_name
+    quantity_after, package_amount, package_unit, remaining_amount = _resolve_amounts(
+        row, cleaned, cleaned["quantity"] if "quantity" in cleaned else row["quantity"]
+    )
     if renamed and row["vision_uncertain"]:
         # A correction of something vision was unsure about is remembered (and renaming back forgets it).
         await record_correction(pantry_db, row["vision_text"], new_name, synonym_map)
 
-    quantity = cleaned["quantity"] if "quantity" in cleaned else row["quantity"]
+    quantity = quantity_after
     unit = cleaned["unit"] if "unit" in cleaned else row["unit"]
     if "category" in cleaned:
         category = cleaned["category"]
@@ -266,6 +340,12 @@ async def edit_pantry_item(
         else None
     )
     if other is not None:
+        if package_amount is not None or other["package_amount"] is not None:
+            raise PantryEditError(
+                "conflict",
+                f"{new_name} is already in your pantry and one of the two has an amount, which cannot be "
+                "merged. Delete one, or give both the same amount, then rename.",
+            )
         if (
             quantity is not None
             and other["quantity"] is not None
@@ -338,13 +418,15 @@ async def edit_pantry_item(
         and quantity == row["quantity"]
         and unit == row["unit"]
         and category == row["category"]
+        and (package_amount, package_unit, remaining_amount)
+        == (row["package_amount"], row["package_unit"], row["remaining_amount"])
         and own_expiry == {key: row[key] for key in ESTIMATED_COLUMNS}
     )
     if not unchanged:
         await pantry_db.execute(
             "UPDATE pantry SET name = ?, quantity = ?, unit = ?, category = ?, estimated_shelf_days = ?, "
             "expiry_date = ?, expiry_source = ?, manufactured_date = ?, duration_value = ?, "
-            "duration_unit = ? WHERE id = ?",
+            "duration_unit = ?, package_amount = ?, package_unit = ?, remaining_amount = ? WHERE id = ?",
             (
                 new_name,
                 quantity,
@@ -356,6 +438,9 @@ async def edit_pantry_item(
                 own_expiry["manufactured_date"],
                 own_expiry["duration_value"],
                 own_expiry["duration_unit"],
+                package_amount,
+                package_unit,
+                remaining_amount,
                 item_id,
             ),
         )

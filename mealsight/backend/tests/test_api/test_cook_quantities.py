@@ -56,10 +56,15 @@ async def pantry(tmp_path: Any) -> AsyncIterator[Database]:
 class RealRemovalManager(FakeManager):
     """FakeManager whose pantry tools run the real functions against the temp pantry."""
 
-    def __init__(self, db: Database, rows: list[tuple[str, float, str | None]]) -> None:
+    def __init__(
+        self,
+        db: Database,
+        rows: list[tuple[str, float, str | None]],
+        recipe: dict[str, Any] | None = None,
+    ) -> None:
         super().__init__(
             {
-                ("recipe_engine", "get_recipe"): ToolCallResult(success=True, data=RECIPE),
+                ("recipe_engine", "get_recipe"): ToolCallResult(success=True, data=recipe or RECIPE),
                 ("user_intelligence", "log_meal"): ToolCallResult(success=True, data=MEAL),
                 (
                     "recipe_engine",
@@ -84,7 +89,7 @@ class RealRemovalManager(FakeManager):
         self, server: str, tool_name: str, arguments: dict[str, Any] | None = None
     ) -> ToolCallResult:
         if (server, tool_name) == ("pantry_manager", "get_pantry"):
-            rows = await self.db.fetch_all("SELECT id, name, quantity, unit FROM pantry")
+            rows = await self.db.fetch_all("SELECT * FROM pantry")
             return ToolCallResult(success=True, data={"items": [dict(r) for r in rows]})
         if (server, tool_name) == ("pantry_manager", "remove_items"):
             items = [RemovalItemInput(**i) for i in (arguments or {})["items"]]
@@ -116,12 +121,12 @@ async def test_countable_units_are_deducted_by_the_recipes_quantity_scaled_by_se
     assert await _qty(pantry, "egg") == 8.0  # 10 - 2
 
 
-async def test_two_and_four_servings_deduct_half_and_all_of_the_base(pantry: Database) -> None:
+async def test_two_servings_deduct_half_the_base_and_a_countable_rounds_up(pantry: Database) -> None:
     rows = [("peanut butter", 3.0, "cup"), ("egg", 10.0, None), ("sugar", 5.0, "cup")]
     two = await _cook(pantry, rows, servings=2)
     assert {d["name"]: d["quantity_removed"] for d in two["deducted"]} == {
         "Peanut Butter": 0.5,
-        "Egg": 0.5,
+        "Egg": 1.0,  # half an egg is not a thing: countables round up
         "Sugar": 0.25,
     }
 

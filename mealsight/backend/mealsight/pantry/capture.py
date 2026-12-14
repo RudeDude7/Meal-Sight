@@ -31,6 +31,7 @@ from mealsight.db.connection import Database
 from mealsight.matching.normalize import normalize_ingredient
 from mealsight.matching.synonyms import load_synonym_map, resolve_canonical
 from mealsight.pantry.aliases import record_correction
+from mealsight.pantry.amounts import container_count, to_package_amount
 from mealsight.pantry.category import PANTRY_CATEGORIES, resolve_category
 from mealsight.pantry.edit import PantryEditError, edit_pantry_item, validate_expiry_changes
 from mealsight.pantry.expiry import ExpiryInputError, resolve_timezone, today_in
@@ -129,6 +130,10 @@ class ConfirmItem(BaseModel):
     # What vision wrote for this item (kept on the row); a rename of a hedged phrase is remembered.
     vision_text: str | None = None
     vision_confidence: str | None = None
+    # The amount in ONE container, from the label ("450" "g"). Any weight or volume unit; stored as g or ml.
+    # With it, `quantity` is how many containers (1 when left blank).
+    package_amount: float | None = None
+    package_amount_unit: str | None = None
 
 
 class ConfirmOutcome(BaseModel):
@@ -262,6 +267,49 @@ def _check(item: ConfirmItem) -> tuple[str, float | None, str | None, str]:
     return name, quantity, unit, category
 
 
+def _package(item: ConfirmItem) -> tuple[float, str] | None:
+    """The container size as (amount in g or ml, 'g' or 'ml'), None when the item has no amount."""
+    if item.package_amount is None:
+        return None
+    if not math.isfinite(item.package_amount) or item.package_amount <= 0:
+        raise PantryEditError("invalid", "The amount must be more than 0.", "package_amount")
+    converted = to_package_amount(item.package_amount, item.package_amount_unit)
+    if converted is None:
+        raise PantryEditError(
+            "invalid",
+            "Give the amount in a weight or volume unit (g, kg, oz, lb, ml, l, cup).",
+            "package_amount_unit",
+        )
+    return converted
+
+
+async def _add_package(
+    pantry_db: Database, existing: Any, canonical: str, containers: float, size: float, unit: str
+) -> None:
+    """Adds `containers` more containers of `size` to a row that already tracks an amount, or raises."""
+    if existing["package_unit"] != unit:
+        raise PantryEditError(
+            "conflict",
+            f"Your pantry holds {canonical} by {existing['package_unit']} and this is {unit}. Use the same "
+            "unit, or choose Replace.",
+        )
+    old_containers = float(existing["quantity"] or 0.0)
+    old_size = float(existing["package_amount"])
+    new_containers = old_containers + containers
+    # A second jar of a different size: the count follows the average size, so it stays right overall.
+    size_after = (
+        old_size
+        if abs(old_size - size) < 1e-9
+        else (old_size * old_containers + size * containers) / new_containers
+    )
+    remaining = float(existing["remaining_amount"]) + containers * size
+    await pantry_db.execute(
+        "UPDATE pantry SET quantity = ?, package_amount = ?, remaining_amount = ?, "
+        "last_seen_date = CURRENT_TIMESTAMP WHERE id = ?",
+        (float(container_count(remaining, size_after)), size_after, remaining, existing["id"]),
+    )
+
+
 def _expiry_changes(item: ConfirmItem) -> dict[str, Any]:
     """The expiry edit this item asks for ({} when it asks for none): the same shapes edit_pantry_item
     takes.
@@ -300,6 +348,9 @@ async def _confirm_one(
     today: date,
 ) -> ConfirmOutcome:
     name, quantity, unit, category = _check(item)
+    package = _package(item)
+    if package is not None and quantity is None:
+        quantity = 1.0
     canonical = resolve_canonical(normalize_ingredient(name), synonyms)
     if not canonical:
         raise PantryEditError("invalid", "That name does not contain an ingredient.", "name")
@@ -322,10 +373,17 @@ async def _confirm_one(
         status: Literal["added", "increased", "replaced"] = "added"
         row = await pantry_db.fetch_one("SELECT id FROM pantry WHERE name = ?", (canonical,))
         row_id = int(row["id"]) if row is not None else None
+        if package is not None and row_id is not None and quantity is not None:
+            await pantry_db.execute(
+                "UPDATE pantry SET package_amount = ?, package_unit = ?, remaining_amount = ? WHERE id = ?",
+                (package[0], package[1], quantity * package[0], row_id),
+            )
     elif item.mode == "replace":
         changes: dict[str, Any] = {"quantity": quantity, "category": category}
         if unit is not None:
             changes["unit"] = unit
+        if package is not None:
+            changes.update(package_amount=package[0], package_unit=package[1])
         result = await edit_pantry_item(
             int(existing["id"]),
             {**changes, **expiry},
@@ -337,6 +395,25 @@ async def _confirm_one(
         return ConfirmOutcome(
             name=name, stored_name=canonical, status="replaced", quantity_after=result.item.quantity
         )
+    elif package is not None or existing["package_amount"] is not None:
+        # Adding to a row where an amount is involved: both sides must have one, or the container count
+        # and the amount would stop agreeing.
+        if package is None:
+            raise PantryEditError(
+                "conflict",
+                f"Your {canonical} has an amount ({existing['remaining_amount']:g} "
+                f"{existing['package_unit']} left). Give this one's amount too, or choose Replace.",
+            )
+        if existing["package_amount"] is None:
+            raise PantryEditError(
+                "conflict",
+                f"Your pantry already has {canonical} without an amount. Choose Replace to give it one, "
+                "or edit that item first.",
+            )
+        assert quantity is not None
+        await _add_package(pantry_db, existing, canonical, quantity, package[0], package[1])
+        status = "increased"
+        row_id = int(existing["id"])
     else:
         counted_both = quantity is not None and existing["quantity"] is not None
         if counted_both and unit and existing["unit"] and unit.lower() != str(existing["unit"]).lower():

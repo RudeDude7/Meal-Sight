@@ -1,10 +1,12 @@
 import { useState, type FormEvent } from 'react'
 
 import { ApiError } from '@/api/client'
+import { AmountFields } from '@/components/pantry/AmountFields'
 import { ExpiryEditor } from '@/components/pantry/ExpiryEditor'
 import { Button } from '@/components/primitives/Button'
 import { Well } from '@/components/primitives/Well'
 import { expiryChangesFrom, expiryDraftFrom } from '@/lib/expiryDraft'
+import { amountError, amountFields, blankAmount } from '@/lib/packageAmount'
 import { PANTRY_CATEGORIES } from '@/lib/pantryCategories'
 import type { ConfirmItemInput } from '@/types/pantry'
 
@@ -31,6 +33,7 @@ export function AddPantryItemForm({ onAdd }: AddPantryItemFormProps) {
   const [unit, setUnit] = useState('')
   const [category, setCategory] = useState<string>(AUTO)
   const [expiry, setExpiry] = useState(() => expiryDraftFrom(null))
+  const [amount, setAmount] = useState(blankAmount)
   const [submitting, setSubmitting] = useState(false)
   const [error, setError] = useState<string | null>(null)
 
@@ -42,6 +45,11 @@ export function AddPantryItemForm({ onAdd }: AddPantryItemFormProps) {
     const parsedQuantity = quantity.trim() === '' ? null : Number(quantity)
     if (parsedQuantity !== null && (Number.isNaN(parsedQuantity) || parsedQuantity <= 0)) {
       setError('Quantity must be more than 0. Leave it blank if you don’t know it.')
+      return
+    }
+    const amountProblem = amountError(amount)
+    if (amountProblem !== null) {
+      setError(amountProblem)
       return
     }
     const expiryResult = expiryChangesFrom(expiry, null)
@@ -58,6 +66,7 @@ export function AddPantryItemForm({ onAdd }: AddPantryItemFormProps) {
         unit: unit.trim() || null,
         category,
         mode: 'add',
+        ...amountFields(amount),
         ...expiryResult.changes,
       })
       setName('')
@@ -65,6 +74,7 @@ export function AddPantryItemForm({ onAdd }: AddPantryItemFormProps) {
       setUnit('')
       setCategory(AUTO)
       setExpiry(expiryDraftFrom(null))
+      setAmount(blankAmount())
     } catch (caught) {
       setError(
         caught instanceof ApiError || caught instanceof Error
@@ -131,6 +141,18 @@ export function AddPantryItemForm({ onAdd }: AddPantryItemFormProps) {
               ))}
             </select>
           </label>
+        </div>
+        <div className="flex flex-wrap items-end gap-3">
+          <AmountFields
+            draft={amount}
+            onChange={setAmount}
+            disabled={submitting}
+            label="new item"
+          />
+          <p className="max-w-sm text-label text-steel-400">
+            From the label, for one jar or pack. With it, cooking uses up the amount and the pantry
+            shows how full it is.
+          </p>
         </div>
         <ExpiryEditor draft={expiry} onChange={setExpiry} disabled={submitting} label="new item" />
         <div className="flex flex-wrap items-center gap-3">

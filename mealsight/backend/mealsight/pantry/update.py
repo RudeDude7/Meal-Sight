@@ -107,7 +107,8 @@ async def update_pantry(
             logger.warning("pantry_item_without_ingredient_skipped", name=item.name)
             continue
         existing = await pantry_db.fetch_one(
-            "SELECT id, quantity, estimated_shelf_days, added_date, freshness_status, expiry_source "
+            "SELECT id, quantity, estimated_shelf_days, added_date, freshness_status, expiry_source, "
+            "package_amount "
             "FROM pantry WHERE name = ?",
             (canonical,),
         )
@@ -117,7 +118,18 @@ async def update_pantry(
             age_days = (datetime.utcnow().date() - added.date()).days
             # A photo seeing the item "fresh" can contradict a GUESSED shelf life; it cannot contradict a
             # date the user read off the pack, so a printed or derived expiry is never restarted by one.
-            if existing["expiry_source"] == "estimated" and _record_contradicted_by_sighting(
+            tracked = existing["package_amount"] is not None
+            if tracked:
+                # A packaged item with a stated amount: a photo cannot see grams, and adding a count would
+                # break "containers = ceil(remaining / size)". The sighting only refreshes last_seen (and
+                # freshness when observed); the amount stays what the user and cooking made it.
+                new_quantity = existing["quantity"]
+                status = item.freshness_status if item.freshness_observed else existing["freshness_status"]
+                await pantry_db.execute(
+                    "UPDATE pantry SET freshness_status = ?, last_seen_date = CURRENT_TIMESTAMP WHERE id = ?",
+                    (status, existing["id"]),
+                )
+            elif existing["expiry_source"] == "estimated" and _record_contradicted_by_sighting(
                 age_days, existing["estimated_shelf_days"], item
             ):
                 # The stored batch is past its shelf life and this photo

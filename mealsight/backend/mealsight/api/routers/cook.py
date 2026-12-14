@@ -55,6 +55,8 @@ and reported, never silently deducted or silently errored.
 
 from __future__ import annotations
 
+import functools
+import math
 from datetime import date
 from typing import Any
 
@@ -66,8 +68,12 @@ from mealsight.api.dependencies import IdempotencyDep, MCPManagerDep
 from mealsight.api.errors import APIError
 from mealsight.api.idempotency import derive_idempotency_key
 from mealsight.api.mcp_proxy import unwrap_mcp_result
+from mealsight.db import get_recipe_db
 from mealsight.matching.normalize import normalize_ingredient
-from mealsight.pantry.unit_compat import units_comparable
+from mealsight.matching.synonyms import load_synonym_map
+from mealsight.pantry.amounts import convert_to_package_unit
+from mealsight.pantry.density import density_g_per_ml
+from mealsight.pantry.unit_compat import is_discrete, units_comparable
 from mealsight.utils.logging import get_logger
 
 logger = get_logger("mealsight.api.cook")
@@ -136,6 +142,7 @@ async def _deduct_pantry(
         scale_factor = (body.servings_made / servings_base) if servings_base else 1.0
 
         pantry_unit_by_name = {key: item.get("unit") for key, item in pantry_by_name.items()}
+        synonyms = await load_synonym_map(get_recipe_db())
         to_remove: list[dict[str, Any]] = []
         for name in candidate_names:
             key = normalize_ingredient(name)
@@ -154,6 +161,39 @@ async def _deduct_pantry(
                 continue
             needed = round(quantity * scale_factor, 4)
             pantry_item = pantry_by_name[key]
+            if pantry_item.get("package_amount") is not None:
+                # A packaged item with a stated amount: draw from what is left, in grams or millilitres.
+                package_unit = pantry_item["package_unit"]
+                recipe_name_ = recipe_ingredient["name"]
+                drawn = convert_to_package_unit(
+                    needed,
+                    recipe_ingredient.get("unit"),
+                    package_unit,
+                    functools.partial(density_g_per_ml, recipe_name_, synonyms),
+                )
+                if drawn is None:
+                    # No honest conversion (no density held for this ingredient, or a unit that is not a
+                    # weight or volume): leave the amount alone and say so.
+                    skipped.append(
+                        {
+                            "name": name,
+                            "reason": "cannot_convert",
+                            "recipe_quantity": needed,
+                            "recipe_unit": recipe_ingredient.get("unit"),
+                            "pantry_quantity": pantry_item.get("remaining_amount"),
+                            "pantry_unit": package_unit,
+                        }
+                    )
+                    continue
+                to_remove.append(
+                    {
+                        "name": recipe_name_,
+                        "quantity_used": 0.0,
+                        "amount_used": round(drawn, 2),
+                        "amount_unit": package_unit,
+                    }
+                )
+                continue
             if not units_comparable(recipe_ingredient.get("unit"), pantry_item.get("unit")):
                 # "1 cup" against "2 jar" is not a subtraction anyone can do: leave the pantry as it is
                 # and say so, rather than removing a number that means something else.
@@ -168,6 +208,9 @@ async def _deduct_pantry(
                     }
                 )
                 continue
+            if is_discrete(recipe_ingredient.get("unit")):
+                # You cannot use half an egg and put the rest back: a countable item loses a whole one.
+                needed = float(math.ceil(round(needed, 6)))
             to_remove.append({"name": recipe_ingredient["name"], "quantity_used": needed})
 
         if to_remove:
@@ -179,6 +222,24 @@ async def _deduct_pantry(
                 )
             )
             for detail in removal.get("details", []):
+                detail_key = normalize_ingredient(detail.get("name") or "")
+                if detail.get("amount_unit"):
+                    taken = detail.get("amount_removed", 0.0)
+                    left = detail.get("amount_remaining", 0.0)
+                    deducted.append(
+                        {
+                            "name": detail.get("name"),
+                            "before": round(left + taken, 2),
+                            "after": round(left, 2),
+                            "quantity_removed": round(taken, 2),
+                            "quantity_requested": detail.get("amount_requested", taken),
+                            "short_by": round(detail.get("discrepancy", 0.0), 2),
+                            "unit": detail["amount_unit"],
+                            "containers_left": detail.get("quantity_remaining"),
+                            "container_unit": pantry_by_name.get(detail_key, {}).get("unit"),
+                        }
+                    )
+                    continue
                 quantity_removed = detail.get("quantity_removed", 0.0)
                 quantity_remaining = detail.get("quantity_remaining", 0.0)
                 deducted.append(

@@ -21,9 +21,13 @@ export interface DeductedIngredient {
   quantity_requested: number
   short_by: number
   unit: string | null
+  /** A draw from a packaged item's amount: how many containers are still in play, and what they are called. */
+  containers_left?: number | null
+  container_unit?: string | null
 }
 
-export type SkipReason = 'not_in_recipe' | 'not_in_pantry' | 'quantity_unknown' | 'unit_mismatch'
+export type SkipReason =
+  'not_in_recipe' | 'not_in_pantry' | 'quantity_unknown' | 'unit_mismatch' | 'cannot_convert'
 
 export interface SkippedIngredient {
   name: string

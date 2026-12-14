@@ -52,7 +52,11 @@ _ADDED_COLUMNS: dict[str, dict[str, str]] = {
         "vision_text": "TEXT",
         "vision_confidence": "TEXT",
         "vision_uncertain": "INTEGER NOT NULL DEFAULT 0",
+        "package_amount": "REAL",
+        "package_unit": "TEXT",
+        "remaining_amount": "REAL",
     },
+    "consumption_log": {"unit": "TEXT"},
 }
 
 

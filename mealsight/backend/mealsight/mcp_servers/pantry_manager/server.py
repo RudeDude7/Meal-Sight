@@ -12,7 +12,7 @@ Deterministic, no LLM calls anywhere in this module either.
 
 from __future__ import annotations
 
-from typing import Any, get_args
+from typing import Any, Literal, get_args
 
 from fastmcp import FastMCP
 from pydantic import BaseModel, ConfigDict
@@ -74,6 +74,9 @@ class RemovalItem(BaseModel):
 
     name: str
     quantity_used: float
+    # For a packaged item whose amount is tracked: draw this much of its remaining amount, in "g" or "ml".
+    amount_used: float | None = None
+    amount_unit: Literal["g", "ml"] | None = None
 
 
 @mcp.tool
@@ -198,6 +201,11 @@ async def remove_items(items: list[RemovalItem], recipe_name: str | None = None)
     drop (0 when the full amount was available). A row that reaches
     zero is deleted outright.
 
+    A packaged item can carry a real amount (package_amount, remaining_amount in g or ml). To draw from it,
+    pass amount_used and amount_unit ("g" or "ml") on the item: the remaining amount goes down and the
+    container count (quantity) only drops when a container's worth is gone. The detail then also carries
+    amount_unit, amount_requested, amount_removed, amount_remaining and containers_before.
+
     Returns {"details": [{"name", "canonical_name", "found",
     "quantity_requested", "quantity_removed", "quantity_remaining",
     "discrepancy", "deleted"}, ...]}. An item not found in the pantry at
@@ -206,7 +214,13 @@ async def remove_items(items: list[RemovalItem], recipe_name: str | None = None)
     try:
         db = get_pantry_db()
         removal_inputs = [
-            RemovalItemInput(name=item.name, quantity_used=item.quantity_used, used_for_recipe=recipe_name)
+            RemovalItemInput(
+                name=item.name,
+                quantity_used=item.quantity_used,
+                used_for_recipe=recipe_name,
+                amount_used=item.amount_used,
+                amount_unit=item.amount_unit,
+            )
             for item in items
         ]
         result = await _remove_items(removal_inputs, pantry_db=db)

@@ -1,3 +1,4 @@
+import { AmountFields } from '@/components/pantry/AmountFields'
 import { ExpiryEditor } from '@/components/pantry/ExpiryEditor'
 import { Button } from '@/components/primitives/Button'
 import { Stamp } from '@/components/primitives/Stamp'
@@ -125,6 +126,13 @@ export function CaptureItemForm({
             Vision wrote “{form.visionText}”. If you rename it, the next photo will remember.
           </p>
         )}
+
+        <AmountFields
+          draft={form.amount}
+          onChange={(amount) => onChange({ amount })}
+          disabled={disabled}
+          label={label}
+        />
 
         <ExpiryEditor
           draft={form.expiry}

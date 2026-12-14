@@ -1,14 +1,17 @@
 import { useState } from 'react'
 
 import { ApiError } from '@/api/client'
+import { AmountFields } from '@/components/pantry/AmountFields'
 import { ExpiryEditor } from '@/components/pantry/ExpiryEditor'
 import { Button } from '@/components/primitives/Button'
+import { FillBar } from '@/components/primitives/FillBar'
 import { Stamp } from '@/components/primitives/Stamp'
 import { Ticket } from '@/components/primitives/Ticket'
 import { Well } from '@/components/primitives/Well'
 import { PANTRY_CATEGORIES } from '@/lib/pantryCategories'
 import { describeExpiry, isExpired } from '@/lib/expiry'
 import { expiryChangesFrom, expiryDraftFrom, type ExpiryDraft } from '@/lib/expiryDraft'
+import { amountError, fullnessView, type AmountDraft } from '@/lib/packageAmount'
 import { daysSinceLastSeen, isStale } from '@/lib/pantryStatus'
 import type { ExpiringItem, PantryEditChanges, PantryItem } from '@/types/pantry'
 
@@ -28,6 +31,37 @@ interface PantryItemRowProps {
    * the row unmounts the moment the parent reloads.
    */
   onWaste: (item: PantryItem) => Promise<void>
+}
+
+function amountDraftFrom(item: PantryItem): AmountDraft {
+  return item.package_amount != null && item.package_unit
+    ? { size: String(item.package_amount), unit: item.package_unit }
+    : { size: '', unit: 'g' }
+}
+
+function leftDraftFrom(item: PantryItem): string {
+  return item.remaining_amount != null ? String(Number(item.remaining_amount.toFixed(1))) : ''
+}
+
+/** Only what changed: giving an amount starts tracking it, blanking the size stops it. */
+function amountChanges(
+  item: PantryItem,
+  draft: AmountDraft,
+  left: number | null,
+): PantryEditChanges {
+  const before = amountDraftFrom(item)
+  const sizeBlank = draft.size.trim() === ''
+  if (sizeBlank) return item.package_amount != null ? { package_amount: null } : {}
+  const unchanged =
+    before.size === draft.size &&
+    before.unit === draft.unit &&
+    leftDraftFrom(item) === (left === null ? '' : String(left))
+  if (unchanged) return {}
+  return {
+    package_amount: Number(draft.size),
+    package_amount_unit: draft.unit,
+    ...(left !== null ? { remaining_amount: left } : {}),
+  }
 }
 
 function formatQuantity(item: PantryItem): string | null {
@@ -68,6 +102,8 @@ export function PantryItemRow({
   const [unitDraft, setUnitDraft] = useState(item.unit ?? '')
   const [categoryDraft, setCategoryDraft] = useState(item.category)
   const [expiryDraft, setExpiryDraft] = useState<ExpiryDraft>(() => expiryDraftFrom(item))
+  const [amountDraft, setAmountDraft] = useState<AmountDraft>(() => amountDraftFrom(item))
+  const [leftDraft, setLeftDraft] = useState(() => leftDraftFrom(item))
   const [saving, setSaving] = useState(false)
   const [editError, setEditError] = useState<string | null>(null)
   const [confirmingRemove, setConfirmingRemove] = useState(false)
@@ -82,6 +118,7 @@ export function PantryItemRow({
   const onPack = item.expiry_source !== 'estimated'
   const busy = saving || removing || wasting
   const quantityText = formatQuantity(item)
+  const fullness = fullnessView(item)
 
   function startEditing(): void {
     setNameDraft(item.name)
@@ -89,6 +126,8 @@ export function PantryItemRow({
     setUnitDraft(item.unit ?? '')
     setCategoryDraft(item.category)
     setExpiryDraft(expiryDraftFrom(item))
+    setAmountDraft(amountDraftFrom(item))
+    setLeftDraft(leftDraftFrom(item))
     setEditError(null)
     setEditing(true)
   }
@@ -112,6 +151,18 @@ export function PantryItemRow({
       return
     }
     Object.assign(changes, expiry.changes)
+
+    const amountProblem = amountError(amountDraft)
+    if (amountProblem) {
+      setEditError(amountProblem)
+      return
+    }
+    const left = leftDraft.trim() === '' ? null : Number(leftDraft)
+    if (left !== null && (Number.isNaN(left) || left <= 0)) {
+      setEditError('What is left must be more than 0. Remove the item if it is all gone.')
+      return
+    }
+    Object.assign(changes, amountChanges(item, amountDraft, left))
 
     if (Object.keys(changes).length === 0) {
       setEditing(false)
@@ -224,6 +275,31 @@ export function PantryItemRow({
               </Button>
             </div>
           </div>
+          <div className="flex flex-wrap items-end gap-3">
+            <AmountFields
+              draft={amountDraft}
+              onChange={setAmountDraft}
+              disabled={saving}
+              label={item.name}
+              heading="Amount in each"
+            />
+            {amountDraft.size.trim() !== '' && (
+              <label className="flex flex-col gap-1">
+                <span className="text-label text-ink-600">Left now</span>
+                <input
+                  type="number"
+                  min={0}
+                  step="any"
+                  value={leftDraft}
+                  onChange={(event) => setLeftDraft(event.target.value)}
+                  placeholder="all of it"
+                  disabled={saving}
+                  className={`${fieldClass} w-28 font-mono`}
+                  aria-label={`Amount left for ${item.name}`}
+                />
+              </label>
+            )}
+          </div>
           <ExpiryEditor
             draft={expiryDraft}
             onChange={setExpiryDraft}
@@ -267,6 +343,12 @@ export function PantryItemRow({
               {!expiring && !expired && stale && <Stamp signal="info">unsure if still have</Stamp>}
             </div>
             <p className="text-label text-steel-400">{item.category}</p>
+            {fullness && (
+              <div className="w-56" data-testid="fullness">
+                <FillBar value={fullness.fraction} tone={fullness.tone} label={fullness.text} />
+                <p className="mt-1 text-label text-steel-400">{fullness.text}</p>
+              </div>
+            )}
             {item.vision_uncertain === true && item.vision_text && (
               <p className="text-label text-steel-400" data-testid="vision-text">
                 Vision wrote “{item.vision_text}”

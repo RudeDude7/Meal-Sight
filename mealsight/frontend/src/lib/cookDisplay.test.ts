@@ -31,7 +31,55 @@ describe('deductedLine', () => {
   })
 })
 
+describe('deductedLine for a packaged amount', () => {
+  it('shows grams before and after and how many containers are left', () => {
+    expect(
+      deductedLine({
+        name: 'Peanut Butter',
+        before: 450,
+        after: 321,
+        quantity_removed: 129,
+        quantity_requested: 129,
+        short_by: 0,
+        unit: 'g',
+        containers_left: 1,
+        container_unit: 'jar',
+      }),
+    ).toBe('Peanut Butter: 450 g → 321 g (1 jar left)')
+  })
+
+  it('says all used up when the last of it went', () => {
+    const line = deductedLine({
+      name: 'Peanut Butter',
+      before: 100,
+      after: 0,
+      quantity_removed: 100,
+      quantity_requested: 258,
+      short_by: 158,
+      unit: 'g',
+      containers_left: 0,
+      container_unit: 'jar',
+    })
+    expect(line).toContain('(all used up)')
+    expect(line).toContain('the recipe wanted 258 g, only 100 g was on hand')
+  })
+})
+
 describe('notDeductedLine', () => {
+  it('explains an amount that could not be converted', () => {
+    const line = notDeductedLine({
+      name: 'Mystery Syrup',
+      reason: 'cannot_convert',
+      recipe_quantity: 1,
+      recipe_unit: 'cup',
+      pantry_quantity: 500,
+      pantry_unit: 'g',
+    })
+    expect(line).toContain('1 cup')
+    expect(line).toContain('turned into g')
+    expect(line).toContain('left as it was')
+  })
+
   it('explains a unit mismatch in both units', () => {
     const line = notDeductedLine({
       name: 'Peanut Butter',

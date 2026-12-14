@@ -12,15 +12,15 @@ copies: section 3 (numbers), section 4 (open items: strike or delete what is don
 section 5 (what the recorded evaluation scores describe). Keep entries short; if one
 needs a page, give it its own notes file and leave a pointer here.
 
-Last updated: 2026-12-13 (entries 1-31).
+Last updated: 2026-12-13 (entries 1-32).
 
 
 ---------------------------------------------------------------------
 1. WHERE THINGS STAND (read this first)
 ---------------------------------------------------------------------
 
- - Backend tests 1351 passed; ruff and mypy --strict clean (155 source files); frontend typecheck,
-   eslint, 108 tests, build all pass (as of entry 31).
+ - Backend tests 1397 passed; ruff and mypy --strict clean (157 source files); frontend typecheck,
+   eslint, 123 tests, build all pass (as of entry 32).
  - Committed: 404445f (re-baseline, D1 tolerance; entries 13-15), 5b2cdc3 (rating feedback, recipe
    steps, trace collapse, freshness wording, D5 cases, prettier; entries 16-18), e9fffa0 (iPhone MPO;
    entry 19), 5f49108 (pantry editing, bulk delete, Home notices; entry 20) and d52aa3c (expiry model,
@@ -166,7 +166,7 @@ Last updated: 2026-12-13 (entries 1-31).
                                  rule) -> 68 (after enrichment); vegetarian 9 -> 3 -> 33
  Biggest staple unlocks ........ eggs 26 (38% of the cookable set), garlic 13,
                                  chicken stock 7, lemon 6, baking powder 6
- Backend tests ................. 989 -> 1007 -> 1034 -> 1049 -> 1054 -> 1068 -> 1095 -> 1108 -> 1137 -> 1182 -> 1216 -> 1243 -> 1286 -> 1300 -> 1334 -> 1351
+ Backend tests ................. 989 -> 1007 -> 1034 -> 1049 -> 1054 -> 1068 -> 1095 -> 1108 -> 1137 -> 1182 -> 1216 -> 1243 -> 1286 -> 1300 -> 1334 -> 1351 -> 1397
  Recipe steps .................. 1412 -> 2946 (single-step recipes 6 -> 1); snapshot sha 628eb8fa9435 ->
                                  21f7505d4205; eval recipe_corpus hash unchanged
  Ranking weights hash .......... 32fdb421c1d2 -> 88efd6a108e6
@@ -632,6 +632,40 @@ Last updated: 2026-12-13 (entries 1-31).
    api/routers/cook.py, test_cook.py (exact-dict assertion gained the new fields), frontend types/cook.ts, CookThis.tsx, cookDisplay(+test).
  - Open: unit conversion (cup <-> jar and friends) not attempted; the new list not seen in a browser (unit-tested only).
  - Counts: backend 1351 tests, frontend 108. ruff, mypy --strict clean (155 files). Nothing committed.
+
+32. PACKAGED ITEMS WITH A REAL AMOUNT, DENSITY, FULLNESS, COUNTABLE ROUNDING (2026-12-13, after entry 31)
+ - Storage: three nullable pantry columns, package_amount (ONE container), package_unit (g|ml), remaining_amount (all containers).
+   quantity/unit keep their meaning (container count and kind). While tracked, quantity = ceil(remaining / package_amount), so
+   "1 jar" stays 1 until a container's worth is gone. Idempotent _ADDED_COLUMNS migration; consumption_log gained a nullable unit
+   (NULL = old count meaning, g/ml = amount drawn). On a copy of the real DB all 33 rows came through untracked and unchanged.
+ - Second jar: +1 container, +size to remaining; different sizes -> count follows the average size. Refused with a way out: an amount
+   onto a row with none (or the reverse), g vs ml, an amount that disagrees with the count (500 g left in a 450 g jar).
+   A photo sighting of a tracked row only refreshes last_seen (a photo cannot see grams). Renaming into a name that has an amount
+   is a conflict, not a merge. Editing the container count on a tracked row moves remaining with it.
+ - Density (pantry/density.py): 56 ingredients, chosen by frequency among the corpus's 769 volumetric lines, only where USDA household
+   measures and the King Arthur chart agree. Left out: cornstarch, baking soda, greek yogurt (sources disagree), ginger (fresh vs
+   ground), anything chopped/minced. Result: 465 of 769 volumetric lines (60.5%) convert to grams; the long tail (205 distinct
+   ingredients) does not, and is reported as cannot_convert, never guessed. Figures are from standard references as known, NOT
+   re-fetched this session; a second source is worth having. One key was not canonical (icing sugar -> powdered sugar), fixed.
+ - Conversion (pantry/amounts.py): mass -> g, volume -> ml with fixed US factors; mass<->volume only through density. A recipe line
+   in a unit that is neither (clove, pinch, none) cannot convert for a tracked item and is reported.
+ - Draw: remove_items takes amount_used/amount_unit for a tracked row (no new MCP tool, so tool counts are unchanged). Over-draw clamps
+   at what remains, reports amount_requested/removed/discrepancy, deletes the emptied row. A draw past one container takes the rest
+   from the next. cook.py reports reason cannot_convert (with recipe and pantry amounts) and leaves the amount untouched.
+ - Real cooks (temp copy, real servers), 2 servings = 0.5 cup = 129 g: 450 -> 321 -> 192 -> 63 g, 1 jar throughout. Over-draw: 63 g
+   left, 258 g wanted -> removed 63, short 195, row deleted. Two jars, 700 g, cook 258 g -> 442 g, count 2 -> 1.
+ - Countables round up on deduction (0.5 egg -> 1; eggs 9 -> 8 on a 2-serving cook). Reused unit_compat's count set (empty, count,
+   each, piece, whole) and added clove, slice, can, stick, fillet as indivisible. bunch and packet are deliberately not.
+ - Frontend: new primitive FillBar (Well inset track + signal-colour fill, role=meter, no chart library; green above 40%, amber 15-40%,
+   red at or below 15%); fullness line on the pantry row ("322 g left of 450 g", "2 x 450 g" for several); AmountFields in the Add,
+   capture and Edit forms (g, kg, oz, lb, ml, l); cook result shows "450 g -> 321 g (1 jar left)" and the cannot_convert note.
+   Untracked rows render exactly as before (screenshots next to tracked ones). Helpers in lib/packageAmount.ts.
+ - Screenshots: scratchpad full_3 (72%), full_4 (29% amber), full_5 (12% red), full_7 (53%), full_2 (edit), full_6 (add form).
+ - Mistakes caught: a test of mine hung the first full run in the background (rerun fine); ruff-format reflowed untouched files again
+   (not committed); clipped screenshots came out blank (viewport shots instead); PATCH quantity 2 with 322 g was correctly refused.
+ - Open: cannot_convert wording not opened in a browser (unit-tested); density figures want a second source; unit conversion
+   between a jar and a cup without an amount is still not possible by design (the user states the amount).
+ - Counts: backend 1397 tests, frontend 123. ruff, mypy --strict clean (157 files). Nothing committed.
 
 ---------------------------------------------------------------------
 5. WHAT THE RECORDED EVALUATION SCORES DESCRIBE

@@ -7,12 +7,58 @@ Deterministic, no LLM calls.
 from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
+from typing import Any
 
 from mealsight.db import get_pantry_db, get_recipe_db
 from mealsight.db.connection import Database
 from mealsight.matching.normalize import normalize_ingredient
 from mealsight.matching.synonyms import load_synonym_map, resolve_canonical
+from mealsight.pantry.amounts import EMPTY_EPSILON, container_count
 from mealsight.pantry.models import RemovalDetail, RemovalItemInput, RemovalResult
+
+
+async def _draw_from_amount(
+    pantry_db: Database, canonical: str, existing: Any, item: RemovalItemInput
+) -> RemovalDetail:
+    """Takes `amount_used` out of a packaged item's remaining amount; the container count follows from what is
+    left (it only drops when a container's worth has gone). Over-drawing clamps at zero and reports the gap,
+    exactly as a plain removal does. A row with nothing left is deleted."""
+    assert item.amount_used is not None  # the caller checked
+    package = float(existing["package_amount"])
+    before_remaining = float(existing["remaining_amount"])
+    containers_before = container_count(before_remaining, package)
+    taken = min(item.amount_used, before_remaining)
+    left = before_remaining - taken
+    emptied = left <= EMPTY_EPSILON
+    containers_after = 0 if emptied else container_count(left, package)
+
+    if emptied:
+        await pantry_db.execute("DELETE FROM pantry WHERE id = ?", (existing["id"],))
+        left = 0.0
+    else:
+        await pantry_db.execute(
+            "UPDATE pantry SET remaining_amount = ?, quantity = ? WHERE id = ?",
+            (left, containers_after, existing["id"]),
+        )
+    await pantry_db.execute(
+        "INSERT INTO consumption_log (item_name, quantity_used, used_for_recipe, unit) VALUES (?, ?, ?, ?)",
+        (canonical, taken, item.used_for_recipe, item.amount_unit),
+    )
+    return RemovalDetail(
+        name=item.name,
+        canonical_name=canonical,
+        found=True,
+        quantity_requested=float(containers_before),
+        quantity_removed=float(containers_before - containers_after),
+        quantity_remaining=float(containers_after),
+        discrepancy=item.amount_used - taken,
+        deleted=emptied,
+        amount_unit=item.amount_unit,
+        amount_requested=item.amount_used,
+        amount_removed=taken,
+        amount_remaining=left,
+        containers_before=float(containers_before),
+    )
 
 
 async def remove_items(
@@ -42,7 +88,10 @@ async def remove_items(
 
     for item in items:
         canonical = resolve_canonical(normalize_ingredient(item.name), synonym_map)
-        existing = await pantry_db.fetch_one("SELECT id, quantity FROM pantry WHERE name = ?", (canonical,))
+        existing = await pantry_db.fetch_one(
+            "SELECT id, quantity, package_amount, package_unit, remaining_amount FROM pantry WHERE name = ?",
+            (canonical,),
+        )
 
         if existing is None:
             details.append(
@@ -57,6 +106,15 @@ async def remove_items(
                     deleted=False,
                 )
             )
+            continue
+
+        if (
+            item.amount_used is not None
+            and existing["remaining_amount"] is not None
+            and existing["package_amount"]
+            and existing["package_unit"] == item.amount_unit
+        ):
+            details.append(await _draw_from_amount(pantry_db, canonical, existing, item))
             continue
 
         available = existing["quantity"] or 0.0

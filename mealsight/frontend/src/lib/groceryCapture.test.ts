@@ -120,6 +120,20 @@ describe('renaming a form', () => {
   })
 })
 
+describe('a container amount on a form', () => {
+  it('is not sent at all when left blank, so the item stays a plain count', () => {
+    const sent = toConfirmItem({ ...blankForm(), name: 'kiwi', quantity: '3' })
+    expect(sent).not.toHaveProperty('package_amount')
+    expect(sent).not.toHaveProperty('package_amount_unit')
+  })
+
+  it('is sent with its unit, and a bad one is refused in words', () => {
+    const form = { ...blankForm(), name: 'peanut butter', amount: { size: '450', unit: 'g' } }
+    expect(toConfirmItem(form)).toMatchObject({ package_amount: 450, package_amount_unit: 'g' })
+    expect(validateForm({ ...form, amount: { size: '-1', unit: 'g' } })).toMatch(/more than 0/)
+  })
+})
+
 describe('validating and sending a form', () => {
   it('needs a name, and a quantity that is blank or above zero', () => {
     const base = blankForm()

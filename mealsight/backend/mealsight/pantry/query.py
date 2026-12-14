@@ -15,6 +15,7 @@ from mealsight.db import get_pantry_db
 from mealsight.db.connection import Database
 from mealsight.matching.normalize import normalize_ingredient
 from mealsight.pantry._datetime_utils import parse_sqlite_timestamp
+from mealsight.pantry.amounts import fullness
 from mealsight.pantry.expiry import days_until, estimated_expiry, resolve_timezone, today_in
 from mealsight.pantry.models import FreshnessFilter, PantryItem
 
@@ -50,6 +51,10 @@ def _row_to_item(row: Any, today: date, tz: ZoneInfo) -> PantryItem:
         vision_text=row["vision_text"],
         vision_confidence=row["vision_confidence"],
         vision_uncertain=bool(row["vision_uncertain"]),
+        package_amount=row["package_amount"],
+        package_unit=row["package_unit"],
+        remaining_amount=row["remaining_amount"],
+        fullness=fullness(row["remaining_amount"], row["package_amount"], row["quantity"]),
     )
 
 

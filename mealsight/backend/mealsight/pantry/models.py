@@ -67,6 +67,12 @@ class PantryItem(BaseModel):
     vision_text: str | None = None
     vision_confidence: str | None = None
     vision_uncertain: bool = False
+    # A real amount for a packaged item; all None for an item without one. See mealsight/pantry/amounts.py.
+    package_amount: float | None = None
+    package_unit: Literal["g", "ml"] | None = None
+    remaining_amount: float | None = None
+    # remaining as a fraction of the containers on hand (0 to 1); None when no amount is tracked.
+    fullness: float | None = None
 
 
 class PantryChangeDetail(BaseModel):
@@ -117,6 +123,10 @@ class RemovalItemInput(BaseModel):
     name: str
     quantity_used: float
     used_for_recipe: str | None = None
+    # For a packaged item with a tracked amount: how much to draw from what is left, in g or ml. quantity_used
+    # is ignored for such a row (a count of containers would mean something else).
+    amount_used: float | None = None
+    amount_unit: Literal["g", "ml"] | None = None
 
 
 class RemovalDetail(BaseModel):
@@ -137,6 +147,13 @@ class RemovalDetail(BaseModel):
     quantity_remaining: float
     discrepancy: float
     deleted: bool
+    # Set only for a draw from a tracked amount. quantity_* then count containers (what is left in play),
+    # and these say how much of the amount was asked for, taken and is left, in amount_unit.
+    amount_unit: str | None = None
+    amount_requested: float | None = None
+    amount_removed: float | None = None
+    amount_remaining: float | None = None
+    containers_before: float | None = None
 
 
 class RemovalResult(BaseModel):

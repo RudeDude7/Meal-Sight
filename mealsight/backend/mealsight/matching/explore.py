@@ -51,6 +51,7 @@ from mealsight.matching.matcher import (
 from mealsight.matching.models import MatchResult
 from mealsight.matching.normalize import normalize_ingredient
 from mealsight.matching.synonyms import resolve_canonical
+from mealsight.pantry.sufficiency import Sufficiency, check_sufficiency
 from mealsight.seed.recipe_parsing import derive_dietary_tags
 
 MAX_POOL = 30
@@ -61,6 +62,19 @@ CLOSEST_SHOWN = 3
 UNLOCKING_RECIPES_SHOWN = 4
 
 _IMPORTANCE_RANK = {"critical": 0, "important": 1, "optional": 2}
+
+
+class ExploreStock(BaseModel):
+    """One pantry row as the explorer sees it: enough to say whether there is enough of it, nothing more."""
+
+    model_config = ConfigDict(frozen=True)
+
+    name: str
+    quantity: float | None = None
+    unit: str | None = None
+    package_amount: float | None = None
+    package_unit: str | None = None
+    remaining_amount: float | None = None
 
 
 class ExploreContext(BaseModel):
@@ -74,6 +88,11 @@ class ExploreContext(BaseModel):
     avoid_terms: list[str] = Field(default_factory=list, max_length=100)
     avoid_dishes: list[str] = Field(default_factory=list, max_length=100)
     disliked_terms: list[str] = Field(default_factory=list, max_length=100)
+    # The pantry's rows (with amounts) and the servings being cooked, so a card can say "have 1 of
+    # 3": a display signal only, never part of whether a recipe can be cooked. Absent, no
+    # sufficiency is shown.
+    pantry_rows: list[ExploreStock] = Field(default_factory=list, max_length=MAX_PANTRY_NAMES)
+    servings: int | None = Field(default=None, ge=1, le=100)
 
 
 class ExploreIngredient(BaseModel):
@@ -99,6 +118,9 @@ class ExploreRecipe(BaseModel):
     can_cook: bool
     still_missing: list[str]
     newly_cookable: bool
+    # Is there enough of what you already have? Only for lines the real pantry matched (ticks are
+    # hypothetical).
+    sufficiency: Sufficiency | None = None
 
 
 class ExcludedRecipe(BaseModel):
@@ -138,6 +160,8 @@ class _Prepared:
     cuisine: str | None
     cook_time_minutes: int | None
     ingredients: list[RecipeIngredientInput]
+    ingredients_json: str = "[]"
+    servings_base: int | None = None
 
 
 def _restriction_key(restriction: str) -> str:
@@ -219,7 +243,7 @@ async def explore(
     if ids:
         marks = ",".join("?" for _ in ids)
         fetched = await db.fetch_all(
-            "SELECT id, name, cuisine, cook_time_minutes, dietary_tags, ingredients "  # noqa: S608
+            "SELECT id, name, cuisine, cook_time_minutes, dietary_tags, ingredients, servings_base "  # noqa: S608
             f"FROM recipes WHERE id IN ({marks})",
             tuple(ids),
         )
@@ -242,6 +266,8 @@ async def explore(
                 cuisine=row["cuisine"] if isinstance(row["cuisine"], str) else None,
                 cook_time_minutes=minutes if isinstance(minutes, int) else None,
                 ingredients=parse_recipe_ingredients(str(row["ingredients"])),
+                ingredients_json=str(row["ingredients"]),
+                servings_base=row["servings_base"] if isinstance(row["servings_base"], int) else None,
             )
         )
 
@@ -312,6 +338,28 @@ async def explore(
     not_yet = [_result_for(p, now[p.recipe_id], before) for p in prepared if not now[p.recipe_id].can_cook]
     not_yet.sort(key=lambda r: (len(r.still_missing), -r.match_score, r.name))
 
+    closest = not_yet[:CLOSEST_SHOWN]
+    if context.pantry_rows:
+        by_id = {p.recipe_id: p for p in prepared}
+        stock = [row.model_dump() for row in context.pantry_rows]
+
+        def with_sufficiency(card: ExploreRecipe) -> ExploreRecipe:
+            entry = by_id[card.recipe_id]
+            matched = [
+                {"name": m.name, "recipe_name": m.recipe_name} for m in now[card.recipe_id].matched_items
+            ]
+            checked = check_sufficiency(
+                json.loads(entry.ingredients_json),
+                matched,
+                stock,
+                servings=context.servings or entry.servings_base or 1,
+                servings_base=entry.servings_base,
+            )
+            return card.model_copy(update={"sufficiency": checked})
+
+        cookable = [with_sufficiency(card) for card in cookable]
+        closest = [with_sufficiency(card) for card in closest]
+
     return ExploreResult(
         pool_size=len(ids),
         considered=len(prepared),
@@ -322,6 +370,6 @@ async def explore(
         ingredients=ranked,
         cookable=cookable,
         cookable_before=sum(1 for value in before.values() if value),
-        closest=not_yet[:CLOSEST_SHOWN],
+        closest=closest,
         elapsed_ms=round((time.perf_counter() - started) * 1000, 1),
     )

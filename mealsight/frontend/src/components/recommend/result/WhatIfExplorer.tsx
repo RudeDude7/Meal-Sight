@@ -15,6 +15,7 @@ import {
   unlockCaption,
   type Transition,
 } from '@/lib/explore'
+import { SufficiencyNote } from '@/components/sufficiency/SufficiencyNote'
 import type { RecipeDetail } from '@/types/recipe'
 import type { ExploreContext, ExploreRecipe, ExploreResult } from '@/types/recommendation'
 
@@ -257,6 +258,7 @@ export function WhatIfExplorer({ explore }: WhatIfExplorerProps) {
                     {`Still missing, but not enough to stop you: ${listNames(recipe.still_missing)}.`}
                   </p>
                 )}
+                <SufficiencyNote sufficiency={recipe.sufficiency} />
                 <Button variant="ghost" onClick={() => void showRecipe(recipe)}>
                   See full recipe
                 </Button>

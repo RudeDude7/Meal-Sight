@@ -15,7 +15,7 @@ EXPECTED_TOOLS: dict[str, set[str]] = {
     "get_pantry": {"category", "freshness_filter", "search", "timezone"},
     "remove_items": {"items", "recipe_name"},
     "flag_expiring": {"days_threshold", "timezone"},
-    "create_grocery_list": {"missing_by_recipe"},
+    "create_grocery_list": {"missing_by_recipe", "persist"},
     "get_grocery_list": {"list_id"},
     "log_waste": {"item_name", "quantity_wasted", "unit", "reason"},
     "get_waste_stats": {"time_range"},
@@ -58,7 +58,7 @@ async def test_create_grocery_list_schema_shows_nested_recipe_shape(mcp_client: 
     # just an opaque "object" or "array".
     assert items_schema["type"] == "array"
     recipe_props = items_schema["items"]["properties"]
-    assert set(recipe_props) == {"recipe_id", "recipe_name", "missing_ingredients"}
+    assert set(recipe_props) == {"recipe_id", "recipe_name", "missing_ingredients", "day"}
 
     ingredient_props = recipe_props["missing_ingredients"]["items"]["properties"]
     assert set(ingredient_props) == {"name", "quantity", "unit", "importance", "covered_note"}

@@ -8,6 +8,7 @@ mealsight.agent, or any MCP server module.
 """
 
 from mealsight.planning.models import (
+    CoveredIngredient,
     DayAssignment,
     PlanCandidate,
     PlanConstraintsUnsatisfiable,
@@ -17,6 +18,7 @@ from mealsight.planning.models import (
 from mealsight.planning.scheduler import build_schedule
 
 __all__ = [
+    "CoveredIngredient",
     "DayAssignment",
     "PlanCandidate",
     "PlanConstraintsUnsatisfiable",

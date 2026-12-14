@@ -406,3 +406,187 @@ async def test_the_pantry_fingerprint_changes_when_the_pantry_does() -> None:
 
     assert first["pantry_fingerprint"] != second["pantry_fingerprint"]
     assert (first["pantry_size"], second["pantry_size"]) == (0, 1)
+
+
+# --------------------------------------------------------------------
+# closing the loop: cooked days, a list that agrees with recommendations, visible overlap
+# --------------------------------------------------------------------
+
+
+def _with_match(manager: FakeManager, build: Callable[[str], dict[str, Any]]) -> None:
+    """Replace match_ingredients so each recipe reports exactly the buckets `build(recipe_id)` returns."""
+
+    def match(args: dict[str, Any]) -> ToolCallResult:
+        base = {
+            "match_score": 0.8,
+            "can_cook": True,
+            "matched_items": [],
+            "substitutable_items": [],
+            "partial_matches": [],
+            "missing_items": [],
+            "critical_missing": [],
+            "summary": "",
+        }
+        return ToolCallResult(success=True, data={**base, **build(args["recipe_id"])})
+
+    manager._responses[("recipe_engine", "match_ingredients")] = match
+
+
+def _item(name: str) -> dict[str, str]:
+    return {"name": name, "importance": "important"}
+
+
+def _grocery_call(manager: FakeManager) -> dict[str, Any]:
+    return next(a for s, t, a in manager.calls if t == "create_grocery_list")
+
+
+async def test_a_cooked_day_keeps_its_place_but_asks_nothing_of_the_list() -> None:
+    manager = _standard_manager(FIVE, missing={"r6": ["basil"], "r0": ["thyme"]})
+    specs = [PlanDaySpec(state="done", recipe_id="r6"), PlanDaySpec(), PlanDaySpec()]
+
+    result = await generate_meal_plan(days=3, servings=2, manager=manager, day_specs=specs)  # type: ignore[arg-type]
+
+    done = result["days"][0]
+    assert (done["state"], done["recipe_id"], done["date"] is not None) == ("done", "r6", True)
+    recipes_on_list = [e["recipe_id"] for e in _grocery_call(manager)["missing_by_recipe"]]
+    assert "r6" not in recipes_on_list  # it was bought and cooked
+    assert "r6" not in {d["recipe_id"] for d in result["days"][1:]}  # and it is not planned again
+
+
+async def test_a_cooked_day_whose_recipe_was_since_removed_is_still_a_cooked_day() -> None:
+    manager = _standard_manager(FIVE, missing={})
+    original = manager._responses[("recipe_engine", "get_recipe")]
+
+    def get_recipe(args: dict[str, Any]) -> ToolCallResult:
+        if args["recipe_id"] == "gone":
+            return ToolCallResult(success=True, data={"error": "not_found", "message": "gone"})
+        assert callable(original)
+        return original(args)
+
+    manager._responses[("recipe_engine", "get_recipe")] = get_recipe
+    specs = [PlanDaySpec(state="done", recipe_id="gone", recipe_name="Old Stew"), PlanDaySpec()]
+
+    result = await generate_meal_plan(days=2, servings=2, manager=manager, day_specs=specs)  # type: ignore[arg-type]
+
+    assert (result["days"][0]["state"], result["days"][0]["recipe_name"]) == ("done", "Old Stew")
+
+
+async def test_the_plan_list_is_not_persisted_and_every_entry_carries_its_date() -> None:
+    manager = _standard_manager(FIVE, missing={"r0": ["basil"]})
+
+    result = await generate_meal_plan(  # type: ignore[arg-type]
+        days=2, servings=2, manager=manager, start_date=date(2026, 12, 15), today=date(2026, 12, 13)
+    )
+
+    call = _grocery_call(manager)
+    assert call["persist"] is False  # it must not replace the Grocery page's active list
+    dates = {e["day"] for e in call["missing_by_recipe"]}
+    assert dates == {d["date"] for d in result["days"]}
+
+
+async def test_substituted_lines_reach_the_plan_list_with_their_note_like_a_recommendation() -> None:
+    manager = _standard_manager(FIVE, missing={})
+    _with_match(
+        manager,
+        lambda rid: {
+            "missing_items": [_item("sour cream")],
+            "substitutable_items": [
+                {"original": "butter", "substitute": "olive oil", "ratio": "3:4", "importance": "important"}
+            ],
+        },
+    )
+
+    await generate_meal_plan(days=1, servings=2, manager=manager)  # type: ignore[arg-type]
+
+    lines = {i["name"]: i for i in _grocery_call(manager)["missing_by_recipe"][0]["missing_ingredients"]}
+    assert lines["sour cream"]["covered_note"] is None
+    assert "olive oil" in lines["butter"]["covered_note"]
+
+
+async def test_the_plan_reports_which_days_share_an_ingredient_and_what_that_saves() -> None:
+    manager = _standard_manager(FIVE, missing={})
+    shared = {
+        "r0": ["parsley", "thyme"],
+        "r1": ["parsley", "garlic"],
+        "r2": ["parsley", "garlic"],
+        "r3": ["saffron"],
+        "r4": ["cumin"],
+        "r5": ["mace"],
+        "r6": ["tarragon"],
+        "r7": ["sorrel"],
+    }
+    _with_match(manager, lambda rid: {"missing_items": [_item(n) for n in shared[rid]]})
+    specs = [PlanDaySpec(state="locked", recipe_id=r) for r in ("r0", "r1", "r2")]
+
+    result = await generate_meal_plan(  # type: ignore[arg-type]
+        days=3,
+        servings=2,
+        manager=manager,
+        day_specs=specs,
+        start_date=date(2026, 12, 15),
+        today=date(2026, 12, 13),
+    )
+
+    by_name = {s["name"]: s["days"] for s in result["shared_ingredients"]}
+    assert by_name == {
+        "parsley": ["2026-12-15", "2026-12-16", "2026-12-17"],
+        "garlic": ["2026-12-16", "2026-12-17"],
+    }
+    assert result["shared_ingredients"][0]["name"] == "parsley"  # most-shared first
+    # 6 purchase lines if every day bought its own; 3 distinct (parsley, thyme, garlic)
+    assert result["purchases_saved"] == 6 - 3
+    assert result["total_distinct_ingredients"] == 3
+
+
+async def test_what_the_pantry_already_covers_is_listed_with_the_days_that_use_it() -> None:
+    manager = _standard_manager(FIVE, missing={})
+    _with_match(
+        manager,
+        lambda rid: {
+            "matched_items": [{"name": "onion", "importance": "important"}],
+            "missing_items": [_item("x")],
+        },
+    )
+    specs = [PlanDaySpec(state="locked", recipe_id="r0"), PlanDaySpec(state="locked", recipe_id="r1")]
+
+    result = await generate_meal_plan(  # type: ignore[arg-type]
+        days=2,
+        servings=2,
+        manager=manager,
+        day_specs=specs,
+        start_date=date(2026, 12, 15),
+        today=date(2026, 12, 13),
+    )
+
+    assert result["already_have"] == [{"name": "onion", "days": ["2026-12-15", "2026-12-16"]}]
+
+
+async def test_each_planned_day_says_whether_there_is_enough_of_what_the_pantry_has() -> None:
+    manager = _standard_manager(FIVE, missing={})
+    manager._responses[("pantry_manager", "get_pantry")] = ToolCallResult(
+        success=True,
+        data={"items": [{"name": "egg", "quantity": 1, "unit": None, "days_remaining": 9}], "count": 1},
+    )
+    _with_match(
+        manager,
+        lambda rid: {"matched_items": [{"name": "egg", "importance": "critical", "recipe_name": "Eggs"}]},
+    )
+
+    def get_recipe(args: dict[str, Any]) -> ToolCallResult:
+        return ToolCallResult(
+            success=True,
+            data={
+                "id": args["recipe_id"],
+                "name": args["recipe_id"],
+                "servings_base": 2,
+                "ingredients": [{"name": "Eggs", "quantity": 3, "unit": None, "importance": "critical"}],
+            },
+        )
+
+    manager._responses[("recipe_engine", "get_recipe")] = get_recipe
+
+    result = await generate_meal_plan(days=1, servings=2, manager=manager)  # type: ignore[arg-type]
+
+    day = result["days"][0]
+    assert [s["note"] for s in day["sufficiency"]["short"]] == ["Eggs: have 1 of 3"]
+    assert day["can_cook"] is True  # shown, never a gate

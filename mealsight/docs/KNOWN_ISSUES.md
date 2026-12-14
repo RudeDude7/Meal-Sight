@@ -190,3 +190,23 @@ Setting the quantity instead of adding would be wrong for a purchase and right f
 
 **What a fix would involve:** treat a Home photo as an observation (set or reconcile quantities), keep "add" for confirmed
 purchases, and let the user say which a photo is. Until then, use the Pantry page when adding stock.
+
+## 10. Quantity sufficiency is per recipe, so a plan can promise the same eggs to three days
+
+**Description:** The sufficiency display (`mealsight/pantry/sufficiency.py`, added 2026-12-14) checks ONE recipe against the
+pantry as it is now: "Eggs: have 2 of 5". A meal plan that uses eggs on Monday, Tuesday and Wednesday checks each day
+against the same dozen, so each day shows enough while the three together may not be. The planner's post-cook re-check
+(`affectedDays`) catches the case where a cook uses an ingredient UP (the row disappears), not one that merely runs low, and
+matching itself is by name, so a day can still read "can cook" with one egg left for a recipe that wants three.
+
+**Why deferred:** the fix changes how a plan is scored, not how a day is shown. It needs a running pantry through the
+schedule and a decision about what the scheduler does with a shortfall; the sufficiency signal was deliberately built as a
+non-blocking display, and a plan that silently dropped or reordered days on it would be the surprise the plan avoids.
+
+**What a fix would involve:** carry a mutable copy of the pantry's quantities through `build_schedule` in day order, subtract
+each planned day's scaled need (the same `scaled_quantity` and countable rounding the cook uses), and mark a day short when
+what remains after the EARLIER days is below its need ("have 2 of 3 after Monday and Tuesday"). Show it with the existing
+`SufficiencyNote`; optionally add a small scoring penalty so the scheduler prefers a spread of ingredients, but not a gate.
+It is only as good as the quantities it can check, which is the point of [SCOPE_AND_TRADEOFFS.md](SCOPE_AND_TRADEOFFS.md)
+("Quantity: what 'enough' can and cannot say").
+

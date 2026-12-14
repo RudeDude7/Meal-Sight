@@ -131,6 +131,30 @@ every alias with a Forget button.
   iOS usually converts a HEIC to JPEG when it is chosen through the photo picker for a form that accepts only JPEG, PNG
   and WEBP, which is why this has not been the first thing to build.
 
+## Quantity: what "enough" can and cannot say
+
+The matcher decides whether an ingredient is PRESENT. A recipe that wants three eggs matches a pantry with one, and
+`can_cook` stays true. Since 2026-12-14 the recommendation, the what-if explorer and each planned day also show a
+**sufficiency note**: lines measurably short ("Eggs: have 1 of 3"), and a count of lines that could not be checked. It is a
+display only. It never changes `can_cook`, the score, a threshold or any evaluation baseline (every provenance hash and all
+250 match scores were identical before and after), because a gate that bites only the measurable lines is arbitrary:
+
+- **Only about a fifth of lines can be checked** on a pantry where nobody has entered container amounts. Measured on the
+  demo fixture: of 491 matched lines in the 68 cookable recipes, 19% checkable, 80% not. On a real pantry 36% of the lines
+  in its cookable recipes, 50% across the corpus. Blocking the one recipe that is measurably short while a dozen
+  unmeasurable ones pass would look rigorous and be selective.
+- **Unknown passes, visibly.** "Quantities not checked for 4 of 6 lines you have" is always shown, with the reason per line.
+  Treating unknown as failing would leave 0 of 68 demo recipes cookable. The quantities used are exactly the deduction's
+  (same scaling, countables rounded up, same conversions), so a line shown as enough cannot come up short when cooked.
+- **The demo fixture was not given amounts to look better.** Its staples are "1 bag" and "1 bottle", as a real pantry's are
+  before anyone types an amount; improving the number by editing the fixture would misrepresent it.
+
+**The lever that makes this worth more over time is entering amounts.** 84% of the unchecked lines (330 of 395) are container
+rows with no amount ("1 jar", "1 bag"). The recipe side can already be expressed for about 90% of matched lines (83% with
+the current 56-ingredient density table), so if every packaged item carried an amount (Add Item takes one, and Edit can add
+one to an existing row) coverage would move from about 19% to about 83%. The feature is a modest display today and grows with
+every amount entered; the next-largest gap after that is cross-day demand ([KNOWN_ISSUES.md](KNOWN_ISSUES.md) #10).
+
 ## What the system refuses to claim
 
 - **Nutritional restrictions are disclosed, not enforced:** low-carb, keto, low-sodium, low-fat and paleo. Measured over the

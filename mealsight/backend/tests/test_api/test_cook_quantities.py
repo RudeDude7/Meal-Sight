@@ -61,6 +61,8 @@ class RealRemovalManager(FakeManager):
         db: Database,
         rows: list[tuple[str, float, str | None]],
         recipe: dict[str, Any] | None = None,
+        matched: list[dict[str, Any]] | None = None,
+        synonyms: dict[str, str] | None = None,
     ) -> None:
         super().__init__(
             {
@@ -71,12 +73,13 @@ class RealRemovalManager(FakeManager):
                     "match_ingredients",
                 ): ToolCallResult(
                     success=True,
-                    data={"matched_items": [{"name": r[0].title()} for r in rows]},
+                    data={"matched_items": matched or [{"name": r[0].title()} for r in rows]},
                 ),
             }
         )
         self.db = db
         self.rows = rows
+        self.synonyms = synonyms or {}
 
     async def seed(self) -> None:
         for name, quantity, unit in self.rows:
@@ -93,7 +96,7 @@ class RealRemovalManager(FakeManager):
             return ToolCallResult(success=True, data={"items": [dict(r) for r in rows]})
         if (server, tool_name) == ("pantry_manager", "remove_items"):
             items = [RemovalItemInput(**i) for i in (arguments or {})["items"]]
-            result = await remove_items(items, pantry_db=self.db, synonym_map={})
+            result = await remove_items(items, pantry_db=self.db, synonym_map=self.synonyms)
             return ToolCallResult(success=True, data=result.model_dump(mode="json"))
         return await super().call_tool(server, tool_name, arguments)
 

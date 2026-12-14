@@ -5,7 +5,7 @@ from __future__ import annotations
 from datetime import date, datetime
 from typing import Literal
 
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, Field
 
 from mealsight.matching.models import Importance
 
@@ -207,6 +207,9 @@ class RecipeMissingIngredients(BaseModel):
     recipe_id: str
     recipe_name: str
     missing_ingredients: list[MissingIngredientInput]
+    # The calendar day (YYYY-MM-DD) this recipe is for, when the list belongs to a dated plan. It rides
+    # through to each item's needed_on, so a line can say which days it serves.
+    day: str | None = None
 
 
 class GroceryQuantity(BaseModel):
@@ -237,6 +240,8 @@ class GroceryListItem(BaseModel):
     # Present only when EVERY recipe that needs this line has it covered by a substitute or a less
     # specific pantry item. One recipe with none of it makes the line plainly missing: no note.
     covered_note: str | None = None
+    # The plan days (YYYY-MM-DD, ascending) this line serves; empty for a list that is not tied to dates.
+    needed_on: list[str] = Field(default_factory=list)
 
 
 class GroceryListSection(BaseModel):

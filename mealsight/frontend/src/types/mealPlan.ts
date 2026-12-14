@@ -4,10 +4,11 @@
 // mealsight.planning.models.DayAssignment.
 
 import type { GroceryList } from '@/types/pantry'
+import type { Sufficiency } from '@/types/sufficiency'
 
 /** What the user has settled about one day: locked keeps a recipe, off cooks nothing, open is (re)chosen. */
 export interface PlanDaySpec {
-  state: 'open' | 'locked' | 'off'
+  state: 'open' | 'locked' | 'off' | 'done'
   recipe_id?: string | null
   recipe_name?: string | null
 }
@@ -62,6 +63,8 @@ export interface PlannedDay extends PlanDayBase {
   cuisine_repeat_forced: boolean
   /** Ways a kept recipe clashes with the current settings ("not vegetarian"). It is kept and flagged, never dropped. */
   restriction_conflicts: string[]
+  /** Is there enough of what you have for this day, at the plan's servings? Display only. */
+  sufficiency?: Sufficiency | null
 }
 
 export interface OffDay extends PlanDayBase {
@@ -78,7 +81,32 @@ export interface UnavailableDay extends PlanDayBase {
   reason: string
 }
 
-export type MealPlanDay = PlannedDay | OffDay | UnavailableDay
+/** A day that was cooked: it keeps its place and its recipe, and asks nothing more of the pantry or the list. */
+export interface DoneDay extends PlanDayBase {
+  state: 'done'
+  locked: true
+  recipe_id: string | null
+  recipe_name: string | null
+  cuisine: string | null
+  servings: number
+}
+
+export type MealPlanDay = PlannedDay | OffDay | UnavailableDay | DoneDay
+
+/** A to-buy line more than one day needs, with the days. */
+export interface SharedIngredient {
+  name: string
+  /** YYYY-MM-DD, ascending. */
+  days: string[]
+  /** True when the pantry only covers it by a substitute (it is still on the list, with a note). */
+  covered: boolean
+}
+
+/** An ingredient the pantry already covers, with the days that use it. */
+export interface AlreadyHave {
+  name: string
+  days: string[]
+}
 
 export interface MealPlanNutritionSummary {
   total_calories: number
@@ -98,6 +126,11 @@ export interface MealPlanResult {
   today: string
   timezone: string
   /** A short digest of the usable pantry when this was computed: a stored plan compares it to tell whether the pantry changed. */
+  /** To-buy lines used on more than one day, most-shared first. */
+  shared_ingredients: SharedIngredient[]
+  /** How many fewer lines are bought than if every day bought its own. */
+  purchases_saved: number
+  already_have: AlreadyHave[]
   pantry_fingerprint: string
   pantry_size: number
   grocery_list: GroceryList | null

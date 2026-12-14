@@ -13,6 +13,7 @@ from __future__ import annotations
 import json
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
+from datetime import UTC, datetime
 
 from mealsight.db import get_pantry_db, get_recipe_db
 from mealsight.db.connection import Database
@@ -107,6 +108,7 @@ class _Aggregate:
     # was genuinely missing, and then no note is shown.
     covered_notes: list[str] = field(default_factory=list)
     uncovered: bool = False
+    needed_on: set[str] = field(default_factory=set)
 
 
 def _build_item(
@@ -137,6 +139,7 @@ def _build_item(
         is_staple=is_staple,
         verify_note=verify_note,
         covered_note=None if agg.uncovered else " ".join(agg.covered_notes) or None,
+        needed_on=sorted(agg.needed_on),
     )
 
 
@@ -144,10 +147,15 @@ async def create_grocery_list(
     missing_by_recipe: Sequence[RecipeMissingIngredients],
     pantry_db: Database | None = None,
     synonym_map: Mapping[str, str] | None = None,
+    persist: bool = True,
 ) -> GroceryList:
     """Aggregates every recipe's missing ingredients into one grocery
     list, persists it to grocery_lists with status 'active', and returns
     the structured result.
+
+    persist=False builds the same list without writing anything (id 0, status "plan"). A meal plan uses
+    that: it holds its own list, checks and all, in the browser, and must not replace the active list the
+    Grocery page shows (which a recommendation made) every time a day is swapped.
 
     Deduplication is on canonical name (normalize + resolve, same as
     every other pantry function): two recipes both missing "garlic"
@@ -177,6 +185,8 @@ async def create_grocery_list(
 
             if recipe.recipe_name not in agg.needed_for:
                 agg.needed_for.append(recipe.recipe_name)
+            if recipe.day:
+                agg.needed_on.add(recipe.day)
             agg.importance_rank = min(agg.importance_rank, _IMPORTANCE_RANK[ingredient.importance])
             if ingredient.covered_note is None:
                 agg.uncovered = True
@@ -193,6 +203,9 @@ async def create_grocery_list(
         for section in SECTION_ORDER
         if section in items_by_section
     ]
+
+    if not persist:
+        return GroceryList(id=0, status="plan", created_at=datetime.now(UTC), sections=sections)
 
     items_json = json.dumps([section.model_dump(mode="json") for section in sections])
     list_id = await pantry_db.execute(

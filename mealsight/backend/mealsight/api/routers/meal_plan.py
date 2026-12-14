@@ -39,7 +39,7 @@ START_DATE_DAYS_AHEAD = 90
 class PlanDayBody(BaseModel):
     """What the user has settled about one day: see mealsight.planning.models.PlanDaySpec."""
 
-    state: Literal["open", "locked", "off"] = "open"
+    state: Literal["open", "locked", "off", "done"] = "open"
     recipe_id: str | None = None
     recipe_name: str | None = Field(default=None, max_length=200)
 

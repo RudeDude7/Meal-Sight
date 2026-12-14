@@ -15,6 +15,17 @@ export interface StoredPlan {
   settings: PlanSettings
   plan: MealPlanResult
   locks: number[]
+  /** Days cooked, by day index: a REFERENCE to the meal the server logged (the server is the record). */
+  cooked: Record<string, CookedRecord>
+  /** Shopping list lines ticked off, by name. Kept here because the plan, and so its list, is the browser's. */
+  checked: string[]
+}
+
+/** What the plan remembers about a cooked day: which server meal it is, and when. */
+export interface CookedRecord {
+  meal_id: number
+  cooked_at: string
+  rating: number | null
 }
 
 function storage(): Storage | null {
@@ -33,7 +44,26 @@ function validDay(day: unknown): day is MealPlanDay {
     return false
   if (day.state === 'planned')
     return typeof day.recipe_id === 'string' && typeof day.recipe_name === 'string'
-  return day.state === 'off' || day.state === 'unavailable'
+  return day.state === 'off' || day.state === 'unavailable' || day.state === 'done'
+}
+
+function sanitizeCooked(value: unknown): Record<string, CookedRecord> {
+  if (!isObject(value)) return {}
+  const out: Record<string, CookedRecord> = {}
+  for (const [key, record] of Object.entries(value)) {
+    if (
+      !isObject(record) ||
+      typeof record.meal_id !== 'number' ||
+      typeof record.cooked_at !== 'string'
+    )
+      continue
+    out[key] = {
+      meal_id: record.meal_id,
+      cooked_at: record.cooked_at,
+      rating: typeof record.rating === 'number' ? record.rating : null,
+    }
+  }
+  return out
 }
 
 /** Anything read from storage that is not a plan this version understands is dropped, never half-used. */
@@ -48,8 +78,18 @@ export function sanitizeStoredPlan(value: unknown): StoredPlan | null {
     version: 1,
     savedAt: typeof value.savedAt === 'string' ? value.savedAt : '',
     settings: settings as unknown as PlanSettings,
-    plan: plan as unknown as MealPlanResult,
+    // A plan saved before these existed has none of them: default, never crash on undefined.
+    plan: {
+      shared_ingredients: [],
+      purchases_saved: 0,
+      already_have: [],
+      ...plan,
+    } as unknown as MealPlanResult,
     locks: Array.isArray(locks) ? locks.filter((n): n is number => Number.isInteger(n)) : [],
+    cooked: sanitizeCooked(value.cooked),
+    checked: Array.isArray(value.checked)
+      ? value.checked.filter((c): c is string => typeof c === 'string')
+      : [],
   }
 }
 
@@ -82,6 +122,8 @@ export function clearStoredPlan(): void {
 
 const keep = (day: MealPlanDay): PlanDaySpec => {
   if (day.state === 'off') return { state: 'off' }
+  if (day.state === 'done')
+    return { state: 'done', recipe_id: day.recipe_id, recipe_name: day.recipe_name }
   return { state: 'locked', recipe_id: day.recipe_id, recipe_name: day.recipe_name }
 }
 
@@ -161,4 +203,71 @@ export function planDrift(stored: MealPlanResult, fresh: MealPlanResult): PlanDr
     buyBefore: stored.total_distinct_ingredients,
     buyNow: fresh.total_distinct_ingredients,
   }
+}
+
+// ---- cooking a planned day ------------------------------------------------------------------------------
+
+/** The plan with one planned day turned into a cooked one, right away, before anything is recomputed. */
+export function markCooked(plan: MealPlanResult, index: number): MealPlanResult {
+  return {
+    ...plan,
+    days: plan.days.map((day): MealPlanDay => {
+      if (day.day_index !== index || day.state !== 'planned') return day
+      return {
+        state: 'done',
+        day_index: day.day_index,
+        date: day.date,
+        locked: true,
+        recipe_id: day.recipe_id,
+        recipe_name: day.recipe_name,
+        cuisine: day.cuisine,
+        servings: day.servings,
+      }
+    }),
+  }
+}
+
+export interface AffectedDay {
+  index: number
+  date: string
+  recipeName: string
+  /** What this day needs now that it did not before (the pantry no longer has it). */
+  newlyMissing: string[]
+  /** It could be cooked from the pantry before, and no longer can be. */
+  nowUncookable: boolean
+  /** The user pinned it: a re-plan will leave it exactly as it is. */
+  locked: boolean
+}
+
+/**
+ * Which LATER days a cook broke: the plan as it was against the same plan re-evaluated against the pantry now.
+ * A day is affected when it gained something it has to buy, or stopped being cookable. Earlier days and the
+ * cooked day itself are not looked at. Matching is by name, so this sees an ingredient being USED UP (the
+ * pantry row gone), not one merely getting lower; that limit is the matcher's, not this function's.
+ */
+export function affectedDays(
+  before: MealPlanResult,
+  after: MealPlanResult,
+  cookedIndex: number,
+  locks: number[],
+): AffectedDay[] {
+  const out: AffectedDay[] = []
+  for (const day of before.days) {
+    if (day.state !== 'planned' || day.day_index <= cookedIndex) continue
+    const now = after.days.find((d) => d.day_index === day.day_index)
+    if (!now || now.state !== 'planned') continue
+    const had = new Set(day.missing_ingredient_names)
+    const newlyMissing = now.missing_ingredient_names.filter((name) => !had.has(name))
+    const nowUncookable = day.can_cook && !now.can_cook
+    if (newlyMissing.length === 0 && !nowUncookable) continue
+    out.push({
+      index: day.day_index,
+      date: day.date,
+      recipeName: day.recipe_name,
+      newlyMissing,
+      nowUncookable,
+      locked: locks.includes(day.day_index),
+    })
+  }
+  return out
 }

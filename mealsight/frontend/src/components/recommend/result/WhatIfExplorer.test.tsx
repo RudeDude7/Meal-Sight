@@ -101,6 +101,65 @@ async function tick(el: HTMLElement, name: string): Promise<void> {
 }
 
 describe('WhatIfExplorer', () => {
+  it('shows the shared sufficiency note on a card that carries one, and nothing on one that does not', async () => {
+    const withNote = {
+      ...cookies,
+      sufficiency: {
+        servings: 4,
+        checked_count: 1,
+        not_checked_count: 2,
+        short: [
+          {
+            name: 'Eggs',
+            importance: 'critical',
+            status: 'short' as const,
+            need: 3,
+            have: 1,
+            unit: null,
+            note: 'Eggs: have 1 of 3',
+          },
+        ],
+        not_checked: [
+          {
+            name: 'Flour',
+            importance: 'important',
+            status: 'not_checked' as const,
+            need: null,
+            have: null,
+            unit: null,
+            note: 'the pantry holds it as 1 bag with no amount entered',
+          },
+          {
+            name: 'Sugar',
+            importance: 'important',
+            status: 'not_checked' as const,
+            need: null,
+            have: null,
+            unit: null,
+            note: 'the recipe gives no amount',
+          },
+        ],
+      },
+    }
+    exploreWhatIf.mockImplementation(async (_ctx: ExploreContext, ticked: string[]) =>
+      ticked.length >= 2
+        ? { ...base, ticked, ingredients: [], cookable: [withNote] }
+        : { ...base, ticked },
+    )
+    const el = await mount()
+    expect(el.querySelector('[data-testid="sufficiency"]')).toBeNull()
+
+    await tick(el, 'egg')
+    await tick(el, 'sugar')
+
+    expect(el.querySelector('[data-testid="sufficiency-short"]')?.textContent).toContain(
+      'Eggs: have 1 of 3',
+    )
+    expect(el.querySelector('[data-testid="sufficiency-not-checked"]')?.textContent).toContain(
+      'Quantities not checked for 2 of 3 lines you have.',
+    )
+  })
+
   it('always says the search is a filtered shortlist, not the whole corpus, and what was left out', async () => {
     const el = await mount()
     const scope = el.querySelector('[data-testid="explore-scope"]')?.textContent ?? ''

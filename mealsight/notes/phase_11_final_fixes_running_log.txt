@@ -12,15 +12,15 @@ copies: section 3 (numbers), section 4 (open items: strike or delete what is don
 section 5 (what the recorded evaluation scores describe). Keep entries short; if one
 needs a page, give it its own notes file and leave a pointer here.
 
-Last updated: 2026-12-13 (entries 1-34).
+Last updated: 2026-12-14 (entries 1-38).
 
 
 ---------------------------------------------------------------------
 1. WHERE THINGS STAND (read this first)
 ---------------------------------------------------------------------
 
- - Backend tests 1430 passed; ruff and mypy --strict clean (157 source files); frontend typecheck,
-   eslint, 173 tests, build all pass (as of entry 34).
+ - Backend tests 2187 passed; ruff and mypy --strict clean (179 source files, mealsight + eval); frontend typecheck,
+   eslint, 208 tests, build all pass (as of entry 38).
  - Committed: 404445f (re-baseline, D1 tolerance; entries 13-15), 5b2cdc3 (rating feedback, recipe
    steps, trace collapse, freshness wording, D5 cases, prettier; entries 16-18), e9fffa0 (iPhone MPO;
    entry 19), 5f49108 (pantry editing, bulk delete, Home notices; entry 20) and d52aa3c (expiry model,
@@ -166,7 +166,7 @@ Last updated: 2026-12-13 (entries 1-34).
                                  rule) -> 68 (after enrichment); vegetarian 9 -> 3 -> 33
  Biggest staple unlocks ........ eggs 26 (38% of the cookable set), garlic 13,
                                  chicken stock 7, lemon 6, baking powder 6
- Backend tests ................. 989 -> 1007 -> 1034 -> 1049 -> 1054 -> 1068 -> 1095 -> 1108 -> 1137 -> 1182 -> 1216 -> 1243 -> 1286 -> 1300 -> 1334 -> 1351 -> 1397 -> 1430
+ Backend tests ................. 989 -> 1007 -> 1034 -> 1049 -> 1054 -> 1068 -> 1095 -> 1108 -> 1137 -> 1182 -> 1216 -> 1243 -> 1286 -> 1300 -> 1334 -> 1351 -> 1397 -> 1430 -> 1441 -> 1918 -> 2187
  Recipe steps .................. 1412 -> 2946 (single-step recipes 6 -> 1); snapshot sha 628eb8fa9435 ->
                                  21f7505d4205; eval recipe_corpus hash unchanged
  Ranking weights hash .......... 32fdb421c1d2 -> 88efd6a108e6
@@ -723,6 +723,75 @@ Last updated: 2026-12-13 (entries 1-34).
    unseeded corpus exits 2; CI as written (seeded, REQUIRE=1) 1430 passed, 0 skipped. Also: CI runs mypy --strict mealsight eval (177
    files), now checked.
  - Counts: backend 1430 tests, frontend 173. ruff, mypy --strict clean. Nothing committed.
+
+35. CLOSING THE LOOP BETWEEN THE MEAL PLAN AND THE PANTRY (2026-12-14, after entry 34)
+ - Before: POST /api/cook logs the meal, then deducts (scaled, container amounts, unit mismatch and shortfall reporting), takes a rating and an
+   optional idempotency_key (store keeps results 1 h; derived key = recipe + 30 s). The planner's grocery list was built from missing_items only (no
+   substituted lines), carried recipe names not dates, and every generation or swap saved a new "active" grocery_lists row, replacing what the
+   Grocery page shows (653 rows in the real DB).
+ - Cook a planned day: "Cook" on a day embeds the existing CookThis (servings, rating) with idempotency key plan:<start>:<index>:<recipe>; no second
+   path. The day becomes state "done" at once; the plan stores a REFERENCE to the server meal (cooked[index] = meal_id, cooked_at, rating) in
+   localStorage, the server stays the record. Same key = replay (verified: same meal id, no second log or deduction); after 1 h the UI guard (no Cook
+   button on a cooked day) is what stops a repeat. New spec state "done": counts as used (no repeat, protein cap, cuisine adjacency) but asks nothing
+   of pantry or list; a cooked day whose recipe was later removed stays a cooked day.
+ - Affected days: after a cook the later days are re-evaluated against the reduced pantry with every recipe kept (POST /api/meal-plan, all days
+   locked/done, no search). A day is affected if it gained something to buy or stopped being cookable. Live: cooking Chocolate Gateau used the only egg
+   (needed 3, short by 2, clamped); Peanut Butter Cookies (now needs egg, cannot cook) and Mandazi (now needs egg) affected, two others unchanged.
+   Latency: re-check of 4 later days 53 ms; a re-plan with search 186 ms. The user chooses: Update the shopping list / Re-plan the affected days /
+   Leave as is. Re-plan opens only affected UNLOCKED days and excludes their recipes. A locked day that broke is listed ("Locked, so a re-plan will leave
+   it as it is"), kept, and now shows what it must buy. Limit: matching is by NAME, so this sees an ingredient used UP, not one running low.
+ - Overlap: the planner returned only per-day shared-with-earlier names; shared_ingredients (name + days), purchases_saved and already_have are now
+   computed from the day assignments. "Bought once, used more than once" card, e.g. sugar Dec 17 and 18, egg Dec 18 and 19, saves 4 purchases.
+ - Grocery list: substituted/partial lines now included with the "covered by" note (shared feed agent/grocery_feed.py used by recommendation and plan);
+   create_grocery_list gained persist=false and RecipeMissingIngredients.day -> item.needed_on; grouped by store section, tickable (ticks kept with the
+   plan), staple verify notes, days per line; "You already have N of what the plan uses" is separate. The plan list is no longer persisted, so it
+   coexists with the Grocery page's list instead of replacing it.
+ - Files: planning models/scheduler, agent/meal_planner.py, agent/grocery_feed.py, pantry/{grocery,models}.py, pantry_manager server (persist, day),
+   frontend MealPlan.tsx, PlanDayCard, AfterCookNotice, SharedIngredients, PlanShoppingList, lib/planState.ts, GroceryItemRow.
+
+36. QUANTITY-AWARE MATCHING: INVESTIGATION (2026-12-14, no code changed)
+ - Presence, not enough: 1 egg satisfies a recipe calling for 3. Measured read-only (scratchpad qm.py). Demo fixture, the 68 cookable recipes, 491 matched
+   lines: 19% checkable, 80% not (84% of unknowns are container rows with no amount, "1 jar"; 9% the recipe gives no amount; 7% count vs measure). By
+   importance: critical lines 59% checkable, important 16%, optional 4%. Real pantry: 36% of its cookable lines, 50% corpus-wide. Ceiling if every
+   pantry row had an amount: recipe side expressible for ~90% of lines (83% with the 56-ingredient density table).
+ - Fails: as written 4 of 68 (3 about half, 1 a lot short: Golabki, Jerk chicken, Kafteji, Corned Beef and Cabbage); at 2 servings 1 of 68. Grows with
+   depletion (countable stock x0.5: 13 / 3; x0.34: 25 / 7; x0.2: 34 / 16). Unknown=fail would leave 0 of 68 cookable, so unknown must pass.
+ - Policies re-scored with the matcher's own formula: short as missing 66/68 (as written) and 68/68 (2 servings); as partial 68/68; partial but critical
+   blocks 67/68 and 68/68. The one-third gap rule absorbs most of it; nothing drops to single digits. D2/D4/D5 call analyse() with names only; D3
+   (hand-built, names only) is unaffected unless matching changes; a new weight constant would move matcher_thresholds.
+
+37. SUFFICIENCY SIGNAL: NON-BLOCKING DISPLAY (2026-12-14)
+ - Decisions: never block (can_cook, score, thresholds untouched); same scaled quantities as the deduction; demo fixture NOT given amounts.
+ - pantry/sufficiency.py: per matched line sufficient / short / not_checked, using the deduction's own arithmetic (shared scale_factor/scaled_quantity,
+   countables rounded up, tracked amounts via the same density conversion, same unit_compat rule); "short" = the deduction would clamp. Short lines read
+   "Eggs: have 1 of 3"; "Quantities not checked for N of M lines you have" is always shown, with the reason per line (2-6 unchecked lines per recipe on
+   real data). Unknown passes, visibly. Property test vs the real /api/cook: 448 combinations agree line by line.
+ - Where: recommendation (result.sufficiency from the pantry rows in state), planner days (_enrich_day), explorer cards (ExploreContext gained
+   pantry_rows and servings; ticked ingredients are hypothetical and never counted). One component, SufficiencyNote, serves all three.
+ - Live: Chocolate Gateau at 4 servings, 2 eggs, butter 100 g left: can_cook true, 100% match, "Butter: have 100 g of 175 g", "Eggs: have 2 of 5 (a main
+   ingredient)", 4 of 6 lines not checked; identical on the planner day and explorer card.
+ - Unchanged, verified before/after: all 250 match scores, the same 68 cookable, matcher_thresholds fcdc0646822e, ranking_weights 88efd6a108e6,
+   every other provenance hash; D3 gate 1.0000 = baseline; matcher.py/models.py/settings.py/match_rank.py/eval/ untouched.
+ - Recorded: KNOWN_ISSUES #10 (cross-day demand: a plan can promise the same eggs to three days; fix = run a pantry through the schedule); SCOPE_AND_TRADEOFFS
+   "Quantity: what enough can and cannot say" (the amounts lever: 84% of unchecked lines are container rows; entering amounts takes coverage ~19% to ~83%).
+
+38. PANTRY BASELINE HASH DRIFT, AND COOK SKIPPING SYNONYM LINES (2026-12-14)
+ - Hash: baseline pantry_content_sha256 f23f3314d453 reproduces through cf67bcb and changes at 91b77c4 (2026-12-12). ONE row: "or corn" -> "sweetcorn" (the
+   fixture's "canned or jarred corn" used to normalise to the nonsense "or corn"; the connector fix corrected it). Fixture file (a22be828984b) and the hashing
+   are unchanged; shelf-life, density and the nullable columns are not involved. Now 25a1ce931d91. Effect: cookable 68 -> 68; Chicken & mushroom Hotpot
+   0.8 -> 0.9; D4 cases use their own pantries. The gate treated it as a note (D3-only run), so it sat unremarked for two days.
+ - Decision: recorded as a documented EQUIVALENT (baseline provenance.pantry_content_equivalents: hash, commit, difference, effect, why not overwritten),
+   not overwritten, because D2 and D4 were measured on the old pantry and not re-run. eval/compare.py accepts it out loud; any other hash still fails;
+   refreshes keep the list. New hermetic test tests/test_eval/test_pantry_baseline.py rebuilds the pantry offline and fails on any unrecorded hash (shown to
+   fail with the equivalent removed, reporting 25a1ce931d91). CI.md (stale: said 64 rows) and DEPLOYMENT.md corrected.
+ - Deduction: the cook compared the recipe's own spelling with the pantry's canonical name, so "Flour" vs "all purpose flour" and "Granulated Sugar" vs
+   "sugar" were skipped as "not_in_recipe". Measured: 161 of 1375 matched lines corpus-wide (11.7%), 52 of 494 in the demo's cookable recipes (10.5%), on the
+   real pantry 93 of 534 (17.4%); 255 of 2648 corpus lines (9.6%) have a canonical name different from their spelling. The UI only surfaces unit_mismatch,
+   quantity_unknown and cannot_convert, so these vanished entirely. Fix: the matcher's canonicalisation, the exact recipe line via the match's
+   recipe_name, and the more-specific-pantry-item rule (chicken thigh for chicken; zero cases in the demo, tested anyway). Live: flour 1000 -> 875 g,
+   sugar 1000 -> 825 g. 7 new tests (3 fail if canonicalisation is reverted); property test extended: 704 cases (448 + 256) agree with the display.
+ - Not changed: duplicate recipe lines for one ingredient still use the last; unit mismatch and unconvertible lines are still skipped and reported.
+ - Counts: backend 2187 tests, frontend 208. ruff, mypy --strict mealsight eval clean (179 files). Nothing committed.
 
 ---------------------------------------------------------------------
 5. WHAT THE RECORDED EVALUATION SCORES DESCRIBE

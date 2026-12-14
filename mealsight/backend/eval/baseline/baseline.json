@@ -34,7 +34,18 @@
     },
     "pantry_fixture_sha256": "a22be828984b",
     "pantry_content_sha256": "f23f3314d453",
-    "pantry_rows": 90
+    "pantry_rows": 90,
+    "pantry_content_equivalents": [
+      {
+        "sha256": "25a1ce931d91",
+        "rows": 90,
+        "since_commit": "91b77c4",
+        "verified": "2026-12-14",
+        "difference": "1 row: 'or corn' became 'sweetcorn'. The fixture's raw vision output 'canned or jarred corn' used to normalise to the nonsense name 'or corn'; the connector fix in 91b77c4 corrects it. The fixture file (a22be828984b) and the hashing are unchanged",
+        "effect": "cookable set identical (68 of 68); one recipe's score moves (Chicken & mushroom Hotpot 0.8 to 0.9) and no recipe's can_cook changes",
+        "why_not_rerecorded": "Dimensions 2 and 4 were measured on f23f3314d453 and have not been re-run on the new pantry; overwriting the hash would claim they were"
+      }
+    ]
   },
   "dimensions": {
     "dimension1_ingredient_recognition": {

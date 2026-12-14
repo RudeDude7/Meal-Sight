@@ -71,6 +71,7 @@ _RESULT_FIELDS = (
     "processing_trace",
     "stream_messages",
     "matched_ingredients",
+    "sufficiency",
     "substitutions",
     "waste_candidates",
     "pantry_update",

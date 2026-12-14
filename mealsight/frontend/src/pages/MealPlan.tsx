@@ -2,8 +2,10 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 
 import { ApiError } from '@/api/client'
 import { createMealPlan } from '@/api/mealPlan'
-import { GroceryItemRow } from '@/components/grocery/GroceryItemRow'
+import { AfterCookNotice } from '@/components/mealplan/AfterCookNotice'
 import { PlanDayCard } from '@/components/mealplan/PlanDayCard'
+import { PlanShoppingList } from '@/components/mealplan/PlanShoppingList'
+import { SharedIngredients } from '@/components/mealplan/SharedIngredients'
 import { PlanSettingsForm } from '@/components/mealplan/PlanSettingsForm'
 import { Button } from '@/components/primitives/Button'
 import { EmptyState } from '@/components/primitives/EmptyState'
@@ -13,6 +15,8 @@ import { Ticket } from '@/components/primitives/Ticket'
 import { useBrowserProfile } from '@/lib/browserProfileContext'
 import { addDays, daysBetween, formatDay, todayIn } from '@/lib/planDates'
 import {
+  affectedDays,
+  markCooked,
   planDrift,
   loadStoredPlan,
   lockableIndices,
@@ -21,7 +25,10 @@ import {
   regenerateSpecs,
   removeSpecs,
   saveStoredPlan,
+  specsFor,
   swapSpecs,
+  type AffectedDay,
+  type CookedRecord,
   type PlanDrift,
 } from '@/lib/planState'
 import {
@@ -32,6 +39,7 @@ import {
   type PlanSettings,
 } from '@/lib/planSettings'
 import { clientTimezone } from '@/lib/timezone'
+import type { CookResponse } from '@/types/cook'
 import type { MealPlanResult, PlanDaySpec } from '@/types/mealPlan'
 
 function useElapsedSeconds(startedAt: number | null): number {
@@ -95,6 +103,17 @@ export function MealPlan() {
   )
   const [plan, setPlan] = useState<MealPlanResult | null>(initial?.plan ?? null)
   const [locks, setLocks] = useState<number[]>(initial?.locks ?? [])
+  const [cooked, setCooked] = useState<Record<string, CookedRecord>>(initial?.cooked ?? {})
+  const [checked, setChecked] = useState<string[]>(initial?.checked ?? [])
+  const [checking, setChecking] = useState(false)
+  const [afterCook, setAfterCook] = useState<{
+    date: string
+    fresh: MealPlanResult
+    affected: AffectedDay[]
+    seconds: number
+    daysChecked: number
+  } | null>(null)
+  const [affectedNotes, setAffectedNotes] = useState<Record<number, string>>({})
 
   const [loading, setLoading] = useState(false)
   const [startedAt, setStartedAt] = useState<number | null>(null)
@@ -103,12 +122,13 @@ export function MealPlan() {
   const [dayErrors, setDayErrors] = useState<Record<number, string>>({})
   const [drift, setDrift] = useState<{ fresh: MealPlanResult; drift: PlanDrift } | null>(null)
 
-  const busy = loading || action !== null
+  const busy = loading || action !== null || checking
 
   // Keep the plan across reloads.
   useEffect(() => {
-    if (plan) saveStoredPlan({ savedAt: new Date().toISOString(), settings, plan, locks })
-  }, [plan, settings, locks])
+    if (plan)
+      saveStoredPlan({ savedAt: new Date().toISOString(), settings, plan, locks, cooked, checked })
+  }, [plan, settings, locks, cooked, checked])
 
   // On the way back from a reload: re-evaluate the stored plan against the pantry and recipes as they are now.
   const refreshed = useRef(false)
@@ -154,6 +174,10 @@ export function MealPlan() {
       const result = await request(undefined, undefined, Number(settings.days))
       setPlan(result)
       setLocks([])
+      setCooked({})
+      setChecked([])
+      setAfterCook(null)
+      setAffectedNotes({})
     } catch (err) {
       setError(
         err instanceof ApiError && err.code === 'plan_unsatisfiable'
@@ -179,11 +203,13 @@ export function MealPlan() {
     setError(null)
     setDayErrors({})
     setDrift(null)
+    setAfterCook(null)
     try {
       const result = await request(specs, exclude, plan.days.length)
       const stillLockable = new Set(lockableIndices(result))
       const released = next.kind === 'regenerate' ? [] : [next.index]
       setPlan(result)
+      setAffectedNotes({})
       setLocks((current) => current.filter((i) => stillLockable.has(i) && !released.includes(i)))
     } catch (err) {
       if (err instanceof ApiError && err.code === 'plan_unsatisfiable') {
@@ -203,6 +229,71 @@ export function MealPlan() {
       setAction(null)
     }
   }
+
+  /**
+   * A planned day was cooked through the existing /api/cook. The day becomes a cooked one at once; then the LATER days
+   * are re-evaluated against the pantry as the cook left it, and the user is told which ones changed. Nothing else
+   * is rearranged: that is offered, not done.
+   */
+  async function handleCooked(
+    index: number,
+    response: CookResponse,
+    rating: number | null,
+  ): Promise<void> {
+    if (!plan) return
+    const marked = markCooked(plan, index)
+    const cookedDate = plan.days[index]?.date ?? ''
+    setPlan(marked)
+    setLocks((current) => current.filter((i) => i !== index))
+    setCooked((current) => ({
+      ...current,
+      [String(index)]: { meal_id: response.meal.id, cooked_at: new Date().toISOString(), rating },
+    }))
+    setAfterCook(null)
+    setError(null)
+    setChecking(true)
+    const started = performance.now()
+    try {
+      const fresh = await request(specsFor(marked), undefined, marked.days.length)
+      const affected = affectedDays(marked, fresh, index, locks)
+      const later = marked.days.filter((d) => d.state === 'planned' && d.day_index > index).length
+      setAfterCook({
+        date: cookedDate,
+        fresh,
+        affected,
+        seconds: (performance.now() - started) / 1000,
+        daysChecked: later,
+      })
+      setAffectedNotes(
+        Object.fromEntries(
+          affected.map((day) => [
+            day.index,
+            day.newlyMissing.length > 0
+              ? `Cooking ${formatDay(cookedDate)} used up ${day.newlyMissing.join(', ')}, so you now need to buy ${day.newlyMissing.length === 1 ? 'it' : 'them'} for this day.`
+              : `Cooking ${formatDay(cookedDate)} means this day can no longer be cooked from your pantry.`,
+          ]),
+        ),
+      )
+    } catch {
+      setError(
+        'That meal was logged and your pantry updated, but the later days could not be re-checked just now.',
+      )
+    } finally {
+      setChecking(false)
+    }
+  }
+
+  const replanAffected = (): void => {
+    if (!plan || !afterCook) return
+    const open = afterCook.affected.filter((d) => !d.locked).map((d) => d.index)
+    if (open.length === 0) return
+    void replan({ kind: 'regenerate' }, specsFor(plan, { open }), recipesAt(plan, open))
+  }
+
+  const toggleChecked = (name: string): void =>
+    setChecked((current) =>
+      current.includes(name) ? current.filter((n) => n !== name) : [...current, name],
+    )
 
   const toggleLock = (index: number): void =>
     setLocks((current) =>
@@ -291,6 +382,23 @@ export function MealPlan() {
               </Ticket>
             )}
 
+            {afterCook && (
+              <AfterCookNotice
+                cookedDate={afterCook.date}
+                affected={afterCook.affected}
+                seconds={afterCook.seconds}
+                daysChecked={afterCook.daysChecked}
+                busy={busy}
+                onUpdateList={() => {
+                  setPlan(afterCook.fresh)
+                  setAfterCook(null)
+                  setAffectedNotes({})
+                }}
+                onReplan={replanAffected}
+                onDismiss={() => setAfterCook(null)}
+              />
+            )}
+
             <Ticket padding="compact">
               <p className="text-body-lg text-ink-900" data-testid="plan-range">
                 <strong>{formatDay(plan.start_date)}</strong> to <strong>{formatDay(last)}</strong>
@@ -333,6 +441,14 @@ export function MealPlan() {
                   onSwap={() => swapDay(day.day_index)}
                   onRemove={() => removeDay(day.day_index)}
                   onAddBack={() => addBackDay(day.day_index)}
+                  cooked={cooked[String(day.day_index)]}
+                  onCooked={(response, rating) =>
+                    void handleCooked(day.day_index, response, rating)
+                  }
+                  affectedNote={affectedNotes[day.day_index]}
+                  idempotencyKey={`plan:${plan.start_date}:${day.day_index}:${
+                    day.state === 'off' ? 'off' : (day.recipe_id ?? 'none')
+                  }`}
                 />
               ))}
             </div>
@@ -370,29 +486,17 @@ export function MealPlan() {
               </dl>
             </div>
 
-            {plan.grocery_list && plan.grocery_list.sections.length > 0 && (
-              <div>
-                <h2 className="text-heading text-ink-900">Consolidated grocery list</h2>
-                {/* Same section-grouping GroceryList.tsx itself uses — reused directly, not a second aggregator. */}
-                <div className="mt-2 flex flex-col gap-4">
-                  {plan.grocery_list.sections.map((section) => (
-                    <Ticket key={section.section}>
-                      <h3 className="text-heading capitalize text-ink-900">{section.section}</h3>
-                      <ul className="mt-2 flex flex-col divide-y divide-ink-900/10">
-                        {section.items.map((item) => (
-                          <GroceryItemRow
-                            key={item.name}
-                            item={item}
-                            checked={false}
-                            onToggle={() => {}}
-                          />
-                        ))}
-                      </ul>
-                    </Ticket>
-                  ))}
-                </div>
-              </div>
-            )}
+            <SharedIngredients
+              shared={plan.shared_ingredients}
+              purchasesSaved={plan.purchases_saved}
+            />
+
+            <PlanShoppingList
+              list={plan.grocery_list}
+              alreadyHave={plan.already_have}
+              checked={checked}
+              onToggle={toggleChecked}
+            />
           </div>
         )}
       </div>

@@ -299,6 +299,9 @@ def _assignments(
                     and previous.cuisine == candidate.cuisine
                 ),
                 locked=day_index in fixed,
+                matched_ingredient_names=candidate.matched_ingredient_names,
+                matched_recipe_names=candidate.matched_recipe_names,
+                covered_ingredients=candidate.covered_ingredients,
                 expiring_days_remaining={
                     n: candidate.expiring_days_remaining[n]
                     for n in sorted(uses)

@@ -119,6 +119,8 @@ export interface GroceryListItem {
   verify_note: string | null
   // Set when the pantry already covers this line by a substitute or a less specific item.
   covered_note?: string | null
+  /** The plan days (YYYY-MM-DD) this line serves; empty or absent outside a dated plan. */
+  needed_on?: string[]
   checked: boolean
 }
 

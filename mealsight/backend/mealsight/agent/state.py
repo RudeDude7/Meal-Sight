@@ -70,6 +70,9 @@ class MealSightState(TypedDict):
     # deducts anything from the pantry (see its own module docstring);
     # this is display data only.
     matched_ingredients: NotRequired[list[dict[str, Any]]]
+    # Is there enough of what the pantry has, at the servings being cooked (mealsight.pantry.sufficiency)? A
+    # display signal: nothing in matching or ranking reads it.
+    sufficiency: NotRequired[dict[str, Any]]
 
     # Set by search_recipes: total_matched is recipe_engine's own count
     # (which can exceed len(recipe_candidates) once max_results caps the

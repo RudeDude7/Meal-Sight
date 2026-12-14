@@ -13,6 +13,13 @@ interface CookThisProps {
   defaultServings: number
   /** Used only to describe a preference-score change in plain language, if one happened. */
   cuisine: string | null
+  /**
+   * A key that is the same for the same real cooking event, so a second click, a retry or a re-render is a replay
+   * and never a second deduction. Omitted, the server derives one from the recipe and a 30-second window.
+   */
+  idempotencyKey?: string
+  /** Called once, with the server's response, when the cook was logged. */
+  onCooked?: (response: CookResponse, rating: number | null) => void
 }
 
 type Status = 'form' | 'submitting' | 'success' | 'error'
@@ -40,7 +47,13 @@ function preferenceChangeText(
  * really was logged, whether this is the first time this endpoint
  * computed that or the second time it replayed the first answer.
  */
-export function CookThis({ recipeId, defaultServings, cuisine }: CookThisProps) {
+export function CookThis({
+  recipeId,
+  defaultServings,
+  cuisine,
+  idempotencyKey,
+  onCooked,
+}: CookThisProps) {
   const [servings, setServings] = useState(defaultServings)
   const [rating, setRating] = useState<number | null>(null)
   const [status, setStatus] = useState<Status>('form')
@@ -55,9 +68,11 @@ export function CookThis({ recipeId, defaultServings, cuisine }: CookThisProps) 
         recipe_id: recipeId,
         servings_made: servings,
         rating,
+        ...(idempotencyKey ? { idempotency_key: idempotencyKey } : {}),
       })
       setResponse(result)
       setStatus('success')
+      onCooked?.(result, rating)
     } catch (err) {
       setError(err instanceof ApiError ? err.message : 'Could not log this as cooked.')
       setStatus('error')

@@ -1,7 +1,9 @@
 import { beforeEach, describe, expect, it } from 'vitest'
 
 import {
+  affectedDays,
   loadStoredPlan,
+  markCooked,
   PLAN_STORAGE_KEY,
   planDrift,
   recipesAt,
@@ -46,6 +48,9 @@ function plan(days: MealPlanDay[], extra: Partial<MealPlanResult> = {}): MealPla
     timezone: 'UTC',
     pantry_fingerprint: 'aaa',
     pantry_size: 4,
+    shared_ingredients: [],
+    purchases_saved: 0,
+    already_have: [],
     grocery_list: null,
     total_distinct_ingredients: 3,
     shared_ingredient_count: 0,
@@ -129,7 +134,7 @@ describe('storage', () => {
   const settings = settingsFromProfile(EMPTY_PROFILE, '2026-12-15')
 
   it('a saved plan comes back with its locks and settings', () => {
-    saveStoredPlan({ savedAt: 'now', settings, plan: five, locks: [0, 3] })
+    saveStoredPlan({ savedAt: 'now', settings, plan: five, locks: [0, 3], cooked: {}, checked: [] })
     const back = loadStoredPlan()
     expect(back?.locks).toEqual([0, 3])
     expect(back?.plan.days).toHaveLength(5)
@@ -180,5 +185,138 @@ describe('planDrift', () => {
 
   it('is quiet when nothing changed', () => {
     expect(planDrift(five, five)).toMatchObject({ pantryChanged: false, removedRecipes: [] })
+  })
+})
+
+describe('cooking a planned day', () => {
+  it('markCooked turns that one day into a cooked day and leaves the rest', () => {
+    const marked = markCooked(five, 1)
+    expect(marked.days.map((d) => d.state)).toEqual([
+      'planned',
+      'done',
+      'planned',
+      'planned',
+      'planned',
+    ])
+    expect(marked.days[1]).toMatchObject({ recipe_id: 'r1', locked: true, date: '2026-12-16' })
+  })
+
+  it('a cooked day is kept as done, never re-chosen, whatever else changes', () => {
+    const specs = swapSpecs(markCooked(five, 1), 3)
+    expect(specs.map((s) => s.state)).toEqual(['locked', 'done', 'locked', 'open', 'locked'])
+    expect(specs[1]).toMatchObject({ recipe_id: 'r1' })
+    expect(regenerateSpecs(markCooked(five, 1), []).map((s) => s.state)).toEqual([
+      'open',
+      'done',
+      'open',
+      'open',
+      'open',
+    ])
+  })
+})
+
+describe('affectedDays', () => {
+  const before = plan([0, 1, 2, 3, 4].map((i) => planned(i)))
+  const withMissing = (changes: Record<number, Partial<PlannedDay>>): MealPlanResult =>
+    plan(
+      before.days.map((d) =>
+        d.state === 'planned' && changes[d.day_index] ? { ...d, ...changes[d.day_index] } : d,
+      ),
+    )
+
+  it('finds the later days that now have to buy something', () => {
+    const after = withMissing({
+      2: { missing_ingredient_names: ['egg'] },
+      3: { missing_ingredient_names: ['egg', 'milk'] },
+    })
+    const found = affectedDays(before, after, 0, [])
+    expect(found.map((d) => [d.index, d.newlyMissing])).toEqual([
+      [2, ['egg']],
+      [3, ['egg', 'milk']],
+    ])
+  })
+
+  it('does not look at the cooked day or anything before it', () => {
+    const after = withMissing({
+      0: { missing_ingredient_names: ['x'] },
+      1: { missing_ingredient_names: ['x'] },
+    })
+    expect(affectedDays(before, after, 1, [])).toEqual([])
+  })
+
+  it('does not count what the day was already missing', () => {
+    const was = plan(
+      before.days.map((d) =>
+        d.day_index === 2 && d.state === 'planned'
+          ? { ...d, missing_ingredient_names: ['egg'] }
+          : d,
+      ),
+    )
+    expect(affectedDays(was, was, 0, [])).toEqual([])
+  })
+
+  it('sees a day that could be cooked and no longer can be, even with nothing new to buy', () => {
+    const after = withMissing({ 4: { can_cook: false } })
+    expect(affectedDays(before, after, 0, [])).toMatchObject([
+      { index: 4, nowUncookable: true, newlyMissing: [] },
+    ])
+  })
+
+  it('marks a locked day that broke, so a re-plan can leave it alone', () => {
+    const after = withMissing({
+      2: { missing_ingredient_names: ['egg'] },
+      3: { missing_ingredient_names: ['egg'] },
+    })
+    expect(affectedDays(before, after, 0, [3]).map((d) => [d.index, d.locked])).toEqual([
+      [2, false],
+      [3, true],
+    ])
+  })
+})
+
+describe('storage of cooked days and ticks', () => {
+  beforeEach(() => localStorage.clear())
+  const settings = settingsFromProfile(EMPTY_PROFILE, '2026-12-15')
+
+  it('keeps which meal a cooked day became, and what was ticked off', () => {
+    saveStoredPlan({
+      savedAt: 'now',
+      settings,
+      plan: markCooked(five, 1),
+      locks: [],
+      cooked: { '1': { meal_id: 42, cooked_at: '2026-12-16T12:00:00Z', rating: 4 } },
+      checked: ['egg'],
+    })
+    const back = loadStoredPlan()
+    expect(back?.cooked['1']).toEqual({ meal_id: 42, cooked_at: '2026-12-16T12:00:00Z', rating: 4 })
+    expect(back?.checked).toEqual(['egg'])
+    expect(back?.plan.days[1]?.state).toBe('done')
+  })
+
+  it('a plan saved before cooking existed loads with none, and without crashing on the new fields', () => {
+    const old = {
+      version: 1,
+      settings,
+      locks: [],
+      plan: { ...five, shared_ingredients: undefined, already_have: undefined },
+    }
+    localStorage.setItem(PLAN_STORAGE_KEY, JSON.stringify(old))
+    const back = loadStoredPlan()
+    expect(back?.cooked).toEqual({})
+    expect(back?.checked).toEqual([])
+    expect(back?.plan.shared_ingredients).toEqual([])
+    expect(back?.plan.already_have).toEqual([])
+  })
+
+  it('drops a malformed cooked record rather than half-using it', () => {
+    const bad = {
+      version: 1,
+      settings,
+      locks: [],
+      plan: five,
+      cooked: { '1': { meal_id: 'x' }, '2': { meal_id: 7, cooked_at: 't' } },
+    }
+    localStorage.setItem(PLAN_STORAGE_KEY, JSON.stringify(bad))
+    expect(Object.keys(loadStoredPlan()?.cooked ?? {})).toEqual(['2'])
   })
 })

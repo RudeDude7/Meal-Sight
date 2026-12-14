@@ -70,9 +70,12 @@ from mealsight.api.idempotency import derive_idempotency_key
 from mealsight.api.mcp_proxy import unwrap_mcp_result
 from mealsight.db import get_recipe_db
 from mealsight.matching.normalize import normalize_ingredient
-from mealsight.matching.synonyms import load_synonym_map
+from mealsight.matching.specificity import find_full_specificity_match
+from mealsight.matching.synonyms import load_synonym_map, resolve_canonical
 from mealsight.pantry.amounts import convert_to_package_unit
 from mealsight.pantry.density import density_g_per_ml
+from mealsight.pantry.sufficiency import scale_factor as servings_scale
+from mealsight.pantry.sufficiency import scaled_quantity
 from mealsight.pantry.unit_compat import is_discrete, units_comparable
 from mealsight.utils.logging import get_logger
 
@@ -98,9 +101,14 @@ def _validate_request(body: CookRequest) -> None:
 
 async def _candidate_ingredient_names(
     manager: MCPClientManager, body: CookRequest, pantry_items: list[dict[str, Any]]
-) -> list[str]:
+) -> list[tuple[str, str | None]]:
+    """(name, the recipe's own spelling of that line when the match knows it). A name the caller supplied
+    has no recipe spelling; a matched one carries it, so the exact recipe line is found even when
+    the matcher's canonical name ("all purpose flour") differs from what the recipe prints
+    ("Flour").
+    """
     if body.ingredients_used:
-        return body.ingredients_used
+        return [(name, None) for name in body.ingredients_used]
     match_result = unwrap_mcp_result(
         await manager.call_tool(
             "recipe_engine",
@@ -111,7 +119,11 @@ async def _candidate_ingredient_names(
             },
         )
     )
-    return [item["name"] for item in match_result.get("matched_items", []) if item.get("name")]
+    return [
+        (item["name"], item.get("recipe_name"))
+        for item in match_result.get("matched_items", [])
+        if item.get("name")
+    ]
 
 
 async def _deduct_pantry(
@@ -126,32 +138,44 @@ async def _deduct_pantry(
     try:
         pantry = unwrap_mcp_result(await manager.call_tool("pantry_manager", "get_pantry", {}))
         pantry_items = pantry.get("items", [])
-        pantry_by_name = {
-            normalize_ingredient(item["name"]): item for item in pantry_items if item.get("name")
-        }
-        pantry_names = set(pantry_by_name)
+        synonyms = await load_synonym_map(get_recipe_db())
+
+        def canonical(name: str) -> str:
+            """The matcher's own canonicalisation, so a line that MATCHED can also be deducted: "Flour" in a
+            recipe and "all purpose flour" in the pantry are one ingredient here, as they are there."""
+            return resolve_canonical(normalize_ingredient(name), synonyms)
+
+        pantry_by_name = {canonical(item["name"]): item for item in pantry_items if item.get("name")}
 
         candidate_names = await _candidate_ingredient_names(manager, body, pantry_items)
 
-        recipe_index = {
-            normalize_ingredient(ingredient["name"]): ingredient
-            for ingredient in recipe.get("ingredients", [])
-            if ingredient.get("name")
+        recipe_lines = [ing for ing in recipe.get("ingredients", []) if ing.get("name")]
+        recipe_index = {canonical(ingredient["name"]): ingredient for ingredient in recipe_lines}
+        # By the recipe's own spelling too: it picks the exact line the sufficiency display checked.
+        recipe_by_spelling = {
+            normalize_ingredient(ingredient["name"]): ingredient for ingredient in recipe_lines
         }
-        servings_base = recipe.get("servings_base") or body.servings_made
-        scale_factor = (body.servings_made / servings_base) if servings_base else 1.0
+        # The same scaling the sufficiency display uses (mealsight.pantry.sufficiency), so a line shown as
+        # enough cannot come up short here.
+        scale_factor = servings_scale(body.servings_made, recipe.get("servings_base"))
 
         pantry_unit_by_name = {key: item.get("unit") for key, item in pantry_by_name.items()}
-        synonyms = await load_synonym_map(get_recipe_db())
         to_remove: list[dict[str, Any]] = []
-        for name in candidate_names:
-            key = normalize_ingredient(name)
-            recipe_ingredient = recipe_index.get(key)
+        for name, spelling in candidate_names:
+            key = canonical(name)
+            recipe_ingredient = (
+                recipe_by_spelling.get(normalize_ingredient(spelling)) if spelling else None
+            ) or recipe_index.get(key)
             if recipe_ingredient is None:
                 # Never deduct something the recipe did not use.
                 skipped.append({"name": name, "reason": "not_in_recipe"})
                 continue
-            if key not in pantry_names:
+            # The pantry row the match used: the exact ingredient, else a more specific one ("chicken thigh"
+            # for a recipe that says "chicken"), the same rule the matcher applies.
+            row_key = (
+                key if key in pantry_by_name else find_full_specificity_match(key, frozenset(pantry_by_name))
+            )
+            if row_key is None:
                 # Never deduct an item the pantry does not have.
                 skipped.append({"name": name, "reason": "not_in_pantry"})
                 continue
@@ -159,12 +183,15 @@ async def _deduct_pantry(
             if quantity is None:
                 skipped.append({"name": name, "reason": "quantity_unknown"})
                 continue
-            needed = round(quantity * scale_factor, 4)
-            pantry_item = pantry_by_name[key]
+            needed = scaled_quantity(quantity, scale_factor)
+            pantry_item = pantry_by_name[row_key]
+            # What remove_items is told to take from: the recipe's spelling when it IS the pantry's
+            # ingredient, the pantry row's own name when the match was to a more specific one.
+            target_name = recipe_ingredient["name"] if row_key == key else pantry_item["name"]
             if pantry_item.get("package_amount") is not None:
                 # A packaged item with a stated amount: draw from what is left, in grams or millilitres.
                 package_unit = pantry_item["package_unit"]
-                recipe_name_ = recipe_ingredient["name"]
+                recipe_name_ = target_name
                 drawn = convert_to_package_unit(
                     needed,
                     recipe_ingredient.get("unit"),
@@ -211,7 +238,7 @@ async def _deduct_pantry(
             if is_discrete(recipe_ingredient.get("unit")):
                 # You cannot use half an egg and put the rest back: a countable item loses a whole one.
                 needed = float(math.ceil(round(needed, 6)))
-            to_remove.append({"name": recipe_ingredient["name"], "quantity_used": needed})
+            to_remove.append({"name": target_name, "quantity_used": needed})
 
         if to_remove:
             removal = unwrap_mcp_result(
@@ -222,7 +249,7 @@ async def _deduct_pantry(
                 )
             )
             for detail in removal.get("details", []):
-                detail_key = normalize_ingredient(detail.get("name") or "")
+                detail_key = canonical(detail.get("name") or "")
                 if detail.get("amount_unit"):
                     taken = detail.get("amount_removed", 0.0)
                     left = detail.get("amount_remaining", 0.0)
@@ -250,7 +277,7 @@ async def _deduct_pantry(
                         "quantity_removed": quantity_removed,
                         "quantity_requested": detail.get("quantity_requested", quantity_removed),
                         "short_by": detail.get("discrepancy", 0.0),
-                        "unit": pantry_unit_by_name.get(normalize_ingredient(detail.get("name") or "")),
+                        "unit": pantry_unit_by_name.get(canonical(detail.get("name") or "")),
                     }
                 )
         return deducted, skipped, None

@@ -7,17 +7,30 @@ from typing import Literal
 from pydantic import BaseModel, ConfigDict, Field
 
 
+class CoveredIngredient(BaseModel):
+    """A recipe line the pantry covers only by a substitute or a less specific form: still something to see on
+    the shopping list (with the note), but not missing outright."""
+
+    model_config = ConfigDict(frozen=True)
+
+    name: str
+    importance: str
+    note: str
+
+
 class PlanDaySpec(BaseModel):
     """What the user has said about one calendar day of a plan.
 
 open: the scheduler chooses (or re-chooses) it. locked: keep exactly this recipe. off: nothing is
-    cooked that day (eating out, away). recipe_name only rides along so a locked recipe that no
+    cooked that day (eating out, away). done: already cooked: the recipe still counts as used (no repeat,
+    protein cap, cuisine adjacency) but asks nothing more of the pantry or the shopping list.
+    recipe_name only rides along so a locked recipe that no
     longer exists can still be named to the user.
     """
 
     model_config = ConfigDict(frozen=True)
 
-    state: Literal["open", "locked", "off"] = "open"
+    state: Literal["open", "locked", "off", "done"] = "open"
     recipe_id: str | None = None
     recipe_name: str | None = None
 
@@ -59,6 +72,11 @@ class PlanCandidate(BaseModel):
     # Tuesday" means a plan day after Tuesday does not get credit for it. Empty (the default) means
     # "no dates known": always usable.
     expiring_days_remaining: dict[str, int] = Field(default_factory=dict)
+    # Recipe lines the pantry already has (matched), and ones it only covers by a substitute.
+    matched_ingredient_names: list[str] = Field(default_factory=list)
+    # canonical matched name -> the recipe's own spelling of that line (to find its quantity)
+    matched_recipe_names: dict[str, str] = Field(default_factory=dict)
+    covered_ingredients: list[CoveredIngredient] = Field(default_factory=list)
 
 
 class DayAssignment(BaseModel):
@@ -88,6 +106,10 @@ class DayAssignment(BaseModel):
     # The expiring ingredients this day uses, mapped to days from today until each expires, so a caller can
     # turn them into dates ("spinach, expires Tue Dec 16").
     expiring_days_remaining: dict[str, int] = Field(default_factory=dict)
+    matched_ingredient_names: list[str] = Field(default_factory=list)
+    # canonical matched name -> the recipe's own spelling of that line (to find its quantity)
+    matched_recipe_names: dict[str, str] = Field(default_factory=dict)
+    covered_ingredients: list[CoveredIngredient] = Field(default_factory=list)
 
 
 class ScheduleResult(BaseModel):

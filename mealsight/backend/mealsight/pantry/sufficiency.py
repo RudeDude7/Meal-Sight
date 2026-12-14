@@ -1,0 +1,223 @@
+"""Is there ENOUGH of what the pantry has? A display signal, computed after matching. It never gates
+anything.
+
+The matcher decides whether an ingredient is PRESENT. It cannot say that one egg does not cover a
+recipe that calls for three. This module takes a finished match, the recipe's own lines and the
+pantry's rows, and reports, for every line the pantry matched, one of:
+
+    sufficient   the pantry holds at least what cooking would take off it
+    short        it holds less ("Eggs: have 1 of 3")
+    not_checked  it cannot be said: the pantry counts it in containers with no amount entered ("1 jar"), the
+                 recipe gives no amount, or the two are counted in things that do not compare
+
+THE QUANTITIES ARE THE DEDUCTION'S. A recipe shown as sufficient must not come up short when cooked,
+so this uses the same arithmetic POST /api/cook uses: the same scale factor (servings made over the
+recipe's base), a countable item rounded UP to a whole one, a packaged item with a stated amount
+converted to g or ml with the same density table and compared with what is left, and the same rule
+for when two units can be subtracted at all (pantry.unit_compat). Where the deduction would skip a
+line (a unit mismatch, no density), this says "not checked" and does not guess. "Short" is exactly
+"the deduction would clamp and report a shortfall".
+
+IT DOES NOT CHANGE can_cook, THE SCORE, OR ANY THRESHOLD. Only about a fifth of lines can be checked
+on a pantry where nobody has entered container amounts, so blocking the measurably short recipe
+while a dozen unmeasurable ones pass would be arbitrary. The user is shown what is known and what is
+not, and judges.
+
+Pure: no database, no model, no network.
+"""
+
+from __future__ import annotations
+
+import math
+from collections.abc import Mapping, Sequence
+from typing import Any, Literal
+
+from pydantic import BaseModel, ConfigDict
+
+from mealsight.matching.normalize import normalize_ingredient
+from mealsight.matching.specificity import find_full_specificity_match
+from mealsight.pantry.amounts import convert_to_package_unit
+from mealsight.pantry.density import density_g_per_ml
+from mealsight.pantry.unit_compat import is_discrete, units_comparable
+
+Status = Literal["sufficient", "short", "not_checked"]
+
+
+class LineCheck(BaseModel):
+    """One matched recipe line, checked."""
+
+    model_config = ConfigDict(frozen=True)
+
+    name: str
+    importance: str
+    status: Status
+    need: float | None = None
+    have: float | None = None
+    unit: str | None = None
+    # status "short": "Eggs: have 1 of 3". status "not_checked": why, in a few words.
+    note: str | None = None
+
+
+class Sufficiency(BaseModel):
+    """What was checked for one recipe at one serving count."""
+
+    model_config = ConfigDict(frozen=True)
+
+    servings: int
+    checked_count: int
+    not_checked_count: int
+    short: list[LineCheck]
+    not_checked: list[LineCheck]
+
+
+def scale_factor(servings: int, servings_base: int | float | None) -> float:
+    """What the deduction multiplies a recipe's quantities by: servings made over the recipe's base."""
+    base = servings_base or servings
+    return servings / base if base else 1.0
+
+
+def scaled_quantity(quantity: float, factor: float) -> float:
+    """A recipe quantity at the chosen servings, as the deduction rounds it."""
+    return round(quantity * factor, 4)
+
+
+def _number(value: float) -> str:
+    return str(int(value)) if float(value).is_integer() else f"{value:.1f}".rstrip("0").rstrip(".")
+
+
+def _have_of(have: float, need: float, unit: str | None) -> str:
+    suffix = f" {unit}" if unit else ""
+    return f"have {_number(have)}{suffix} of {_number(need)}{suffix}"
+
+
+def _row_for(canonical: str, rows: Mapping[str, Mapping[str, Any]]) -> Mapping[str, Any] | None:
+    if canonical in rows:
+        return rows[canonical]
+    specific = find_full_specificity_match(canonical, frozenset(rows))
+    return rows.get(specific) if specific else None
+
+
+def _check_one(
+    display: str,
+    importance: str,
+    quantity: float | None,
+    unit: str | None,
+    canonical: str,
+    row: Mapping[str, Any],
+    factor: float,
+) -> LineCheck:
+    def not_checked(why: str) -> LineCheck:
+        return LineCheck(name=display, importance=importance, status="not_checked", note=why)
+
+    if quantity is None:
+        return not_checked("the recipe gives no amount")
+    needed = scaled_quantity(quantity, factor)
+
+    package_amount, package_unit, remaining = (
+        row.get("package_amount"),
+        row.get("package_unit"),
+        row.get("remaining_amount"),
+    )
+    if package_amount is not None and remaining is not None and package_unit in ("g", "ml"):
+        # A packaged item with a stated amount: what cooking would draw, converted exactly as the cook does.
+        drawn = convert_to_package_unit(needed, unit, package_unit, lambda: density_g_per_ml(canonical, {}))
+        if drawn is None:
+            return not_checked("its amount cannot be converted to the recipe's unit")
+        drawn = round(drawn, 2)
+        have = float(remaining)
+        status: Status = "sufficient" if have >= drawn else "short"
+        note = _have_of(have, drawn, package_unit) if status == "short" else None
+        return LineCheck(
+            name=display,
+            importance=importance,
+            status=status,
+            need=drawn,
+            have=have,
+            unit=package_unit,
+            note=f"{display}: {note}" if note else None,
+        )
+
+    held = row.get("quantity")
+    if held is None:
+        return not_checked("no quantity is recorded in the pantry")
+    if not units_comparable(unit, row.get("unit")):
+        pantry_unit = row.get("unit")
+        if pantry_unit and not is_discrete(pantry_unit):
+            return not_checked(f"the pantry holds it as {_number(held)} {pantry_unit} with no amount entered")
+        return not_checked("the pantry and the recipe count it in different things")
+    if is_discrete(unit):
+        needed = float(math.ceil(round(needed, 6)))  # half an egg is a whole egg, as at the stove
+    have = float(held)
+    short = have < needed
+    shown_unit = None if is_discrete(unit) else row.get("unit")
+    return LineCheck(
+        name=display,
+        importance=importance,
+        status="short" if short else "sufficient",
+        need=needed,
+        have=have,
+        unit=shown_unit,
+        note=f"{display}: {_have_of(have, needed, shown_unit)}" if short else None,
+    )
+
+
+def check_sufficiency(
+    recipe_lines: Sequence[Mapping[str, Any]],
+    matched_items: Sequence[Mapping[str, Any]],
+    pantry_rows: Sequence[Mapping[str, Any]],
+    *,
+    servings: int,
+    servings_base: int | float | None,
+) -> Sufficiency:
+    """Check every line the pantry matched, at `servings`.
+
+    recipe_lines are the recipe's own lines (name, quantity, unit, importance). matched_items are the
+        match's matched items (name = canonical, recipe_name = the recipe's own spelling when known).
+        pantry_rows are the pantry's rows (name, quantity, unit, and package_amount / package_unit /
+        remaining_amount when tracked). A matched line that has no pantry row (it was matched by a
+        ticked, hypothetical ingredient) is not counted: there is nothing in the pantry to check.
+    """
+    factor = scale_factor(servings, servings_base)
+    rows = {str(r["name"]): r for r in pantry_rows if r.get("name")}
+    by_line: dict[str, Mapping[str, Any]] = {}
+    for line in recipe_lines:
+        if line.get("name"):
+            by_line[normalize_ingredient(str(line["name"]))] = (
+                line  # last wins, as the deduction's index does
+            )
+    short: list[LineCheck] = []
+    not_checked: list[LineCheck] = []
+    checked = 0
+    for item in matched_items:
+        canonical = str(item.get("name") or "")
+        raw_name = str(item.get("recipe_name") or "")
+        found = by_line.get(normalize_ingredient(raw_name)) if raw_name else None
+        if found is None:
+            found = by_line.get(normalize_ingredient(canonical))
+        row = _row_for(canonical, rows)
+        if found is None or row is None:
+            continue
+        line = found
+        display = str(line["name"])
+        result = _check_one(
+            display,
+            str(line.get("importance") or item.get("importance") or "important"),
+            line.get("quantity"),
+            line.get("unit"),
+            canonical,
+            row,
+            factor,
+        )
+        if result.status == "not_checked":
+            not_checked.append(result)
+        else:
+            checked += 1
+            if result.status == "short":
+                short.append(result)
+    return Sufficiency(
+        servings=servings,
+        checked_count=checked,
+        not_checked_count=len(not_checked),
+        short=short,
+        not_checked=not_checked,
+    )

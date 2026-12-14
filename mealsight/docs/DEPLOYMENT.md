@@ -28,7 +28,7 @@ suggests.
   unset it behaves as before (port 7860, first `/health` at 7.0 s).
 - Keys are passed only as environment variables; the image has no `.env` and no key. The recipe database is built at
   image build time. The pantry is loaded from the fixture when the container starts (90 rows; content hash
-  `f23f3314d453`), not at build time, so it is never older than the container.
+  `25a1ce931d91`, see docs/CI.md for the equivalence with the baseline's recorded hash), not at build time, so it is never older than the container.
 
 ## How it is put together
 

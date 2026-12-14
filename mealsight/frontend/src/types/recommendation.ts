@@ -11,6 +11,7 @@
 import type { ScaledRecipe, SubstitutionResult } from '@/types/recipe'
 import type { GroceryList } from '@/types/pantry'
 import type { NutritionResult } from '@/types/recipe'
+import type { Sufficiency } from '@/types/sufficiency'
 
 /** What POST /api/recommend returns immediately (202 Accepted). */
 export interface RecommendationAccepted {
@@ -154,6 +155,8 @@ export interface RecommendationResult {
   processing_trace?: ProcessingTraceEntry[]
   stream_messages?: string[]
   matched_ingredients?: MatchedIngredient[]
+  /** Is there enough of what you have, at the servings being cooked? Display only. */
+  sufficiency?: Sufficiency
   /**
    * One entry per still-missing ingredient that had a real
    * find_substitutions lookup succeed — only present on the cookable
@@ -204,6 +207,7 @@ export interface ExploreRecipe {
   can_cook: boolean
   still_missing: string[]
   newly_cookable: boolean
+  sufficiency?: Sufficiency | null
 }
 
 export interface ExploreResult {

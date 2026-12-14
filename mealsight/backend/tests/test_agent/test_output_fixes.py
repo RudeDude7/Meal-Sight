@@ -112,3 +112,76 @@ def test_unified_request_is_in_the_api_result_as_plain_json() -> None:
     assert result["unified_request"]["dietary_restrictions"] == ["vegetarian"]  # type: ignore[index]
     assert result["unified_request"]["protein_preference"] == "tofu"  # type: ignore[index]
     assert result["final_response"] == "ok"
+
+
+# --------------------------------------------------------------------
+# is there enough of what the pantry has: shown, never a gate
+# --------------------------------------------------------------------
+
+
+async def _sufficiency_run(pantry_items: list[dict[str, Any]] | None) -> dict:
+    detail = _recipe_detail(
+        servings_base=4,
+        ingredients=[
+            {"name": "Eggs", "quantity": 3, "unit": None, "importance": "critical"},
+            {"name": "Salt", "quantity": None, "unit": "tsp", "importance": "optional"},
+        ],
+    )
+    mcp = FakeMCP(
+        {
+            ("recipe_engine", "get_recipe"): ToolCallResult(success=True, data=detail),
+            ("recipe_engine", "scale_recipe"): ToolCallResult(success=True, data=_scaled_recipe()),
+            ("pantry_manager", "create_grocery_list"): ToolCallResult(success=True, data=_grocery_list()),
+        }
+    )
+    state: dict[str, Any] = {
+        "top_recommendation": {"available": True, "recipe_id": "r1", "overall_summary": "Good pick."},
+        "matched_recipes": [
+            {
+                "recipe_id": "r1",
+                "name": "Test Recipe",
+                "match_score": 1.0,
+                "can_cook": True,
+                "matched_items": [
+                    {"name": "egg", "importance": "critical", "recipe_name": "Eggs"},
+                    {"name": "salt", "importance": "optional", "recipe_name": "Salt"},
+                ],
+                "missing_items": [],
+                "substitutable_items": [],
+            }
+        ],
+        "unified_request": _unified(servings=4),
+        "stream_messages": [],
+    }
+    if pantry_items is not None:
+        state["pantry_items"] = pantry_items
+    return await generate_output(state, _runtime(mcp))  # type: ignore[arg-type]
+
+
+async def test_the_recommendation_lists_a_short_line_and_counts_what_was_not_checked() -> None:
+    result = await _sufficiency_run(
+        [{"name": "egg", "quantity": 1, "unit": None}, {"name": "salt", "quantity": 1, "unit": "container"}]
+    )
+
+    sufficiency = result["sufficiency"]
+    assert [s["note"] for s in sufficiency["short"]] == ["Eggs: have 1 of 3"]
+    assert (sufficiency["checked_count"], sufficiency["not_checked_count"]) == (1, 1)
+    assert sufficiency["servings"] == 4
+
+
+async def test_it_is_display_only_the_recommendation_itself_is_identical_with_or_without_it() -> None:
+    short = await _sufficiency_run([{"name": "egg", "quantity": 1, "unit": None}])
+    unchecked = await _sufficiency_run(None)
+
+    assert short["sufficiency"]["short"]  # short ...
+    assert short["final_response"] == unchecked["final_response"]  # ... and the recommendation is unchanged
+
+
+async def test_without_a_pantry_read_there_is_no_claim_either_way() -> None:
+    assert "sufficiency" not in await _sufficiency_run(None)
+
+
+def test_the_signal_reaches_the_api_result() -> None:
+    state: dict[str, Any] = {"sufficiency": {"servings": 2, "short": [], "checked_count": 0}}
+
+    assert _serialize_result(state)["sufficiency"]["servings"] == 2  # type: ignore[arg-type]

@@ -191,7 +191,23 @@ def compare(
     ran_pantry_dependent = any(
         n in by_name and (not only or _short(n) in only or n in only) for n in pantry_dims
     )
-    if expected and actual != expected:
+    equivalent = next(
+        (
+            e
+            for e in baseline.get("provenance", {}).get("pantry_content_equivalents", [])
+            if actual is not None and e.get("sha256") == actual
+        ),
+        None,
+    )
+    if expected and actual != expected and equivalent is not None:
+        # A pantry hash the baseline's own record names as equivalent, with what differs and the evidence that
+        # it does not move the measurements. Said out loud in the report, never silently accepted; any OTHER
+        # hash still goes through the checks below.
+        notes.append(
+            f"pantry content: {actual} is a recorded equivalent of the baseline's {expected} "
+            f"({equivalent.get('difference')}; {equivalent.get('effect')}). Accepted."
+        )
+    elif expected and actual != expected:
         line = (
             f"pantry content: baseline {expected} ({baseline['provenance'].get('pantry_rows')} rows) -> "
             f"scorecard {actual} ({pantry.get('rows_at_run_start')} rows"
@@ -259,6 +275,11 @@ def build_baseline_update(scorecard: dict[str, Any], baseline: dict[str, Any], r
         g: scorecard.get(g, {})
         for g in ("model_ids", "prompt_versions", "component_versions", "data_versions")
     }
+    # Recorded equivalents are a standing statement about the baseline, not about one run: a refresh
+    # keeps them.
+    kept = (baseline.get("provenance") or {}).get("pantry_content_equivalents")
+    if kept:
+        new["provenance"]["pantry_content_equivalents"] = kept
     pantry = scorecard.get("pantry") or {}
     new["provenance"]["pantry_fixture_sha256"] = pantry.get("fixture_sha256")
     new["provenance"]["pantry_content_sha256"] = pantry.get("pantry_content_sha256")

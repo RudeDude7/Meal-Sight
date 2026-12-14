@@ -228,3 +228,56 @@ def test_the_matcher_gate_does_not_need_a_pantry() -> None:
     report = compare(absent, BASELINE, only={"dimension3"}, strict_data=True)
     assert report.passed
     assert any("pantry content" in n for n in report.notes)
+
+
+# --------------------------------------------------------------------
+# a pantry hash the baseline names as an equivalent, and one it does not
+# --------------------------------------------------------------------
+
+EQUIVALENT = "25a1ce931d91"
+
+
+def test_the_committed_baseline_records_the_one_known_equivalent_pantry_with_its_evidence() -> None:
+    (entry,) = BASELINE["provenance"]["pantry_content_equivalents"]
+    assert entry["sha256"] == EQUIVALENT and entry["since_commit"] == "91b77c4"
+    assert {"difference", "effect", "why_not_rerecorded", "verified"} <= set(entry)
+
+
+def test_a_recorded_equivalent_pantry_is_accepted_out_loud_even_for_the_pantry_dependent_dimensions() -> None:
+    sc = _scorecard()
+    sc["pantry"]["pantry_content_sha256"] = EQUIVALENT
+
+    report = compare(sc, BASELINE, strict_data=True)
+
+    assert report.passed
+    note = next(n for n in report.notes if "pantry content" in n)
+    assert "recorded equivalent" in note and "or corn" in note and "Accepted" in note
+
+
+def test_any_other_pantry_hash_still_fails_strictly_and_a_note_is_not_an_acceptance() -> None:
+    sc = _scorecard()
+    sc["pantry"]["pantry_content_sha256"] = "123456789abc"
+
+    assert not compare(sc, BASELINE, strict_data=True).passed
+    assert not any("recorded equivalent" in n for n in compare(sc, BASELINE).notes)
+
+
+def test_a_baseline_with_no_equivalents_accepts_nothing() -> None:
+    bare = copy.deepcopy(BASELINE)
+    del bare["provenance"]["pantry_content_equivalents"]
+    sc = _scorecard()
+    sc["pantry"]["pantry_content_sha256"] = EQUIVALENT
+
+    assert not compare(sc, bare, strict_data=True).passed
+
+
+def test_refreshing_the_baseline_keeps_the_recorded_equivalents() -> None:
+    sc = _scorecard()
+    sc["pantry"] = {"fixture_sha256": "fx", "pantry_content_sha256": "pc", "rows_at_run_start": 90}
+
+    updated = build_baseline_update(sc, BASELINE, "test refresh")
+
+    assert (
+        updated["provenance"]["pantry_content_equivalents"]
+        == BASELINE["provenance"]["pantry_content_equivalents"]
+    )

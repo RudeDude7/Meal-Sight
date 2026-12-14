@@ -307,3 +307,56 @@ async def test_flour_keeps_its_staple_flag_after_synonym_resolution(pantry_db: D
     item = next(i for section in result.sections for i in section.items)
     assert item.name == "all purpose flour"
     assert item.is_staple is True and item.verify_note is not None
+
+
+async def test_a_dated_list_says_which_days_each_line_serves(pantry_db: Database) -> None:
+    await _seed_shelf_life(pantry_db)
+
+    def entry(recipe_id: str, name: str, day: str) -> RecipeMissingIngredients:
+        return RecipeMissingIngredients(
+            recipe_id=recipe_id,
+            recipe_name=name,
+            day=day,
+            missing_ingredients=[
+                MissingIngredientInput(name="garlic", quantity=None, unit=None, importance="important")
+            ],
+        )
+
+    result = await create_grocery_list(
+        [entry("1", "Monday dish", "2026-12-15"), entry("2", "Friday dish", "2026-12-19")],
+        pantry_db=pantry_db,
+        synonym_map={},
+    )
+
+    item = next(i for section in result.sections for i in section.items)
+    assert item.needed_on == ["2026-12-15", "2026-12-19"]
+    assert item.needed_for == ["Monday dish", "Friday dish"]
+
+
+async def test_an_undated_list_has_no_days(pantry_db: Database) -> None:
+    await _seed_shelf_life(pantry_db)
+    recipe = _recipe(
+        "1", "A", [MissingIngredientInput(name="garlic", quantity=None, unit=None, importance="important")]
+    )
+
+    result = await create_grocery_list([recipe], pantry_db=pantry_db, synonym_map={})
+
+    assert next(i for s in result.sections for i in s.items).needed_on == []
+
+
+async def test_a_list_built_without_persisting_writes_nothing_and_does_not_become_the_active_list(
+    pantry_db: Database,
+) -> None:
+    await _seed_shelf_life(pantry_db)
+    line = MissingIngredientInput(name="garlic", quantity=None, unit=None, importance="important")
+    first = await create_grocery_list([_recipe("1", "A", [line])], pantry_db=pantry_db, synonym_map={})
+
+    plan = await create_grocery_list(
+        [_recipe("2", "Plan", [line])], pantry_db=pantry_db, synonym_map={}, persist=False
+    )
+
+    assert (plan.id, plan.status) == (0, "plan")
+    active = await get_grocery_list(pantry_db=pantry_db)
+    assert active is not None and active.id == first.id  # the recommendation's list is still the active one
+    count = await pantry_db.fetch_one("SELECT COUNT(*) AS n FROM grocery_lists")
+    assert count is not None and count["n"] == 1

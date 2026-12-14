@@ -14,6 +14,7 @@ from mealsight.db.init import init_database
 from mealsight.matching.explore import ExploreContext, explore
 from mealsight.matching.substitutions import reset_substitution_cache
 from mealsight.matching.synonyms import reset_synonym_cache
+from tests.test_agent.test_nodes import _unified
 from tests.test_recipe_engine.conftest import insert_recipe
 
 
@@ -208,3 +209,75 @@ def test_the_context_is_built_only_for_a_run_that_found_nothing_cookable() -> No
     assert built["recipe_ids"] == ["a", "b"] and built["disliked_terms"] == ["olives"]
     assert build_explore_context({**state, "top_recommendation": {"available": True}}) is None
     assert build_explore_context({**state, "recipe_candidates": []}) is None
+
+
+async def test_cards_say_whether_there_is_enough_of_what_the_pantry_has_without_changing_cookability(
+    db: Database,
+) -> None:
+    await insert_recipe(
+        db,
+        recipe_id="frittata",
+        name="Frittata",
+        ingredients=[
+            {"name": "egg", "quantity": 6, "unit": "", "importance": "critical"},
+            {"name": "onion", "quantity": 1, "unit": "", "importance": "important"},
+        ],
+        dietary_tags=["vegetarian"],
+    )
+    stock = [
+        {"name": "egg", "quantity": 2, "unit": None},
+        {"name": "onion", "quantity": 1, "unit": "container"},
+    ]
+    base = {"recipe_ids": ["frittata"], "pantry_names": ["egg", "onion"]}
+
+    plain = await explore(db, ExploreContext(**base), [])
+    shown = await explore(db, ExploreContext(**base, pantry_rows=stock, servings=4), [])
+
+    assert [c.can_cook for c in plain.cookable] == [c.can_cook for c in shown.cookable] == [True]  # unchanged
+    assert plain.cookable[0].sufficiency is None  # no rows given, no claim
+    card = shown.cookable[0].sufficiency
+    assert card is not None
+    assert [s.note for s in card.short] == ["egg: have 2 of 6"]
+    assert (card.checked_count, card.not_checked_count) == (1, 1)  # onion is a container with no amount
+
+
+async def test_a_ticked_ingredient_is_hypothetical_so_it_is_never_checked_against_the_pantry(
+    db: Database,
+) -> None:
+    await insert_recipe(
+        db,
+        recipe_id="frittata",
+        name="Frittata",
+        ingredients=[
+            {"name": "egg", "quantity": 6, "unit": "", "importance": "critical"},
+            {"name": "onion", "quantity": 1, "unit": "", "importance": "important"},
+        ],
+        dietary_tags=["vegetarian"],
+    )
+
+    result = await explore(
+        db,
+        ExploreContext(
+            recipe_ids=["frittata"], pantry_names=["onion"], pantry_rows=[{"name": "onion", "quantity": 3}]
+        ),  # type: ignore[list-item]
+        ["egg"],
+    )
+
+    card = result.cookable[0].sufficiency
+    assert card is not None
+    assert card.short == [] and card.checked_count == 1  # onion only: the ticked egg has no pantry row
+
+
+def test_the_context_builder_carries_the_pantry_rows_and_servings() -> None:
+    state: dict[str, Any] = {
+        "top_recommendation": {"available": False},
+        "recipe_candidates": [{"recipe_id": "r1"}],
+        "pantry_items": [{"name": "egg", "quantity": 1, "unit": None, "package_amount": None}],
+        "unified_request": _unified(servings=3),
+    }
+
+    context = build_explore_context(state)  # type: ignore[arg-type]
+
+    assert context is not None
+    assert context["servings"] == 3
+    assert context["pantry_rows"][0]["name"] == "egg"

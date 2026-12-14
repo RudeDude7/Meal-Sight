@@ -1,3 +1,4 @@
+import { formatDay } from '@/lib/planDates'
 import type { GroceryListItem } from '@/types/pantry'
 
 interface GroceryItemRowProps {
@@ -38,8 +39,15 @@ export function GroceryItemRow({ item, checked, onToggle }: GroceryItemRowProps)
           </span>
           <span className="text-label text-steel-400">{item.importance}</span>
         </div>
-        {item.needed_for.length > 0 && (
-          <p className="text-label text-steel-400">for {item.needed_for.join(', ')}</p>
+        {item.needed_on && item.needed_on.length > 0 ? (
+          <p className="text-label text-steel-400" data-testid="needed-on">
+            {item.needed_on.map(formatDay).join(' · ')}
+            {item.needed_for.length > 0 ? ` — for ${item.needed_for.join(', ')}` : ''}
+          </p>
+        ) : (
+          item.needed_for.length > 0 && (
+            <p className="text-label text-steel-400">for {item.needed_for.join(', ')}</p>
+          )
         )}
         {/* The backend's own real verify_note copy — never rewritten here. */}
         {item.is_staple && item.verify_note && (

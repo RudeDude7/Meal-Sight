@@ -39,8 +39,10 @@ from typing import Any
 from langgraph.runtime import Runtime
 
 from mealsight.agent.context import AgentContext
+from mealsight.agent.grocery_feed import grocery_ingredients as _grocery_ingredients
 from mealsight.agent.state import MealSightState
 from mealsight.matching.normalize import normalize_ingredient
+from mealsight.pantry.sufficiency import check_sufficiency
 from mealsight.utils.logging import get_logger
 
 logger = get_logger("mealsight.agent.nodes.generate_output")
@@ -108,6 +110,32 @@ def _build_matched_ingredients(
     return result
 
 
+def _sufficiency(
+    state: MealSightState,
+    detail: dict[str, Any] | None,
+    matched_entry: dict[str, Any] | None,
+    servings: int,
+) -> dict[str, Any] | None:
+    """Is there enough of what the pantry has, at the servings being cooked? A display signal only: it is not
+    consulted by can_cook, the score or the ranking. None when the inputs are not there (no recipe detail, no
+    match, or a pantry that was not read this run), never a guess."""
+    pantry_rows = state.get("pantry_items")
+    if not detail or not matched_entry or not pantry_rows:
+        return None
+    try:
+        result = check_sufficiency(
+            detail.get("ingredients") or [],
+            matched_entry.get("matched_items") or [],
+            pantry_rows,
+            servings=servings,
+            servings_base=detail.get("servings_base"),
+        )
+    except Exception:
+        logger.error("generate_output_sufficiency_failed", exc_info=True)
+        return None
+    return result.model_dump(mode="json")
+
+
 async def _fetch_get_recipe(runtime: Runtime[AgentContext], recipe_id: str) -> dict[str, Any] | None:
     result = await runtime.context.mcp.call_tool("recipe_engine", "get_recipe", {"recipe_id": recipe_id})
     if result.success and isinstance(result.data, dict) and "error" not in result.data:
@@ -154,47 +182,6 @@ async def _fetch_substitutions(
                 "generate_output_find_substitutions_failed", ingredient=item["name"], error=result.error
             )
     return suggestions
-
-
-def _grocery_ingredients(entry: dict[str, Any] | None) -> list[dict[str, Any]]:
-    """Every ingredient the user still has to ACT on for this recipe: what is missing outright, plus
-    what is only covered by a substitute or a less specific pantry item. The covered ones used to be
-    left off, so a recipe could show butter as "Missing" while the grocery list never mentioned it.
-    They carry a covered_note, so the list can say "you have olive oil for this" instead of
-    pretending the user has none of it."""
-    entry = entry or {}
-    ingredients: list[dict[str, Any]] = []
-
-    def add(name: Any, importance: Any, covered_note: str | None) -> None:
-        if name:
-            ingredients.append(
-                {
-                    "name": name,
-                    "quantity": None,
-                    "unit": None,
-                    "importance": importance or "important",
-                    "covered_note": covered_note,
-                }
-            )
-
-    for item in entry.get("missing_items") or []:
-        if isinstance(item, dict):
-            add(item.get("name"), item.get("importance"), None)
-    for item in entry.get("substitutable_items") or []:
-        if isinstance(item, dict) and item.get("substitute"):
-            note = (
-                f"Covered by the {item['substitute']} in your pantry ({item.get('ratio')}). "
-                f"Only buy {item.get('original')} if you would rather not substitute."
-            )
-            add(item.get("original"), item.get("importance"), note)
-    for item in entry.get("partial_matches") or []:
-        if isinstance(item, dict) and item.get("pantry_match"):
-            note = (
-                f"Covered by the {item['pantry_match']} in your pantry, a less specific form. "
-                f"Buy {item.get('name')} if the recipe needs that exact kind."
-            )
-            add(item.get("name"), item.get("importance"), note)
-    return ingredients
 
 
 async def _fetch_grocery_list(
@@ -440,6 +427,7 @@ async def _build_available_response(
 
     nutrition_info = (matched_entry or {}).get("nutrition_info")
     matched_ingredients = _build_matched_ingredients(matched_entry, scaled)
+    sufficiency = _sufficiency(state, detail, matched_entry, target_servings)
 
     final_response = _format_available_response(
         detail=detail,
@@ -462,6 +450,8 @@ async def _build_available_response(
         update["nutrition_info"] = nutrition_info
     if matched_ingredients:
         update["matched_ingredients"] = matched_ingredients
+    if sufficiency:
+        update["sufficiency"] = sufficiency
     if substitutions:
         update["substitutions"] = substitutions
     return update

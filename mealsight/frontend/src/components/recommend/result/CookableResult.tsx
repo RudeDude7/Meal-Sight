@@ -8,6 +8,7 @@ import { Ticket } from '@/components/primitives/Ticket'
 import { CookThis } from '@/components/recommend/result/CookThis'
 import { MissingAndSubstitutions } from '@/components/recommend/result/MissingAndSubstitutions'
 import { NutritionPanel } from '@/components/recommend/result/NutritionPanel'
+import { SufficiencyNote } from '@/components/sufficiency/SufficiencyNote'
 import { ReasoningPanel } from '@/components/recommend/result/ReasoningPanel'
 import { deriveDietaryMarks } from '@/lib/dietaryMarks'
 import { deriveIconCategory } from '@/lib/proteinIcon'
@@ -158,6 +159,7 @@ export function CookableResult({ result }: CookableResultProps) {
               </li>
             ))}
           </ul>
+          <SufficiencyNote sufficiency={result.sufficiency} />
         </div>
 
         <div>

@@ -274,7 +274,9 @@ async def flag_expiring(days_threshold: int | None = None, timezone: str | None 
 
 
 @mcp.tool
-async def create_grocery_list(missing_by_recipe: list[RecipeMissingIngredients]) -> dict[str, Any]:
+async def create_grocery_list(
+    missing_by_recipe: list[RecipeMissingIngredients], persist: bool = True
+) -> dict[str, Any]:
     """Builds one deduplicated, store-organized grocery list from every
     recipe's missing ingredients, and persists it as the new active
     list. Call this after match_ingredients (from the recipe-engine
@@ -294,6 +296,9 @@ async def create_grocery_list(missing_by_recipe: list[RecipeMissingIngredients])
     already covers by a substitute or a less specific item can be
     included with "covered_note" (a sentence saying what covers it): it
     stays on the list, with that note, instead of being left off.
+    An entry may carry "day" (YYYY-MM-DD) when the list belongs to a dated plan: each item then reports
+    "needed_on", the days it serves. persist=false returns the list without saving it, so it does not
+    replace the active list.
     Include an entry per recipe
     that has any missing ingredients — the same ingredient appearing
     under multiple recipes is automatically combined into one line.
@@ -310,7 +315,7 @@ async def create_grocery_list(missing_by_recipe: list[RecipeMissingIngredients])
     """
     try:
         db = get_pantry_db()
-        result = await _create_grocery_list(missing_by_recipe, pantry_db=db)
+        result = await _create_grocery_list(missing_by_recipe, pantry_db=db, persist=persist)
         return grocery_list_to_dict(result)
     except Exception:
         logger.error("create_grocery_list_failed", exc_info=True, recipe_count=len(missing_by_recipe))

@@ -100,3 +100,21 @@ async def test_more_days_than_the_cap_is_refused() -> None:
     status, _ = await _post({"days": 40})
 
     assert status == 422  # request validation
+
+
+async def test_a_cooked_day_is_accepted_and_reported_done() -> None:
+    status, body = await _post(
+        {
+            "days": 2,
+            "day_specs": [{"state": "done", "recipe_id": "r5"}, {"state": "open"}],
+        }
+    )
+
+    assert status == 200
+    assert [d["state"] for d in body["days"]] == ["done", "planned"]  # type: ignore[union-attr]
+
+
+async def test_a_cooked_day_without_a_recipe_is_a_400() -> None:
+    status, _ = await _post({"days": 2, "day_specs": [{"state": "done"}, {"state": "open"}]})
+
+    assert status == 400

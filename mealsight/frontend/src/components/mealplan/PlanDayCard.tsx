@@ -1,7 +1,13 @@
+import { useState } from 'react'
+
+import { CookThis } from '@/components/recommend/result/CookThis'
 import { Button } from '@/components/primitives/Button'
 import { Stamp } from '@/components/primitives/Stamp'
 import { Ticket } from '@/components/primitives/Ticket'
 import { formatDay } from '@/lib/planDates'
+import { SufficiencyNote } from '@/components/sufficiency/SufficiencyNote'
+import type { CookedRecord } from '@/lib/planState'
+import type { CookResponse } from '@/types/cook'
 import type { MealPlanDay, PlannedDay } from '@/types/mealPlan'
 
 interface PlanDayCardProps {
@@ -20,6 +26,14 @@ interface PlanDayCardProps {
   onSwap: () => void
   onRemove: () => void
   onAddBack: () => void
+  /** Set once the day has been cooked: the server meal it became. */
+  cooked?: CookedRecord
+  /** Called when the cook was logged through the existing /api/cook, with the key that makes it once-only. */
+  onCooked: (response: CookResponse, rating: number | null) => void
+  /** What a cook earlier in the plan did to this day, in a sentence (shown until the day is changed). */
+  affectedNote?: string
+  /** The same for the same planned day, wherever and however often it is submitted. */
+  idempotencyKey: string
 }
 
 /** "Uses spinach (expires Tue Dec 16), cooked Mon Dec 15": the promise the plan is making, in dates. */
@@ -49,8 +63,37 @@ export function PlanDayCard({
   onSwap,
   onRemove,
   onAddBack,
+  cooked,
+  onCooked,
+  affectedNote,
+  idempotencyKey,
 }: PlanDayCardProps) {
   const heading = formatDay(day.date)
+  const [cooking, setCooking] = useState(false)
+
+  if (day.state === 'done') {
+    return (
+      <div data-testid={`day-${day.day_index}`}>
+        <Ticket>
+          <div className="flex items-start justify-between gap-3">
+            <div>
+              <p className="text-label text-steel-400">{heading}</p>
+              <h3 className="text-heading text-ink-900">{day.recipe_name ?? 'A cooked recipe'}</h3>
+              <p className="mt-1 text-label text-steel-400">
+                {day.cuisine ?? 'cuisine unknown'} · {day.servings} serving
+                {day.servings === 1 ? '' : 's'}
+              </p>
+            </div>
+            <Stamp signal="positive">cooked</Stamp>
+          </div>
+          <p className="mt-3 text-body-lg text-ink-600" data-testid="cooked-line">
+            Logged{cooked?.rating ? `, rated ${cooked.rating}/5` : ''}. Its ingredients came off
+            your pantry and it is no longer on the shopping list.
+          </p>
+        </Ticket>
+      </div>
+    )
+  }
 
   if (day.state === 'off') {
     return (
@@ -173,7 +216,30 @@ export function PlanDayCard({
           </div>
         )}
 
+        <SufficiencyNote sufficiency={day.sufficiency} />
+
+        {affectedNote && (
+          <p className="mt-3 text-label text-signal-info" data-testid="affected-note">
+            {affectedNote}
+          </p>
+        )}
+
+        {cooking && (
+          <div className="mt-3" data-testid="cook-form">
+            <CookThis
+              recipeId={day.recipe_id}
+              defaultServings={day.servings}
+              cuisine={day.cuisine}
+              idempotencyKey={idempotencyKey}
+              onCooked={onCooked}
+            />
+          </div>
+        )}
+
         <div className="mt-3 flex flex-wrap items-center gap-1">
+          <Button variant="secondary" onClick={() => setCooking((open) => !open)} disabled={busy}>
+            {cooking ? 'Not now' : 'Cook'}
+          </Button>
           <Button variant="ghost" onClick={onToggleLock} disabled={busy} aria-pressed={locked}>
             {locked ? 'Unlock' : 'Lock'}
           </Button>

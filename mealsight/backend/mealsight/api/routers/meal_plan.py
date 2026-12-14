@@ -14,48 +14,111 @@ relies on.
 
 from __future__ import annotations
 
-from typing import Any
+from datetime import date, timedelta
+from typing import Any, Literal
 
 from fastapi import APIRouter
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from mealsight.agent.meal_planner import generate_meal_plan
 from mealsight.api.dependencies import MCPManagerDep
 from mealsight.api.errors import APIError
-from mealsight.pantry.expiry import ExpiryInputError, resolve_timezone
-from mealsight.planning import PlanConstraintsUnsatisfiable
+from mealsight.pantry.expiry import ExpiryInputError, resolve_timezone, today_in
+from mealsight.perception.dietary import normalize_dietary_restriction
+from mealsight.planning import PlanConstraintsUnsatisfiable, PlanDaySpec
 
 router = APIRouter(prefix="/api/meal-plan", tags=["meal-plan"])
 
+MAX_PLAN_DAYS = 14
+# How far from today a plan may start: a little back (a plan being tidied up the next morning), a
+# season ahead.
+START_DATE_DAYS_BACK = 30
+START_DATE_DAYS_AHEAD = 90
+
+
+class PlanDayBody(BaseModel):
+    """What the user has settled about one day: see mealsight.planning.models.PlanDaySpec."""
+
+    state: Literal["open", "locked", "off"] = "open"
+    recipe_id: str | None = None
+    recipe_name: str | None = Field(default=None, max_length=200)
+
 
 class MealPlanRequest(BaseModel):
-    days: int = 5
-    servings: int = 2
-    dietary_restrictions: list[str] | None = None
-    max_cook_time_minutes: int | None = None
-    avoid_ingredients: list[str] | None = None
-    # The viewer's IANA timezone, so expiry is counted on the calendar the Pantry page shows.
+    days: int = Field(default=5, ge=1, le=MAX_PLAN_DAYS)
+    servings: int = Field(default=2, ge=1, le=24)
+    dietary_restrictions: list[str] | None = Field(default=None, max_length=30)
+    max_cook_time_minutes: int | None = Field(default=None, ge=1, le=1440)
+    # Hard exclusions: a recipe containing one is never planned.
+    avoid_ingredients: list[str] | None = Field(default=None, max_length=30)
+    # Soft: skipped while enough other recipes remain, exactly like the profile's dislikes in a
+    # recommendation.
+    disliked_ingredients: list[str] | None = Field(default=None, max_length=30)
+    # The viewer's IANA timezone, so "today", the default start date and expiry are on the calendar the Pantry
+    # page shows.
     timezone: str | None = None
+    # Day 0 (default: today in `timezone`). Day i is always start_date + i days.
+    start_date: date | None = None
+    # One entry per day when re-planning: "locked" keeps a recipe, "off" cooks nothing, "open" is re-chosen.
+    day_specs: list[PlanDayBody] | None = Field(default=None, max_length=MAX_PLAN_DAYS)
+    # Recipes the open days must not choose (what a swap or re-roll is replacing).
+    exclude_recipe_ids: list[str] | None = Field(default=None, max_length=80)
+
+
+def _restrictions(values: list[str] | None) -> list[str]:
+    """Each restriction as the planner's own spelling, or a 400: an unknown one is refused, not silently
+    ignored, since quietly dropping a dietary rule is the one failure this must not have."""
+    out: list[str] = []
+    for raw in values or []:
+        normalized = normalize_dietary_restriction(raw)
+        if normalized is None:
+            raise APIError(
+                400, "unknown_restriction", f"{raw!r} is not a dietary restriction this planner knows."
+            )
+        if normalized not in out:
+            out.append(normalized)
+    return out
 
 
 @router.post("")
 async def create_meal_plan(body: MealPlanRequest, manager: MCPManagerDep) -> dict[str, Any]:
-    if body.timezone:
-        try:
-            resolve_timezone(body.timezone)
-        except ExpiryInputError as exc:
-            raise APIError(400, "invalid_timezone", str(exc)) from exc
+    try:
+        zone = resolve_timezone(body.timezone)
+    except ExpiryInputError as exc:
+        raise APIError(400, "invalid_timezone", str(exc)) from exc
+    today = today_in(zone)
+    if body.start_date is not None and not (
+        today - timedelta(days=START_DATE_DAYS_BACK)
+        <= body.start_date
+        <= today + timedelta(days=START_DATE_DAYS_AHEAD)
+    ):
+        raise APIError(
+            400,
+            "invalid_start_date",
+            f"The start date must be within {START_DATE_DAYS_BACK} days before and {START_DATE_DAYS_AHEAD} "
+            f"days after today ({today.isoformat()}).",
+        )
+    if body.day_specs is not None and len(body.day_specs) != body.days:
+        raise APIError(400, "validation_error", f"day_specs needs one entry per day ({body.days}).")
+    restrictions = _restrictions(body.dietary_restrictions)
     try:
         return await generate_meal_plan(
             days=body.days,
             servings=body.servings,
-            dietary_restrictions=body.dietary_restrictions,
+            dietary_restrictions=restrictions,
             max_cook_time_minutes=body.max_cook_time_minutes,
             avoid_ingredients=body.avoid_ingredients,
+            disliked_ingredients=body.disliked_ingredients,
+            start_date=body.start_date,
+            day_specs=[PlanDaySpec(**spec.model_dump()) for spec in body.day_specs]
+            if body.day_specs
+            else None,
+            exclude_recipe_ids=body.exclude_recipe_ids,
             manager=manager,
             timezone=body.timezone or None,
+            today=today,
         )
     except ValueError as exc:
         raise APIError(400, "validation_error", str(exc)) from exc
     except PlanConstraintsUnsatisfiable as exc:
-        raise APIError(422, "plan_unsatisfiable", str(exc)) from exc
+        raise APIError(422, "plan_unsatisfiable", str(exc), details={"day_index": exc.day_index}) from exc

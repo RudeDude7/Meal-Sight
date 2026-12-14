@@ -233,3 +233,176 @@ async def test_total_distinct_and_shared_ingredient_counts_are_reported() -> Non
 
     assert result["total_distinct_ingredients"] == 1
     assert result["shared_ingredient_count"] == 1
+
+
+# --------------------------------------------------------------------
+# a plan the user can work with: locks, off days, real dates, profile
+# --------------------------------------------------------------------
+
+from datetime import date  # noqa: E402
+
+from mealsight.pantry.expiry import resolve_timezone, today_in  # noqa: E402
+from mealsight.planning import PlanDaySpec  # noqa: E402
+
+FIVE = [(f"r{i}", f"cuisine{i}") for i in range(8)]
+
+
+async def test_every_day_carries_start_date_plus_its_index() -> None:
+    manager = _standard_manager(FIVE, missing={})
+
+    result = await generate_meal_plan(  # type: ignore[arg-type]
+        days=5, servings=2, manager=manager, start_date=date(2026, 12, 15), today=date(2026, 12, 13)
+    )
+
+    assert [d["date"] for d in result["days"]] == [
+        "2026-12-15",
+        "2026-12-16",
+        "2026-12-17",
+        "2026-12-18",
+        "2026-12-19",
+    ]
+    assert [d["day_index"] for d in result["days"]] == [0, 1, 2, 3, 4]
+    assert result["start_date"] == "2026-12-15"
+
+
+async def test_the_start_date_defaults_to_today_in_the_viewers_zone_not_utc() -> None:
+    manager = _standard_manager(FIVE, missing={})
+    east, west = "Pacific/Kiritimati", "Pacific/Pago_Pago"  # 25 hours apart: never the same calendar day
+
+    on_east = await generate_meal_plan(days=1, servings=2, manager=manager, timezone=east)  # type: ignore[arg-type]
+    on_west = await generate_meal_plan(days=1, servings=2, manager=manager, timezone=west)  # type: ignore[arg-type]
+
+    assert on_east["start_date"] == today_in(resolve_timezone(east)).isoformat()
+    assert on_west["start_date"] == today_in(resolve_timezone(west)).isoformat()
+    assert on_east["start_date"] != on_west["start_date"]
+
+
+async def test_the_viewers_zone_reaches_the_pantry_and_expiry_calls() -> None:
+    manager = _standard_manager(FIVE, missing={})
+
+    await generate_meal_plan(days=1, servings=2, manager=manager, timezone="Asia/Tokyo")  # type: ignore[arg-type]
+
+    zones = {
+        args.get("timezone")
+        for server, tool, args in manager.calls
+        if (server, tool) in {("pantry_manager", "get_pantry"), ("pantry_manager", "flag_expiring")}
+    }
+    assert zones == {"Asia/Tokyo"}
+
+
+async def test_locked_days_keep_their_recipe_and_open_days_are_replanned() -> None:
+    manager = _standard_manager(FIVE, missing={})
+    specs = [
+        PlanDaySpec(state="locked", recipe_id="r6"),
+        PlanDaySpec(),
+        PlanDaySpec(state="locked", recipe_id="r7"),
+        PlanDaySpec(),
+    ]
+
+    result = await generate_meal_plan(days=4, servings=2, manager=manager, day_specs=specs)  # type: ignore[arg-type]
+
+    days = result["days"]
+    assert (days[0]["recipe_id"], days[0]["locked"]) == ("r6", True)
+    assert (days[2]["recipe_id"], days[2]["locked"]) == ("r7", True)
+    assert days[1]["locked"] is False and days[3]["locked"] is False
+    assert len({d["recipe_id"] for d in days}) == 4
+
+
+async def test_an_off_day_is_reported_off_and_leaves_no_trace_in_the_list_or_totals() -> None:
+    manager = _standard_manager(FIVE, missing={"r0": ["basil"], "r1": ["basil"], "r2": ["thyme"]})
+    specs = [PlanDaySpec(), PlanDaySpec(state="off"), PlanDaySpec()]
+
+    result = await generate_meal_plan(days=3, servings=2, manager=manager, day_specs=specs)  # type: ignore[arg-type]
+
+    assert [d["state"] for d in result["days"]] == ["planned", "off", "planned"]
+    grocery_args = next(a for s, t, a in manager.calls if t == "create_grocery_list")
+    assert len(grocery_args["missing_by_recipe"]) == 2
+
+
+async def test_a_locked_recipe_that_no_longer_exists_is_reported_not_dropped_or_refilled() -> None:
+    manager = _standard_manager(FIVE, missing={})
+    original = manager._responses[("recipe_engine", "get_recipe")]
+
+    def get_recipe(args: dict[str, Any]) -> ToolCallResult:
+        if args["recipe_id"] == "gone":
+            return ToolCallResult(success=True, data={"error": "not_found", "message": "No recipe 'gone'."})
+        assert callable(original)
+        return original(args)
+
+    manager._responses[("recipe_engine", "get_recipe")] = get_recipe
+    specs = [PlanDaySpec(state="locked", recipe_id="gone", recipe_name="Old Stew"), PlanDaySpec()]
+
+    result = await generate_meal_plan(days=2, servings=2, manager=manager, day_specs=specs)  # type: ignore[arg-type]
+
+    gone = result["days"][0]
+    assert gone["state"] == "unavailable"
+    assert gone["recipe_name"] == "Old Stew"
+    assert "no longer" in gone["reason"]
+    assert result["days"][1]["state"] == "planned"
+    grocery_args = next(a for s, t, a in manager.calls if t == "create_grocery_list")
+    assert [e["recipe_id"] for e in grocery_args["missing_by_recipe"]] == [result["days"][1]["recipe_id"]]
+
+
+async def test_with_no_open_day_nothing_is_searched_and_the_plan_is_just_reevaluated() -> None:
+    manager = _standard_manager(FIVE, missing={"r6": ["basil"]})
+    specs = [PlanDaySpec(state="locked", recipe_id="r6"), PlanDaySpec(state="off")]
+
+    result = await generate_meal_plan(days=2, servings=2, manager=manager, day_specs=specs)  # type: ignore[arg-type]
+
+    assert not any(t == "search_recipes" for _s, t, _a in manager.calls)
+    assert result["days"][0]["missing_ingredient_names"] == ["basil"]
+
+
+async def test_a_swap_with_no_alternative_raises_naming_the_day() -> None:
+    manager = _standard_manager(FIVE[:2], missing={})
+    specs = [PlanDaySpec(state="locked", recipe_id="r0"), PlanDaySpec()]
+
+    with pytest.raises(PlanConstraintsUnsatisfiable) as caught:
+        await generate_meal_plan(  # type: ignore[arg-type]
+            days=2, servings=2, manager=manager, day_specs=specs, exclude_recipe_ids=["r1"]
+        )
+
+    assert caught.value.day_index == 1
+
+
+async def test_profile_restrictions_and_dislikes_reach_the_planners_filtering() -> None:
+    manager = _standard_manager(FIVE, missing={})
+
+    await generate_meal_plan(  # type: ignore[arg-type]
+        days=2,
+        servings=2,
+        manager=manager,
+        dietary_restrictions=["vegetarian", "peanut-free"],
+        disliked_ingredients=["mushroom"],
+    )
+
+    search = next(a for s, t, a in manager.calls if t == "search_recipes")
+    assert search["dietary_filters"] == ["vegetarian"]  # tag-backed: a search filter
+    matches = [a for s, t, a in manager.calls if t == "match_ingredients"]
+    assert matches and all(set(a["dietary_restrictions"]) == {"vegetarian", "peanut-free"} for a in matches)
+
+
+async def test_a_locked_recipe_that_breaks_a_restriction_is_kept_and_flagged() -> None:
+    manager = _standard_manager(FIVE, missing={})
+    specs = [PlanDaySpec(state="locked", recipe_id="r1"), PlanDaySpec()]
+
+    result = await generate_meal_plan(  # type: ignore[arg-type]
+        days=2, servings=2, manager=manager, day_specs=specs, dietary_restrictions=["vegetarian"]
+    )
+
+    locked = result["days"][0]
+    assert locked["recipe_id"] == "r1"
+    assert locked["restriction_conflicts"] == ["not vegetarian"]  # the fixture recipe carries no tags
+
+
+async def test_the_pantry_fingerprint_changes_when_the_pantry_does() -> None:
+    manager = _standard_manager(FIVE, missing={})
+    first = await generate_meal_plan(days=1, servings=2, manager=manager)  # type: ignore[arg-type]
+    manager._responses[("pantry_manager", "get_pantry")] = ToolCallResult(
+        success=True, data={"items": [{"name": "spinach", "quantity": 1, "days_remaining": 3}], "count": 1}
+    )
+
+    second = await generate_meal_plan(days=1, servings=2, manager=manager)  # type: ignore[arg-type]
+
+    assert first["pantry_fingerprint"] != second["pantry_fingerprint"]
+    assert (first["pantry_size"], second["pantry_size"]) == (0, 1)

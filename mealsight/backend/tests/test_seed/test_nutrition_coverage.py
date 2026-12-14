@@ -29,13 +29,13 @@ from __future__ import annotations
 
 import pytest
 
-from mealsight.config.settings import settings
 from mealsight.db import get_recipe_db
 from mealsight.seed.load_nutrition import coverage_report, vision_vocabulary_coverage_report
 from mealsight.seed.vision_vocabulary import (
     VISION_BENCHMARK_CHECKPOINT_PATH,
     extract_vision_ingredient_names,
 )
+from tests.corpus import requires_seeded_corpus
 
 MIN_RECIPE_CORPUS_WEIGHTED_COVERAGE_PCT = 90.0
 
@@ -50,10 +50,7 @@ MIN_RECIPE_CORPUS_WEIGHTED_COVERAGE_PCT = 90.0
 # genuine regression.
 MIN_VISION_VOCABULARY_WEIGHTED_COVERAGE_PCT = 80.0
 
-pytestmark = pytest.mark.skipif(
-    not settings.recipes_db_path.exists(),
-    reason="recipes.db has not been seeded yet — run `mealsight-seed` first",
-)
+pytestmark = requires_seeded_corpus
 
 
 async def test_recipe_corpus_occurrence_weighted_coverage_stays_above_90_percent() -> None:

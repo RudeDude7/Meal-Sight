@@ -30,6 +30,18 @@ provably within a ln(n) factor of the true optimum, not that it FINDS
 the optimum. That is an honest, citable bound for what this delivers,
 not a claim of exact optimality.
 
+FIXED DAYS (locks) AND OFF DAYS. The caller can hand in `fixed` (day index -> candidate the user chose) and
+`off_days` (days with no cooking). The greedy pass does not change shape: it starts from a partially
+filled plan.
+Before the first open day is scored, every fixed day is pre-committed: its recipe counts as used, its protein
+counts toward the cap, the ingredients it will buy count as already committed (so the overlap bonus rewards
+sharing with a locked day whether it falls before or after the open one), and the expiring ingredients it uses
+are claimed. Open days are then filled in order around them, never repeating the cuisine of an adjacent
+planned day (before AND after, since a fixed neighbour may follow). `excluded_recipe_ids` removes recipes
+from the open days' pool only, which is how a swap or re-roll avoids handing back what the user just
+rejected. An off day is skipped and breaks the adjacency, since nothing is cooked that day. Day indices are
+calendar positions and are never renumbered, so index i is always start_date + i days.
+
 COMPLEXITY: let P = len(candidates) (bounded by the orchestration
 layer, not this module — see meal_planner.MAX_PLANNING_CANDIDATES),
 D = days. Each of the D rounds filters and scores at most P remaining
@@ -44,6 +56,8 @@ function itself is effectively instantaneous.
 """
 
 from __future__ import annotations
+
+from collections.abc import Collection, Mapping
 
 from mealsight.planning.models import (
     DayAssignment,
@@ -80,6 +94,13 @@ CRITICAL_MISSING_PENALTY = 1.0
 OVERLAP_BONUS_WEIGHT = 0.2
 
 
+def _usable_expiring(candidate: PlanCandidate, remaining_expiring: set[str], offset_days: int) -> set[str]:
+    """The expiring ingredients this candidate would use up on a day `offset_days` after today: still
+    unclaimed, and not already past their date by then (when the dates are known)."""
+    names = set(candidate.uses_expiring_ingredient_names) & remaining_expiring
+    return {n for n in names if candidate.expiring_days_remaining.get(n, offset_days) >= offset_days}
+
+
 def _decayed_freshness_bonus(uses_expiring: bool, day_index: int, days: int) -> float:
     """Front-loads the freshness bonus: day 0 gets the full bonus, the
     last day gets only 1/days of it. This is the direct mechanism
@@ -99,8 +120,9 @@ def _score(
     remaining_expiring: set[str],
     committed_missing: set[str],
     enable_overlap_bonus: bool,
+    start_offset_days: int = 0,
 ) -> float:
-    uses_expiring = bool(set(candidate.uses_expiring_ingredient_names) & remaining_expiring)
+    uses_expiring = bool(_usable_expiring(candidate, remaining_expiring, start_offset_days + day_index))
     score = INGREDIENT_MATCH_WEIGHT * candidate.match_score
     score += _decayed_freshness_bonus(uses_expiring, day_index, days)
     score += CUISINE_PREFERENCE_WEIGHT * candidate.cuisine_score
@@ -123,16 +145,21 @@ def build_schedule(
     max_same_protein_per_week: int,
     *,
     enable_overlap_bonus: bool = True,
+    fixed: Mapping[int, PlanCandidate] | None = None,
+    off_days: Collection[int] = (),
+    excluded_recipe_ids: Collection[str] = (),
+    start_offset_days: int = 0,
 ) -> ScheduleResult:
-    """Assigns one candidate per day, greedily, days times.
+    """Assigns one candidate per open day, greedily, around any fixed and off days.
 
     Hard filters, applied in this order, before any candidate is
-    scored for a given day:
-      1. Never repeat an exact recipe_id already assigned this plan.
+    scored for a given open day:
+      1. Never repeat an exact recipe_id already in the plan (fixed days included) or in excluded_recipe_ids.
       2. Never let one protein_type exceed max_same_protein_per_week
          across the whole plan (a genuine hard cap, not a penalty —
          the only way to GUARANTEE it, not just usually achieve it).
-      3. Never repeat the immediately preceding day's cuisine — UNLESS
+         Fixed days count toward the cap; they are never removed for exceeding it.
+      3. Never repeat the cuisine of an adjacent planned day (the day before, or a fixed day after) — UNLESS
          doing so would leave zero eligible candidates for this day, in
          which case the cuisine-repeat filter alone is relaxed for
          this one day (and DayAssignment.cuisine_repeat_forced records
@@ -140,7 +167,10 @@ def build_schedule(
          variety preference. Dietary restrictions and the protein cap
          are never relaxed this way — only this one, softer goal is.
 
-    Raises PlanConstraintsUnsatisfiable, naming the first day that ran
+    start_offset_days is how many days after today day 0 falls, so an expiring ingredient only counts as a use
+    on days it is still good.
+
+    Raises PlanConstraintsUnsatisfiable, naming the first open day that ran
     out of eligible candidates even after that one relaxation, rather
     than silently returning a shorter-than-requested plan.
 
@@ -151,32 +181,50 @@ def build_schedule(
     and comparing total distinct ingredients — never to be turned off
     in a real user-facing plan.
     """
-    remaining = list(candidates)
-    assigned: list[DayAssignment] = []
-    used_recipe_ids: set[str] = set()
+    fixed = dict(fixed or {})
+    off = set(off_days)
+    bad = sorted(d for d in {*fixed, *off} if not 0 <= d < days)
+    if bad:
+        raise ValueError(f"day indices {bad} are outside the {days}-day plan.")
+    if fixed.keys() & off:
+        raise ValueError(f"days {sorted(fixed.keys() & off)} cannot be both fixed and off.")
+    excluded = set(excluded_recipe_ids)
+
+    chosen_by_day: dict[int, PlanCandidate] = dict(fixed)
+    used_recipe_ids: set[str] = {c.recipe_id for c in fixed.values()}
     protein_counts: dict[str, int] = {}
-    previous_cuisine: str | None = None
-    remaining_expiring: set[str] = set()
-    for candidate in candidates:
-        remaining_expiring.update(candidate.uses_expiring_ingredient_names)
     committed_missing: set[str] = set()
+    remaining_expiring: set[str] = set()
+    for candidate in [*candidates, *fixed.values()]:
+        remaining_expiring.update(candidate.uses_expiring_ingredient_names)
+    # Pre-commit the fixed days, in order, so open days schedule around what they already settle.
+    for day_index in sorted(fixed):
+        locked = fixed[day_index]
+        if locked.protein_type is not None:
+            protein_counts[locked.protein_type] = protein_counts.get(locked.protein_type, 0) + 1
+        committed_missing |= set(locked.missing_ingredient_names)
+        remaining_expiring -= _usable_expiring(locked, remaining_expiring, start_offset_days + day_index)
 
     for day_index in range(days):
-        pool = [c for c in remaining if c.recipe_id not in used_recipe_ids]
+        if day_index in off or day_index in fixed:
+            continue
+        pool = [c for c in candidates if c.recipe_id not in used_recipe_ids and c.recipe_id not in excluded]
         pool = [
             c
             for c in pool
             if c.protein_type is None or protein_counts.get(c.protein_type, 0) < max_same_protein_per_week
         ]
 
-        cuisine_repeat_forced = False
-        if previous_cuisine is not None:
-            no_repeat_pool = [c for c in pool if c.cuisine != previous_cuisine]
+        neighbours = {
+            chosen_by_day[d].cuisine
+            for d in (day_index - 1, day_index + 1)
+            if d in chosen_by_day and chosen_by_day[d].cuisine is not None
+        }
+        if neighbours:
+            no_repeat_pool = [c for c in pool if c.cuisine not in neighbours]
             if no_repeat_pool:
                 pool = no_repeat_pool
-            elif pool:
-                cuisine_repeat_forced = True
-            # else: pool is already empty; handled by the check below.
+            # else: relaxed for this day (recorded below), or the pool is already empty (handled next).
 
         if not pool:
             raise PlanConstraintsUnsatisfiable(
@@ -188,7 +236,15 @@ def build_schedule(
 
         scored = [
             (
-                _score(c, day_index, days, remaining_expiring, committed_missing, enable_overlap_bonus),
+                _score(
+                    c,
+                    day_index,
+                    days,
+                    remaining_expiring,
+                    committed_missing,
+                    enable_overlap_bonus,
+                    start_offset_days,
+                ),
                 c,
             )
             for c in pool
@@ -199,32 +255,57 @@ def build_schedule(
         scored.sort(key=lambda pair: (-pair[0], pair[1].recipe_id))
         chosen = scored[0][1]
 
-        missing = set(chosen.missing_ingredient_names)
-        shared = sorted(missing & committed_missing)
-
-        assigned.append(
-            DayAssignment(
-                day_index=day_index,
-                recipe_id=chosen.recipe_id,
-                name=chosen.name,
-                cuisine=chosen.cuisine,
-                protein_type=chosen.protein_type,
-                match_score=chosen.match_score,
-                can_cook=chosen.can_cook,
-                uses_expiring_ingredient_names=sorted(
-                    set(chosen.uses_expiring_ingredient_names) & remaining_expiring
-                ),
-                missing_ingredient_names=sorted(missing),
-                shared_missing_ingredient_names=shared,
-                cuisine_repeat_forced=cuisine_repeat_forced,
-            )
-        )
-
+        chosen_by_day[day_index] = chosen
         used_recipe_ids.add(chosen.recipe_id)
         if chosen.protein_type is not None:
             protein_counts[chosen.protein_type] = protein_counts.get(chosen.protein_type, 0) + 1
-        previous_cuisine = chosen.cuisine
-        remaining_expiring -= set(chosen.uses_expiring_ingredient_names)
-        committed_missing |= missing
+        remaining_expiring -= _usable_expiring(chosen, remaining_expiring, start_offset_days + day_index)
+        committed_missing |= set(chosen.missing_ingredient_names)
 
-    return ScheduleResult(days=assigned)
+    return ScheduleResult(days=_assignments(chosen_by_day, fixed, start_offset_days))
+
+
+def _assignments(
+    chosen_by_day: Mapping[int, PlanCandidate], fixed: Mapping[int, PlanCandidate], start_offset_days: int
+) -> list[DayAssignment]:
+    """The per-day report, worked out once over the FINAL plan in day order, so it reads the same whether a
+    day was chosen by the scheduler or fixed by the user: what each day shares with EARLIER days, which
+    expiring ingredients it is the first to use (and while they are still good), and whether it repeats the
+    day before."""
+    assigned: list[DayAssignment] = []
+    committed: set[str] = set()
+    claimed: set[str] = set()
+    all_expiring = {n for c in chosen_by_day.values() for n in c.uses_expiring_ingredient_names}
+    for day_index in sorted(chosen_by_day):
+        candidate = chosen_by_day[day_index]
+        missing = set(candidate.missing_ingredient_names)
+        uses = _usable_expiring(candidate, all_expiring - claimed, start_offset_days + day_index)
+        previous = chosen_by_day.get(day_index - 1)
+        assigned.append(
+            DayAssignment(
+                day_index=day_index,
+                recipe_id=candidate.recipe_id,
+                name=candidate.name,
+                cuisine=candidate.cuisine,
+                protein_type=candidate.protein_type,
+                match_score=candidate.match_score,
+                can_cook=candidate.can_cook,
+                uses_expiring_ingredient_names=sorted(uses),
+                missing_ingredient_names=sorted(missing),
+                shared_missing_ingredient_names=sorted(missing & committed),
+                cuisine_repeat_forced=(
+                    previous is not None
+                    and previous.cuisine is not None
+                    and previous.cuisine == candidate.cuisine
+                ),
+                locked=day_index in fixed,
+                expiring_days_remaining={
+                    n: candidate.expiring_days_remaining[n]
+                    for n in sorted(uses)
+                    if n in candidate.expiring_days_remaining
+                },
+            )
+        )
+        committed |= missing
+        claimed |= uses
+    return assigned

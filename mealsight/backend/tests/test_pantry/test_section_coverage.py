@@ -22,21 +22,16 @@ from __future__ import annotations
 
 import json
 
-import pytest
-
-from mealsight.config.settings import settings
 from mealsight.db import get_pantry_db, get_recipe_db
 from mealsight.matching.normalize import normalize_ingredient
 from mealsight.matching.synonyms import load_synonym_map, resolve_canonical
 from mealsight.pantry.category import resolve_category
 from mealsight.pantry.shelf_life import load_shelf_life_map
+from tests.corpus import requires_seeded_corpus
 
 MIN_SECTION_COVERAGE_PCT = 90.0
 
-pytestmark = pytest.mark.skipif(
-    not settings.recipes_db_path.exists(),
-    reason="recipes.db has not been seeded yet — run `mealsight-seed` first",
-)
+pytestmark = requires_seeded_corpus
 
 
 async def test_recipe_corpus_section_coverage_stays_above_90_percent() -> None:

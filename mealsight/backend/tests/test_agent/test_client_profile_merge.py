@@ -5,13 +5,11 @@ through the real seeded corpus to show the restriction actually filters recipes.
 
 from __future__ import annotations
 
-import pytest
-
 from mealsight.agent.nodes.merge import merge
-from mealsight.config.settings import settings
 from mealsight.db import get_recipe_db
 from mealsight.matching.diet import split_restrictions
 from mealsight.recipe_engine.search import search_recipes
+from tests.corpus import requires_seeded_corpus
 from tests.test_agent.test_nodes import FakeMCP, _audio, _profile_response, _runtime, _text
 
 
@@ -63,7 +61,7 @@ async def test_stored_household_size_and_cook_time_are_soft_defaults_like_the_se
     assert unified.max_cook_time_is_default is True
 
 
-@pytest.mark.skipif(not settings.recipes_db_path.exists(), reason="recipes.db has not been seeded yet")
+@requires_seeded_corpus
 async def test_a_stored_vegetarian_restriction_filters_the_real_corpus() -> None:
     state = {
         "text_result": _text(),

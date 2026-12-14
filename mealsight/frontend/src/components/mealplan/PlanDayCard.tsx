@@ -1,0 +1,195 @@
+import { Button } from '@/components/primitives/Button'
+import { Stamp } from '@/components/primitives/Stamp'
+import { Ticket } from '@/components/primitives/Ticket'
+import { formatDay } from '@/lib/planDates'
+import type { MealPlanDay, PlannedDay } from '@/types/mealPlan'
+
+interface PlanDayCardProps {
+  day: MealPlanDay
+  /** The user has pinned this day: re-rolling the others leaves it alone. */
+  locked: boolean
+  /** The date has already gone by. */
+  past: boolean
+  /** Something is being re-planned; every action waits. */
+  busy: boolean
+  /** This very day is the one being swapped. */
+  swapping: boolean
+  /** Why the last action on this day failed (for example, no other recipe fits it). */
+  error: string | null
+  onToggleLock: () => void
+  onSwap: () => void
+  onRemove: () => void
+  onAddBack: () => void
+}
+
+/** "Uses spinach (expires Tue Dec 16), cooked Mon Dec 15": the promise the plan is making, in dates. */
+function expiringLine(day: PlannedDay): string | null {
+  if (day.uses_expiring_ingredient_names.length === 0) return null
+  const dated = new Map(day.expiring_uses.map((use) => [use.name, use.expires_on]))
+  const parts = day.uses_expiring_ingredient_names.map((name) => {
+    const expires = dated.get(name)
+    return expires ? `${name} (expires ${formatDay(expires)})` : name
+  })
+  return `Uses expiring ${parts.join(', ')} — cooked ${formatDay(day.date)}`
+}
+
+/**
+ * One day of the plan, always led by its real date ("Mon Dec 15"). A planned day can be locked, swapped for
+ * another recipe, or removed; an off day can be put back; a day whose recipe no longer exists says so and offers
+ * the same two ways out. Only the three Button variants and the existing Stamps are used.
+ */
+export function PlanDayCard({
+  day,
+  locked,
+  past,
+  busy,
+  swapping,
+  error,
+  onToggleLock,
+  onSwap,
+  onRemove,
+  onAddBack,
+}: PlanDayCardProps) {
+  const heading = formatDay(day.date)
+
+  if (day.state === 'off') {
+    return (
+      <div data-testid={`day-${day.day_index}`}>
+        <Ticket>
+          <div className="flex items-start justify-between gap-3">
+            <div>
+              <p className="text-heading text-steel-400">{heading}</p>
+              <p className="mt-1 text-body-lg text-ink-600">Not cooking</p>
+            </div>
+            <div className="flex items-center gap-2">
+              {past && <Stamp signal="info">past</Stamp>}
+              <Button variant="ghost" onClick={onAddBack} disabled={busy}>
+                {swapping ? 'Adding…' : 'Add a meal back'}
+              </Button>
+            </div>
+          </div>
+          {error && (
+            <p role="alert" className="mt-3 text-label text-signal-negative">
+              {error}
+            </p>
+          )}
+        </Ticket>
+      </div>
+    )
+  }
+
+  if (day.state === 'unavailable') {
+    return (
+      <div data-testid={`day-${day.day_index}`}>
+        <Ticket>
+          <div className="flex items-start justify-between gap-3">
+            <div>
+              <p className="text-label text-steel-400">{heading}</p>
+              <h3 className="text-heading text-ink-900">{day.recipe_name ?? 'A saved recipe'}</h3>
+            </div>
+            <Stamp signal="negative">recipe removed</Stamp>
+          </div>
+          <p className="mt-3 text-body-lg text-ink-600">{day.reason}</p>
+          <div className="mt-3 flex items-center gap-2">
+            <Button variant="secondary" onClick={onSwap} disabled={busy}>
+              {swapping ? 'Swapping…' : 'Swap'}
+            </Button>
+            <Button variant="ghost" onClick={onRemove} disabled={busy}>
+              Remove
+            </Button>
+          </div>
+          {error && (
+            <p role="alert" className="mt-3 text-label text-signal-negative">
+              {error}
+            </p>
+          )}
+        </Ticket>
+      </div>
+    )
+  }
+
+  const expiring = expiringLine(day)
+  return (
+    <div data-testid={`day-${day.day_index}`}>
+      <Ticket>
+        <div className="flex items-start justify-between gap-3">
+          <div>
+            <p className="text-label text-steel-400">{heading}</p>
+            <h3 className="text-heading text-ink-900">{day.recipe_name}</h3>
+            <p className="mt-1 text-label text-steel-400">
+              {day.cuisine ?? 'cuisine unknown'}
+              {day.protein_type ? ` · ${day.protein_type}` : ''} · {day.servings} serving
+              {day.servings === 1 ? '' : 's'}
+            </p>
+          </div>
+          <div className="flex flex-col items-end gap-1">
+            {day.can_cook ? (
+              <Stamp signal="active">can cook</Stamp>
+            ) : (
+              <Stamp signal="negative">missing items</Stamp>
+            )}
+            {locked && <Stamp signal="positive">locked</Stamp>}
+            {past && <Stamp signal="info">past</Stamp>}
+            {day.cuisine_repeat_forced && <Stamp signal="info">cuisine repeated</Stamp>}
+          </div>
+        </div>
+
+        {day.restriction_conflicts.length > 0 && (
+          <p className="mt-3 text-label text-signal-negative" data-testid="restriction-conflict">
+            Kept because you locked it, but it conflicts with this plan’s settings:{' '}
+            {day.restriction_conflicts.join('; ')}.
+          </p>
+        )}
+
+        {expiring && (
+          <p className="mt-3 text-label text-signal-active" data-testid="expiring-line">
+            {expiring}
+          </p>
+        )}
+
+        {day.missing_ingredient_names.length > 0 && (
+          <div className="mt-3">
+            <p className="text-label text-ink-600">Need to buy:</p>
+            <ul className="mt-1 flex flex-wrap gap-2">
+              {day.missing_ingredient_names.map((name) => {
+                const shared = day.shared_missing_ingredient_names.includes(name)
+                return (
+                  <li
+                    key={name}
+                    className={[
+                      'rounded-sm border px-2 py-0.5 text-label',
+                      shared
+                        ? 'border-signal-active text-signal-active'
+                        : 'border-ink-900/10 text-ink-600',
+                    ].join(' ')}
+                    title={shared ? 'Also needed by an earlier day this week' : undefined}
+                  >
+                    {name}
+                    {shared ? ' ↺' : ''}
+                  </li>
+                )
+              })}
+            </ul>
+          </div>
+        )}
+
+        <div className="mt-3 flex flex-wrap items-center gap-1">
+          <Button variant="ghost" onClick={onToggleLock} disabled={busy} aria-pressed={locked}>
+            {locked ? 'Unlock' : 'Lock'}
+          </Button>
+          <Button variant="ghost" onClick={onSwap} disabled={busy}>
+            {swapping ? 'Swapping…' : 'Swap'}
+          </Button>
+          <Button variant="ghost" onClick={onRemove} disabled={busy}>
+            Remove
+          </Button>
+        </div>
+        {error && (
+          <p role="alert" className="mt-2 text-label text-signal-negative">
+            {error}
+          </p>
+        )}
+      </Ticket>
+    </div>
+  )
+}

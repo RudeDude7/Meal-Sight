@@ -37,8 +37,19 @@ jobs:
       - run: uv sync --frozen
       - run: uv run ruff check . ../scripts
       - run: uv run mypy --strict mealsight eval
+      # The databases are git-ignored, so a clean runner has none. Several tests guard the REAL recipe corpus
+      # (coverage floors, the density table, the search mapping). Seed it from the committed snapshot, offline
+      # and deterministic, exactly as the matcher gate below does, so those tests run instead of skipping.
+      - name: Seed the recipe corpus from the committed snapshot (offline)
+        run: |
+          mkdir -p ../data
+          uv run python -m mealsight.seed.seed_all --from-snapshot
+      # MEALSIGHT_REQUIRE_CORPUS makes an unseeded corpus a hard failure at the start of the run (tests/conftest.py),
+      # so a skipped coverage guard cannot pass for a green one. -rs prints every skip with its reason.
       - name: "pytest (hermetic, no network, no keys)"
-        run: uv run pytest -q -p no:cacheprovider --durations=10
+        env:
+          MEALSIGHT_REQUIRE_CORPUS: "1"
+        run: uv run pytest -q -p no:cacheprovider -rs --durations=10
 
   frontend:
     name: Frontend (typecheck, lint, build)

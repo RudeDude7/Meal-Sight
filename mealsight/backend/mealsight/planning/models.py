@@ -2,7 +2,24 @@
 
 from __future__ import annotations
 
-from pydantic import BaseModel, ConfigDict
+from typing import Literal
+
+from pydantic import BaseModel, ConfigDict, Field
+
+
+class PlanDaySpec(BaseModel):
+    """What the user has said about one calendar day of a plan.
+
+open: the scheduler chooses (or re-chooses) it. locked: keep exactly this recipe. off: nothing is
+    cooked that day (eating out, away). recipe_name only rides along so a locked recipe that no
+    longer exists can still be named to the user.
+    """
+
+    model_config = ConfigDict(frozen=True)
+
+    state: Literal["open", "locked", "off"] = "open"
+    recipe_id: str | None = None
+    recipe_name: str | None = None
 
 
 class PlanCandidate(BaseModel):
@@ -37,6 +54,11 @@ class PlanCandidate(BaseModel):
     cuisine_score: float
     repetition_score: float
     repetition_recommendation: str | None
+    # Calendar days from TODAY until each expiring ingredient above runs out (0 = today). With it the
+    # scheduler counts an ingredient as a use only on days it is still good, so "spinach expires
+    # Tuesday" means a plan day after Tuesday does not get credit for it. Empty (the default) means
+    # "no dates known": always usable.
+    expiring_days_remaining: dict[str, int] = Field(default_factory=dict)
 
 
 class DayAssignment(BaseModel):
@@ -61,6 +83,11 @@ class DayAssignment(BaseModel):
     # cross-day overlap optimization actually did something.
     shared_missing_ingredient_names: list[str]
     cuisine_repeat_forced: bool
+    # True when the user fixed this day (a lock): the scheduler planned around it and did not choose it.
+    locked: bool = False
+    # The expiring ingredients this day uses, mapped to days from today until each expires, so a caller can
+    # turn them into dates ("spinach, expires Tue Dec 16").
+    expiring_days_remaining: dict[str, int] = Field(default_factory=dict)
 
 
 class ScheduleResult(BaseModel):

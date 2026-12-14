@@ -30,9 +30,11 @@ never a single tool's) is actually satisfiable this way.
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import re
 import time
 import uuid
+from datetime import date, timedelta
 from typing import Any
 
 from mealsight.agent.mcp_client import MCPClientManager
@@ -42,8 +44,9 @@ from mealsight.matching.cuisine import lookup_cuisine_score
 from mealsight.matching.diet import split_restrictions, violated_ingredient_restrictions
 from mealsight.matching.normalize import normalize_ingredient
 from mealsight.pantry.expiring import split_usable_and_waste, usable_pantry_names
+from mealsight.pantry.expiry import resolve_timezone, today_in
 from mealsight.perception.dietary import normalize_dietary_restriction
-from mealsight.planning import PlanCandidate, PlanConstraintsUnsatisfiable, build_schedule
+from mealsight.planning import PlanCandidate, PlanConstraintsUnsatisfiable, PlanDaySpec, build_schedule
 from mealsight.seed.recipe_parsing import PROTEIN_TERMS
 from mealsight.utils.logging import bind_trace_id, get_logger
 
@@ -107,7 +110,7 @@ def _all_ingredient_names(match_data: dict[str, Any]) -> list[str]:
 
 async def _gather_context(
     manager: MCPClientManager, timezone: str | None = None
-) -> tuple[list[str], set[str], dict[str, float], list[str], list[str]]:
+) -> tuple[list[str], dict[str, int], dict[str, float], list[str], list[str]]:
     """The pantry, what is expiring, and the saved profile. `timezone` is the viewer's IANA zone, so
     "expiring" counts days on the same calendar the Pantry page shows (UTC when omitted)."""
     tz_args: dict[str, Any] = {"timezone": timezone} if timezone else {}
@@ -121,10 +124,15 @@ async def _gather_context(
     if pantry_result.success and isinstance(pantry_result.data, dict):
         pantry_names = usable_pantry_names(pantry_result.data.get("items", []))
 
-    expiring_names: set[str] = set()
+    # name -> calendar days from today until it runs out (flag_expiring counts them in the viewer's zone).
+    expiring_days: dict[str, int] = {}
     if expiring_result.success and isinstance(expiring_result.data, dict):
         usable_expiring, _waste = split_usable_and_waste(expiring_result.data.get("items", []))
-        expiring_names = {normalize_ingredient(item["name"]) for item in usable_expiring if item.get("name")}
+        for item in usable_expiring:
+            if item.get("name") and isinstance(item.get("days_remaining"), int):
+                key = normalize_ingredient(item["name"])
+                days_left = item["days_remaining"]
+                expiring_days[key] = min(days_left, expiring_days.get(key, days_left))
 
     cuisine_preferences: dict[str, float] = {}
     if profile_result.success and isinstance(profile_result.data, dict):
@@ -141,7 +149,43 @@ async def _gather_context(
                 saved_restrictions.append(norm)
         disliked = [str(d) for d in (profile_result.data.get("disliked_ingredients") or []) if d]
 
-    return pantry_names, expiring_names, cuisine_preferences, saved_restrictions, disliked
+    return pantry_names, expiring_days, cuisine_preferences, saved_restrictions, disliked
+
+
+def _candidate_from(
+    recipe_id: str,
+    recipe: dict[str, Any],
+    match_data: dict[str, Any],
+    cuisine_preferences: dict[str, float],
+    expiring_days: dict[str, int],
+) -> PlanCandidate:
+    """One recipe's search entry plus its match against the pantry, as the scheduler's input shape."""
+    all_names = _all_ingredient_names(match_data)
+    cuisine = recipe.get("cuisine")
+    uses_expiring = [n for n in all_names if normalize_ingredient(n) in expiring_days]
+    missing_names = [
+        item.get("name")
+        for item in match_data.get("missing_items") or []
+        if isinstance(item, dict) and item.get("name")
+    ]
+    return PlanCandidate(
+        recipe_id=recipe_id,
+        name=recipe.get("name", recipe_id),
+        cuisine=cuisine,
+        meal_type=recipe.get("meal_type"),
+        cook_time_minutes=recipe.get("cook_time_minutes"),
+        match_score=float(match_data.get("match_score", 0.0)),
+        can_cook=bool(match_data.get("can_cook", False)),
+        critical_missing=list(match_data.get("critical_missing") or []),
+        missing_ingredient_names=[str(n) for n in missing_names],
+        all_ingredient_names=all_names,
+        protein_type=_protein_type(all_names),
+        uses_expiring_ingredient_names=uses_expiring,
+        cuisine_score=lookup_cuisine_score(cuisine_preferences, cuisine, NEUTRAL_CUISINE_SCORE),
+        repetition_score=0.0,
+        repetition_recommendation=None,
+        expiring_days_remaining={n: expiring_days[normalize_ingredient(n)] for n in uses_expiring},
+    )
 
 
 async def _build_candidates(
@@ -150,7 +194,7 @@ async def _build_candidates(
     max_cook_time_minutes: int | None,
     avoid_ingredients: list[str],
     pantry_names: list[str],
-    expiring_names: set[str],
+    expiring_days: dict[str, int],
     cuisine_preferences: dict[str, float],
     disliked: list[str] | None = None,
 ) -> list[PlanCandidate]:
@@ -220,33 +264,8 @@ async def _build_candidates(
         ):
             continue
 
-        cuisine = recipe.get("cuisine")
-        cuisine_score = lookup_cuisine_score(cuisine_preferences, cuisine, NEUTRAL_CUISINE_SCORE)
-        uses_expiring = [n for n in all_names if normalize_ingredient(n) in expiring_names]
-        missing_names = [
-            item.get("name")
-            for item in match_data.get("missing_items") or []
-            if isinstance(item, dict) and item.get("name")
-        ]
-
         candidates.append(
-            PlanCandidate(
-                recipe_id=recipe_id,
-                name=recipe.get("name", recipe_id),
-                cuisine=cuisine,
-                meal_type=recipe.get("meal_type"),
-                cook_time_minutes=recipe.get("cook_time_minutes"),
-                match_score=float(match_data.get("match_score", 0.0)),
-                can_cook=bool(match_data.get("can_cook", False)),
-                critical_missing=list(match_data.get("critical_missing") or []),
-                missing_ingredient_names=[str(n) for n in missing_names],
-                all_ingredient_names=all_names,
-                protein_type=_protein_type(all_names),
-                uses_expiring_ingredient_names=uses_expiring,
-                cuisine_score=cuisine_score,
-                repetition_score=0.0,
-                repetition_recommendation=None,
-            )
+            _candidate_from(str(recipe_id), recipe, match_data, cuisine_preferences, expiring_days)
         )
 
     if not candidates:
@@ -364,6 +383,60 @@ def _nutrition_summary(nutrition_by_day: list[dict[str, Any] | None]) -> dict[st
     }
 
 
+async def _locked_candidate(
+    manager: MCPClientManager,
+    recipe_id: str,
+    pantry_names: list[str],
+    cuisine_preferences: dict[str, float],
+    expiring_days: dict[str, int],
+    all_restrictions: list[str],
+    avoid_ingredients: list[str],
+) -> tuple[PlanCandidate, list[str]] | None:
+    """A user-fixed recipe as a candidate, plus anything about it that now clashes with the plan's settings.
+
+    The recipe is fetched by id, not looked up in the search pool: a locked day must survive a pantry or
+    filter change that would have dropped it from the search. None means the recipe no longer exists. The
+    conflicts are reported, never acted on: a lock means "keep this", and the user is told, not overruled.
+    """
+    recipe_result = await manager.call_tool("recipe_engine", "get_recipe", {"recipe_id": recipe_id})
+    if not (recipe_result.success and isinstance(recipe_result.data, dict)):
+        return None
+    recipe = recipe_result.data
+    if recipe.get("error"):  # recipe_engine's structured not_found
+        return None
+    match_result = await manager.call_tool(
+        "recipe_engine",
+        "match_ingredients",
+        {
+            "recipe_id": recipe_id,
+            "available_ingredients": pantry_names,
+            "dietary_restrictions": all_restrictions,
+            "avoid_ingredients": avoid_ingredients,
+        },
+    )
+    match_data = match_result.data if match_result.success and isinstance(match_result.data, dict) else {}
+    if match_data.get("error"):
+        match_data = {}
+    candidate = _candidate_from(recipe_id, recipe, match_data, cuisine_preferences, expiring_days)
+
+    split = split_restrictions(all_restrictions)
+    tags = {str(t).lower().replace("-", "_") for t in recipe.get("dietary_tags") or []}
+    conflicts = [f"not {t.replace('_', '-')}" for t in split.tag_filters if t not in tags]
+    conflicts += violated_ingredient_restrictions(split.ingredient, candidate.all_ingredient_names)
+    if avoid_ingredients:
+        hits = avoid_ingredient_hits(avoid_ingredients, candidate.all_ingredient_names)
+        conflicts += [f"contains {hit}" for hit in hits]
+    return candidate, conflicts
+
+
+def _pantry_fingerprint(pantry_names: list[str]) -> str:
+    """A short, order-free digest of what is usable in the pantry, so a stored plan can tell whether the
+    pantry it was made from is still the pantry now.
+    """
+    digest = hashlib.sha256("\n".join(sorted(set(pantry_names))).encode()).hexdigest()
+    return digest[:12]
+
+
 async def generate_meal_plan(
     days: int = 5,
     servings: int = 2,
@@ -371,40 +444,62 @@ async def generate_meal_plan(
     max_cook_time_minutes: int | None = None,
     avoid_ingredients: list[str] | None = None,
     *,
+    disliked_ingredients: list[str] | None = None,
+    start_date: date | None = None,
+    day_specs: list[PlanDaySpec] | None = None,
+    exclude_recipe_ids: list[str] | None = None,
     use_overlap_optimization: bool = True,
     manager: MCPClientManager | None = None,
     trace_id: str | None = None,
     timezone: str | None = None,
+    today: date | None = None,
 ) -> dict[str, Any]:
-    """Runs one full multi-day meal plan end to end.
+    """Runs one full multi-day meal plan end to end, or re-plans the open days of an existing one.
 
-    timezone is the viewer's IANA zone (the one the pantry endpoints carry), so the plan's idea of what is
-    expiring agrees with the Pantry page; omitted, expiry is counted in UTC.
- Mirrors run_
-    recommendation's own manager-reuse contract exactly: pass an
-    already-started MCPClientManager (mealsight.api holds one for the
-    process lifetime) to reuse its live subprocesses, or omit it to
-    start and tear down a fresh one for just this call.
+timezone is the viewer's IANA zone (the one the pantry endpoints carry): "today", the default start
+    date, and every expiry count are in that zone, so the plan agrees with the Pantry page. Omitted,
+    UTC is used. start_date is day 0 (default: today). Day i is ALWAYS start_date + i days, and the
+    result carries that date on every day: the scheduler's index and the calendar date have one
+    source and cannot drift apart.
 
-    use_overlap_optimization exists to MEASURE the cross-day overlap
-    term's real effect (see this project's own verification run,
-    section 3) — always True for a real user-facing plan; setting it
+day_specs, one per day, says what the user has settled: "locked" keeps a recipe, "off" cooks
+    nothing, "open" lets the scheduler choose. Omitted, every day is open (a brand new plan).
+    exclude_recipe_ids keeps the open days from choosing those recipes, which is how a swap or
+    re-roll does not hand back what was just rejected. With no open day left nothing is searched:
+    the plan is just re-evaluated (shopping list, nutrition, expiry) against the pantry as it is
+    now. Mirrors run_ recommendation's own manager-reuse contract exactly: pass an already-started
+    MCPClientManager (mealsight.api holds one for the process lifetime) to reuse its live
+    subprocesses, or omit it to start and tear down a fresh one for just this call.
+
+use_overlap_optimization exists to MEASURE the cross-day overlap term's real effect (see this
+    project's own verification run, section 3) — always True for a real user-facing plan; setting it
     False is a diagnostic, not a feature.
 
-    Raises PlanConstraintsUnsatisfiable — never returns a plan shorter
-    than `days` — when the given constraints genuinely cannot be
-    filled honestly (see build_schedule's own docstring for exactly
-    when this fires) or ValueError for a non-positive days/servings.
+Raises PlanConstraintsUnsatisfiable — never returns a plan with an open day left unfilled — when the
+    given constraints genuinely cannot be filled honestly (see build_schedule's own docstring for
+    exactly when this fires; its day_index names the day) or ValueError for a bad
+    days/servings/day_specs.
     """
     if days <= 0:
         raise ValueError(f"days must be a positive integer, got {days}.")
     if servings <= 0:
         raise ValueError(f"servings must be a positive integer, got {servings}.")
+    specs = day_specs if day_specs is not None else [PlanDaySpec() for _ in range(days)]
+    if len(specs) != days:
+        raise ValueError(f"day_specs must have one entry per day ({days}), got {len(specs)}.")
+    for index, spec in enumerate(specs):
+        if spec.state == "locked" and not spec.recipe_id:
+            raise ValueError(f"day {index + 1} is locked but names no recipe.")
+
+    zone = resolve_timezone(timezone)
+    today = today or today_in(zone)
+    start = start_date or today
+    start_offset = (start - today).days
 
     trace_id = trace_id or str(uuid.uuid4())
     bind_trace_id(trace_id)
     started_at = time.monotonic()
-    logger.info("meal_plan_started", trace_id=trace_id, days=days, servings=servings)
+    logger.info("meal_plan_started", trace_id=trace_id, days=days, servings=servings, start=start.isoformat())
 
     dietary_restrictions = dietary_restrictions or []
     avoid_ingredients = avoid_ingredients or []
@@ -412,74 +507,137 @@ async def generate_meal_plan(
     async def _run(active_manager: MCPClientManager) -> dict[str, Any]:
         (
             pantry_names,
-            expiring_names,
+            expiring_days,
             cuisine_preferences,
             saved_restrictions,
             disliked,
         ) = await _gather_context(active_manager, timezone)
+        disliked = list(dict.fromkeys([*disliked, *(disliked_ingredients or [])]))
         merged_restrictions = list(
             dict.fromkeys([*(r.lower().replace("_", "-") for r in dietary_restrictions), *saved_restrictions])
         )
-        candidates = await _build_candidates(
-            active_manager,
-            merged_restrictions,
-            max_cook_time_minutes,
-            avoid_ingredients,
-            pantry_names,
-            expiring_names,
-            cuisine_preferences,
-            disliked,
-        )
+
+        fixed: dict[int, PlanCandidate] = {}
+        conflicts_by_day: dict[int, list[str]] = {}
+        unavailable: dict[int, PlanDaySpec] = {}
+        for index, spec in enumerate(specs):
+            if spec.state != "locked" or not spec.recipe_id:
+                continue
+            built = await _locked_candidate(
+                active_manager,
+                spec.recipe_id,
+                pantry_names,
+                cuisine_preferences,
+                expiring_days,
+                merged_restrictions,
+                avoid_ingredients,
+            )
+            if built is None:
+                unavailable[index] = spec
+                continue
+            fixed[index] = built[0]
+            conflicts_by_day[index] = built[1]
+
+        off_days = {i for i, spec in enumerate(specs) if spec.state == "off"}
+        open_days = [i for i, spec in enumerate(specs) if spec.state == "open"]
+        candidates: list[PlanCandidate] = []
+        if open_days:
+            candidates = await _build_candidates(
+                active_manager,
+                merged_restrictions,
+                max_cook_time_minutes,
+                avoid_ingredients,
+                pantry_names,
+                expiring_days,
+                cuisine_preferences,
+                disliked,
+            )
+        # A day whose locked recipe no longer exists is neither planned nor open: it is reported as
+        # such, and the user decides (swap it, or remove it). Treating it as off for scheduling
+        # keeps it from being refilled.
         schedule = build_schedule(
             candidates,
             days,
             settings.max_same_protein_per_week,
             enable_overlap_bonus=use_overlap_optimization,
+            fixed=fixed,
+            off_days={*off_days, *unavailable},
+            excluded_recipe_ids=exclude_recipe_ids or [],
+            start_offset_days=start_offset,
         )
 
         missing_by_recipe = []
         nutrition_by_day = []
-        plan_days: list[dict[str, Any]] = []
+        by_index: dict[int, dict[str, Any]] = {}
         for day in schedule.days:
             grocery_entry, nutrition_data = await _enrich_day(active_manager, day, servings)
             missing_by_recipe.append(grocery_entry)
             nutrition_by_day.append(nutrition_data)
-            plan_days.append(
-                {
-                    "day_index": day.day_index,
-                    "recipe_id": day.recipe_id,
-                    "recipe_name": day.name,
-                    "cuisine": day.cuisine,
-                    "protein_type": day.protein_type,
-                    "servings": servings,
-                    "match_score": day.match_score,
-                    "can_cook": day.can_cook,
-                    "uses_expiring_ingredient_names": day.uses_expiring_ingredient_names,
-                    "missing_ingredient_names": day.missing_ingredient_names,
-                    "shared_missing_ingredient_names": day.shared_missing_ingredient_names,
-                    "cuisine_repeat_forced": day.cuisine_repeat_forced,
+            by_index[day.day_index] = {
+                "day_index": day.day_index,
+                "date": (start + timedelta(days=day.day_index)).isoformat(),
+                "state": "planned",
+                "locked": day.locked,
+                "recipe_id": day.recipe_id,
+                "recipe_name": day.name,
+                "cuisine": day.cuisine,
+                "protein_type": day.protein_type,
+                "servings": servings,
+                "match_score": day.match_score,
+                "can_cook": day.can_cook,
+                "uses_expiring_ingredient_names": day.uses_expiring_ingredient_names,
+                "expiring_uses": [
+                    {"name": name, "expires_on": (today + timedelta(days=left)).isoformat()}
+                    for name, left in day.expiring_days_remaining.items()
+                ],
+                "missing_ingredient_names": day.missing_ingredient_names,
+                "shared_missing_ingredient_names": day.shared_missing_ingredient_names,
+                "cuisine_repeat_forced": day.cuisine_repeat_forced,
+                "restriction_conflicts": conflicts_by_day.get(day.day_index, []),
+            }
+        for index in range(days):
+            date_text = (start + timedelta(days=index)).isoformat()
+            if index in unavailable:
+                spec = unavailable[index]
+                by_index[index] = {
+                    "day_index": index,
+                    "date": date_text,
+                    "state": "unavailable",
+                    "locked": True,
+                    "recipe_id": spec.recipe_id,
+                    "recipe_name": spec.recipe_name,
+                    "reason": "This recipe is no longer in the recipe database. Swap the day or remove it.",
                 }
-            )
+            elif index in off_days:
+                by_index[index] = {"day_index": index, "date": date_text, "state": "off", "locked": False}
+        plan_days = [by_index[i] for i in range(days)]
+        planned = [d for d in plan_days if d["state"] == "planned"]
 
-        grocery_result = await active_manager.call_tool(
-            "pantry_manager", "create_grocery_list", {"missing_by_recipe": missing_by_recipe}
-        )
-        grocery_list = (
-            grocery_result.data if grocery_result.success and isinstance(grocery_result.data, dict) else None
-        )
+        grocery_list = None
+        if missing_by_recipe:
+            grocery_result = await active_manager.call_tool(
+                "pantry_manager", "create_grocery_list", {"missing_by_recipe": missing_by_recipe}
+            )
+            if grocery_result.success and isinstance(grocery_result.data, dict):
+                grocery_list = grocery_result.data
 
         all_missing = set()
         shared_missing = set()
-        for day_data in plan_days:
+        for day_data in planned:
             all_missing.update(day_data["missing_ingredient_names"])
             shared_missing.update(day_data["shared_missing_ingredient_names"])
 
         return {
             "days": plan_days,
+            "start_date": start.isoformat(),
+            "today": today.isoformat(),
+            "timezone": timezone or "UTC",
             "grocery_list": grocery_list,
             "total_distinct_ingredients": len(all_missing),
             "shared_ingredient_count": len(shared_missing),
             "nutrition_summary": _nutrition_summary(nutrition_by_day),
+            "pantry_fingerprint": _pantry_fingerprint(pantry_names),
+            "pantry_size": len(set(pantry_names)),
             "wall_clock_seconds": round(time.monotonic() - started_at, 2),
             "trace_id": trace_id,
         }

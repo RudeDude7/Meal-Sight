@@ -5,18 +5,48 @@
 
 import type { GroceryList } from '@/types/pantry'
 
+/** What the user has settled about one day: locked keeps a recipe, off cooks nothing, open is (re)chosen. */
+export interface PlanDaySpec {
+  state: 'open' | 'locked' | 'off'
+  recipe_id?: string | null
+  recipe_name?: string | null
+}
+
 export interface MealPlanRequest {
   days: number
   servings: number
   dietary_restrictions?: string[]
   max_cook_time_minutes?: number
+  /** Hard exclusions: a recipe containing one is never planned. */
   avoid_ingredients?: string[]
-  /** The viewer's IANA timezone, so expiry is counted on the calendar the Pantry page shows. */
+  /** Soft: skipped while enough other recipes remain (the profile's dislikes). */
+  disliked_ingredients?: string[]
+  /** The viewer's IANA timezone, so "today" and expiry are counted on the calendar the Pantry page shows. */
   timezone?: string
+  /** Day 0, YYYY-MM-DD. Day i is always start_date + i days. Omitted: today in `timezone`. */
+  start_date?: string
+  /** One per day when re-planning an existing plan. */
+  day_specs?: PlanDaySpec[]
+  /** Recipes the open days must not choose: what a swap or re-roll is replacing. */
+  exclude_recipe_ids?: string[]
 }
 
-export interface MealPlanDay {
+interface PlanDayBase {
   day_index: number
+  /** YYYY-MM-DD: start_date + day_index, computed once on the server. */
+  date: string
+}
+
+export interface ExpiringUse {
+  name: string
+  /** The day it runs out, YYYY-MM-DD. */
+  expires_on: string
+}
+
+export interface PlannedDay extends PlanDayBase {
+  state: 'planned'
+  /** True when the server was told to keep this recipe (a lock, or a day left alone while another changed). */
+  locked: boolean
   recipe_id: string
   recipe_name: string
   cuisine: string | null
@@ -25,11 +55,30 @@ export interface MealPlanDay {
   match_score: number
   can_cook: boolean
   uses_expiring_ingredient_names: string[]
+  expiring_uses: ExpiringUse[]
   missing_ingredient_names: string[]
   /** Missing ingredients this day shares with at least one EARLIER day — the direct proof the overlap optimization did something. */
   shared_missing_ingredient_names: string[]
   cuisine_repeat_forced: boolean
+  /** Ways a kept recipe clashes with the current settings ("not vegetarian"). It is kept and flagged, never dropped. */
+  restriction_conflicts: string[]
 }
+
+export interface OffDay extends PlanDayBase {
+  state: 'off'
+  locked: false
+}
+
+/** A kept recipe that no longer exists in the recipe database. */
+export interface UnavailableDay extends PlanDayBase {
+  state: 'unavailable'
+  locked: true
+  recipe_id: string | null
+  recipe_name: string | null
+  reason: string
+}
+
+export type MealPlanDay = PlannedDay | OffDay | UnavailableDay
 
 export interface MealPlanNutritionSummary {
   total_calories: number
@@ -45,6 +94,12 @@ export interface MealPlanNutritionSummary {
 
 export interface MealPlanResult {
   days: MealPlanDay[]
+  start_date: string
+  today: string
+  timezone: string
+  /** A short digest of the usable pantry when this was computed: a stored plan compares it to tell whether the pantry changed. */
+  pantry_fingerprint: string
+  pantry_size: number
   grocery_list: GroceryList | null
   total_distinct_ingredients: number
   shared_ingredient_count: number

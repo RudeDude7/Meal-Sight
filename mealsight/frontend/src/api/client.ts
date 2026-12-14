@@ -11,6 +11,8 @@ export class ApiError extends Error {
   readonly status: number
   readonly code: string
   readonly traceId: string | null
+  /** plan_unsatisfiable only: which day (0-based) could not be filled. */
+  readonly dayIndex: number | null
 
   constructor(status: number, envelope: ApiErrorEnvelope) {
     super(envelope.message)
@@ -18,6 +20,7 @@ export class ApiError extends Error {
     this.status = status
     this.code = envelope.code
     this.traceId = envelope.trace_id
+    this.dayIndex = envelope.day_index ?? null
   }
 }
 
@@ -41,6 +44,7 @@ async function parseErrorEnvelope(response: Response): Promise<ApiErrorEnvelope>
         code: record.code as string,
         message: record.message as string,
         trace_id: typeof record.trace_id === 'string' ? record.trace_id : null,
+        ...(typeof record.day_index === 'number' ? { day_index: record.day_index } : {}),
       }
     }
   } catch {

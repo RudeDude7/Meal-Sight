@@ -11,6 +11,7 @@ from mealsight.planning.models import (
     DayAssignment,
     PlanCandidate,
     PlanConstraintsUnsatisfiable,
+    PlanDaySpec,
     ScheduleResult,
 )
 from mealsight.planning.scheduler import build_schedule
@@ -19,6 +20,7 @@ __all__ = [
     "DayAssignment",
     "PlanCandidate",
     "PlanConstraintsUnsatisfiable",
+    "PlanDaySpec",
     "ScheduleResult",
     "build_schedule",
 ]

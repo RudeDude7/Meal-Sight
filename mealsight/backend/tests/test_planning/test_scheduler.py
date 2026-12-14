@@ -243,3 +243,169 @@ def test_critical_missing_is_penalized_not_excluded() -> None:
     # lower match_score, since a critical gap outweighs everything else
     # — matching agent/nodes/match_rank.py's own established precedent.
     assert result.days[0].recipe_id == "clean"
+
+
+# --------------------------------------------------------------------
+# locked days, off days, exclusions: planning around what the user settled
+# --------------------------------------------------------------------
+
+
+def _pool() -> list[PlanCandidate]:
+    return [
+        _candidate("a", cuisine="italian", match_score=0.9),
+        _candidate("b", cuisine="mexican", match_score=0.8),
+        _candidate("c", cuisine="thai", match_score=0.7),
+        _candidate("d", cuisine="indian", match_score=0.6),
+        _candidate("e", cuisine="greek", match_score=0.5),
+        _candidate("f", cuisine="french", match_score=0.4),
+        _candidate("g", cuisine="polish", match_score=0.3),
+    ]
+
+
+def test_locked_days_come_back_exactly_as_locked_and_open_days_fill_around_them() -> None:
+    pool = _pool()
+    fixed = {1: pool[5], 3: pool[6]}  # f on day 2, g on day 4: deliberately weak picks
+
+    result = build_schedule(pool, days=5, max_same_protein_per_week=99, fixed=fixed)
+
+    by_day = {d.day_index: d for d in result.days}
+    assert [by_day[i].recipe_id for i in range(5)][1] == "f"
+    assert by_day[3].recipe_id == "g"
+    assert by_day[1].locked and by_day[3].locked
+    assert not by_day[0].locked and not by_day[2].locked and not by_day[4].locked
+    ids = [d.recipe_id for d in result.days]
+    assert len(ids) == len(set(ids)) == 5  # no recipe twice, locked ones included
+
+
+def test_unlocking_nothing_changes_the_plan_so_a_lock_is_a_pure_constraint() -> None:
+    pool = _pool()
+    free = build_schedule(pool, days=5, max_same_protein_per_week=99)
+    locked = {d.day_index: next(c for c in pool if c.recipe_id == d.recipe_id) for d in free.days[:2]}
+
+    again = build_schedule(pool, days=5, max_same_protein_per_week=99, fixed=locked)
+
+    assert [d.recipe_id for d in again.days] == [d.recipe_id for d in free.days]
+
+
+def test_excluded_recipes_are_never_chosen_for_an_open_day_but_a_locked_one_may_be_excluded() -> None:
+    pool = _pool()
+    first = build_schedule(pool, days=3, max_same_protein_per_week=99)
+    rejected = first.days[2].recipe_id
+
+    again = build_schedule(
+        pool,
+        days=3,
+        max_same_protein_per_week=99,
+        fixed={0: pool[0], 1: pool[1]},
+        excluded_recipe_ids=[rejected],
+    )
+
+    assert again.days[2].recipe_id != rejected
+
+
+def test_a_swap_with_no_alternative_names_the_day_instead_of_returning_a_worse_plan() -> None:
+    pool = _pool()[:3]  # exactly three recipes for three days
+    fixed = {0: pool[0], 1: pool[1]}
+
+    with pytest.raises(PlanConstraintsUnsatisfiable) as caught:
+        build_schedule(pool, days=3, max_same_protein_per_week=99, fixed=fixed, excluded_recipe_ids=["c"])
+
+    assert caught.value.day_index == 2
+
+
+def test_off_days_are_skipped_and_indices_are_never_renumbered() -> None:
+    pool = _pool()
+
+    result = build_schedule(pool, days=5, max_same_protein_per_week=99, off_days={1, 3})
+
+    assert [d.day_index for d in result.days] == [0, 2, 4]
+
+
+def test_an_off_day_breaks_cuisine_adjacency() -> None:
+    pool = [_candidate("a", cuisine="italian"), _candidate("b", cuisine="italian")]
+
+    result = build_schedule(pool, days=3, max_same_protein_per_week=99, off_days={1})
+
+    assert [d.recipe_id for d in result.days] == ["a", "b"]
+    assert not any(d.cuisine_repeat_forced for d in result.days)  # nothing was cooked between them
+
+
+def test_an_open_day_avoids_the_cuisine_of_a_locked_day_after_it_too() -> None:
+    pool = [
+        _candidate("a", cuisine="italian", match_score=0.9),
+        _candidate("b", cuisine="mexican", match_score=0.8),
+        _candidate("c", cuisine="italian", match_score=0.95),
+    ]
+
+    result = build_schedule(pool, days=2, max_same_protein_per_week=99, fixed={1: pool[2]})
+
+    assert result.days[0].recipe_id == "b"  # the better italian "a" would sit right before locked italian "c"
+
+
+def test_locked_days_count_toward_the_protein_cap() -> None:
+    pool = [
+        _candidate("c1", cuisine="x", protein_type="chicken", match_score=0.9),
+        _candidate("c2", cuisine="y", protein_type="chicken", match_score=0.9),
+        _candidate("f1", cuisine="z", protein_type="fish", match_score=0.1),
+    ]
+
+    result = build_schedule(pool, days=2, max_same_protein_per_week=1, fixed={1: pool[0]})
+
+    assert result.days[0].recipe_id == "f1"  # chicken is already used up by the locked day
+
+
+def test_open_days_share_purchases_with_a_locked_day_that_comes_later() -> None:
+    pool = [
+        _candidate("buys_basil", cuisine="x", match_score=0.5, missing_ingredient_names=["basil"]),
+        _candidate("buys_thyme", cuisine="y", match_score=0.5, missing_ingredient_names=["thyme"]),
+        _candidate("locked", cuisine="z", match_score=0.5, missing_ingredient_names=["basil"]),
+    ]
+
+    result = build_schedule(pool, days=2, max_same_protein_per_week=99, fixed={1: pool[2]})
+
+    assert result.days[0].recipe_id == "buys_basil"
+    assert result.days[1].shared_missing_ingredient_names == ["basil"]  # reported in day order
+
+
+def test_fixed_days_outside_the_plan_or_both_fixed_and_off_are_refused() -> None:
+    pool = _pool()
+    with pytest.raises(ValueError, match="outside"):
+        build_schedule(pool, days=3, max_same_protein_per_week=99, fixed={5: pool[0]})
+    with pytest.raises(ValueError, match="both"):
+        build_schedule(pool, days=3, max_same_protein_per_week=99, fixed={1: pool[0]}, off_days={1})
+
+
+# --------------------------------------------------------------------
+# real dates: an ingredient counts as used only while it is still good
+# --------------------------------------------------------------------
+
+
+def test_an_ingredient_expiring_before_a_day_gets_no_freshness_credit_that_day() -> None:
+    spinach = _candidate("spinach", cuisine="x", match_score=0.5, uses_expiring_ingredient_names=["spinach"])
+    spinach = spinach.model_copy(update={"expiring_days_remaining": {"spinach": 1}})  # expires tomorrow
+    plain = _candidate("plain", cuisine="y", match_score=0.55)
+
+    today = build_schedule([spinach, plain], days=1, max_same_protein_per_week=99)
+    in_three_days = build_schedule(
+        [spinach, plain], days=1, max_same_protein_per_week=99, start_offset_days=3
+    )
+
+    assert today.days[0].recipe_id == "spinach"  # still good: the bonus tips it ahead
+    assert in_three_days.days[0].recipe_id == "plain"  # gone by then: no bonus, no claim
+
+
+def test_the_report_names_the_first_day_to_use_an_expiring_ingredient_and_when_it_expires() -> None:
+    a = _candidate("a", cuisine="x", uses_expiring_ingredient_names=["spinach"]).model_copy(
+        update={"expiring_days_remaining": {"spinach": 2}}
+    )
+    b = _candidate("b", cuisine="y", uses_expiring_ingredient_names=["spinach"]).model_copy(
+        update={"expiring_days_remaining": {"spinach": 2}}
+    )
+
+    result = build_schedule([a, b], days=2, max_same_protein_per_week=99, fixed={1: a})
+
+    day0, day1 = result.days
+    assert day0.recipe_id == "b"
+    assert day0.uses_expiring_ingredient_names == ["spinach"]  # day 0 is the first day to use it
+    assert day0.expiring_days_remaining == {"spinach": 2}  # ... and it carries when it expires
+    assert day1.uses_expiring_ingredient_names == []  # the locked day after it gets no second credit

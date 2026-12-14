@@ -10,8 +10,10 @@ from mealsight.matching.normalize import normalize_ingredient
 from mealsight.matching.synonyms import load_synonym_map, resolve_canonical
 from mealsight.pantry.amounts import unit_kind
 from mealsight.pantry.density import DENSITY_G_PER_ML
+from tests.corpus import requires_seeded_corpus
 
 
+@requires_seeded_corpus
 async def test_every_key_is_a_canonical_ingredient_name() -> None:
     synonyms = await load_synonym_map(get_recipe_db())
     not_canonical = {
@@ -28,6 +30,7 @@ def test_every_density_is_plausible_for_a_food() -> None:
         assert 0.3 < density < 1.6, name
 
 
+@requires_seeded_corpus
 async def test_the_table_converts_most_volumetric_corpus_lines() -> None:
     """Regression guard on coverage: 465 of 769 lines (60.5%) when the table was built."""
     db = get_recipe_db()

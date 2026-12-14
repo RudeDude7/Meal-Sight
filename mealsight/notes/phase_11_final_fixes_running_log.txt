@@ -12,15 +12,15 @@ copies: section 3 (numbers), section 4 (open items: strike or delete what is don
 section 5 (what the recorded evaluation scores describe). Keep entries short; if one
 needs a page, give it its own notes file and leave a pointer here.
 
-Last updated: 2026-12-13 (entries 1-32).
+Last updated: 2026-12-13 (entries 1-34).
 
 
 ---------------------------------------------------------------------
 1. WHERE THINGS STAND (read this first)
 ---------------------------------------------------------------------
 
- - Backend tests 1397 passed; ruff and mypy --strict clean (157 source files); frontend typecheck,
-   eslint, 123 tests, build all pass (as of entry 32).
+ - Backend tests 1430 passed; ruff and mypy --strict clean (157 source files); frontend typecheck,
+   eslint, 173 tests, build all pass (as of entry 34).
  - Committed: 404445f (re-baseline, D1 tolerance; entries 13-15), 5b2cdc3 (rating feedback, recipe
    steps, trace collapse, freshness wording, D5 cases, prettier; entries 16-18), e9fffa0 (iPhone MPO;
    entry 19), 5f49108 (pantry editing, bulk delete, Home notices; entry 20) and d52aa3c (expiry model,
@@ -166,7 +166,7 @@ Last updated: 2026-12-13 (entries 1-32).
                                  rule) -> 68 (after enrichment); vegetarian 9 -> 3 -> 33
  Biggest staple unlocks ........ eggs 26 (38% of the cookable set), garlic 13,
                                  chicken stock 7, lemon 6, baking powder 6
- Backend tests ................. 989 -> 1007 -> 1034 -> 1049 -> 1054 -> 1068 -> 1095 -> 1108 -> 1137 -> 1182 -> 1216 -> 1243 -> 1286 -> 1300 -> 1334 -> 1351 -> 1397
+ Backend tests ................. 989 -> 1007 -> 1034 -> 1049 -> 1054 -> 1068 -> 1095 -> 1108 -> 1137 -> 1182 -> 1216 -> 1243 -> 1286 -> 1300 -> 1334 -> 1351 -> 1397 -> 1430
  Recipe steps .................. 1412 -> 2946 (single-step recipes 6 -> 1); snapshot sha 628eb8fa9435 ->
                                  21f7505d4205; eval recipe_corpus hash unchanged
  Ranking weights hash .......... 32fdb421c1d2 -> 88efd6a108e6
@@ -666,6 +666,63 @@ Last updated: 2026-12-13 (entries 1-32).
  - Open: cannot_convert wording not opened in a browser (unit-tested); density figures want a second source; unit conversion
    between a jar and a cup without an amount is still not possible by design (the user states the amount).
  - Counts: backend 1397 tests, frontend 123. ruff, mypy --strict clean (157 files). Nothing committed.
+
+33. MEAL PLAN THE USER CAN WORK WITH: LOCKS, SWAP, REMOVE, REAL DATES, PROFILE, PERSISTENCE (2026-12-13, after entry 32)
+ - Before: POST /api/meal-plan took days/servings/cook time/restrictions/avoid and returned a static result; the page was a form,
+   "Day N" labels, free-text restrictions, no profile input, no storage. The frontend already sent the viewer's timezone and the planner
+   already passed it to get_pantry/flag_expiring; the browser profile never reached the planner (the duplicate-entry issue).
+ - Locks: the request carries one spec per day (open | locked | off) plus exclude_recipe_ids. The greedy pass did not change shape: it
+   starts from a partially filled plan. Fixed days are pre-committed (recipe used, protein counted, purchases committed so the overlap
+   bonus rewards sharing with a locked day before or after, expiring items claimed); open days fill in order around them and avoid the
+   cuisine of an adjacent planned day on BOTH sides; an off day breaks adjacency. Per-day report (shared purchases, first use of an
+   expiring item, cuisine repeat) is computed once over the final plan in day order, so locked and chosen days read the same.
+ - Swap = open that day, lock the rest, exclude the current recipe. Remove = off. Re-roll = open every unlocked day, excluding what they
+   were. No alternative -> 422 plan_unsatisfiable with day_index (APIError gained optional details); the UI says "No other recipe fits
+   Tue Dec 15 ... The plan is unchanged." and leaves the plan alone. Live: a 3-day vegan plan under 10 min uses every eligible recipe;
+   swapping day 3 -> 422 day_index 2; a 2-day plan under the same constraints swaps fine.
+ - Dates: the server computes date = start + index once; the UI shows that date, never renumbers (a removed day keeps index and date).
+   Real drift found and fixed: expiry was counted from TODAY while plan days sit later. Candidates now carry expiring_days_remaining and
+   the scheduler credits an expiring item only on days it is still good (start_offset_days); days show "Uses expiring onion (expires
+   Tue Dec 15) - cooked Tue Dec 15". Verified against the Pantry page's own expiry_date (MATCH); a plan starting after everything has
+   expired makes no claim. Zone: UTC said Dec 14 while Toronto said Dec 13 at the time of the run; default start = today in the viewer's
+   zone; start date window today-30 .. today+90.
+ - Profile: form opens pre-filled from the browser profile (restrictions as checkboxes from RESTRICTION_OPTIONS, dislikes as SOFT
+   dislikes like recommendations, household size as servings), each value labelled "from your profile", changes "this plan only" or
+   "off for this plan"; "Reset to my profile". The saved profile is never written from the form (tested and checked live). Typed avoid
+   ingredients stay hard exclusions. An unknown restriction is now a 400, not silently dropped. Proven on real data: vegetarian -> 10 of
+   10 recipes carry the tag (control run had 2 meat dishes); peanut-free removed Peanut Butter Cookies; per-plan override = control plan.
+   Caveat: the filter is only as good as the corpus tags (Escovitch Fish is tagged vegan: the known red-snapper issue).
+ - Persistence: localStorage (plan, locks, settings), like the profile; no schema change; a server-held plan would be shared by every
+   visitor. On reload the stored plan is re-checked with every day kept (no open day, so no search): a recipe that no longer exists is
+   shown at once as "recipe removed" with Swap/Remove (verified by deleting one from a temp recipe DB); a changed pantry (fingerprint)
+   offers "Update the shopping list". Garbage in storage is ignored.
+ - Files: planning/{models,scheduler,__init__}.py, agent/meal_planner.py, api/routers/meal_plan.py, api/errors.py; frontend
+   pages/MealPlan.tsx, components/mealplan/{PlanSettingsForm,PlanDayCard}.tsx, lib/{planDates,planSettings,planState}.ts (+tests), types,
+   api/client.ts (ApiError.dayIndex). Existing primitives only; three Button variants.
+ - Mistakes caught: fixture get_recipe had no name, which my "missing recipe" test wrongly read as deleted (a real not_found carries an
+   error key); ruff-format/rewrap noise; a servings caption misaligned the form row (moved out).
+ - Open: after a re-roll the shown can-cook/missing mix reflects the pantry at that moment; changed settings apply on the next swap or
+   re-roll (days applies to a new plan only).
+
+34. CI FAILURE: test_the_table_converts_most_volumetric_corpus_lines "assert 0 > 700" (2026-12-13, after entry 33)
+ - Cause: the .db files are git-ignored and the CI backend job ran uv sync + pytest with NO seeding (only the matcher-gate job seeded).
+   test_density was the only test reading the real corpus without a skip guard (my miss). Earlier tests start the app, which creates an
+   empty schema at the default path, so the table existed with 0 rows (alone it fails with "no such table"). Reproduced exactly by
+   pointing the three DB paths at an empty dir: 1 failed, 1422 passed, 7 skipped, same assert.
+ - Convention followed: the module-level skipif on the recipes DB (test_section_coverage.py and three others; those 7 skipped fine in
+   CI). Hardened: "seeded" = the recipes table HAS ROWS, not that the file exists (the suite itself creates empty DB files, so a second
+   run would find a file and fail). One shared helper, tests/corpus.py (requires_seeded_corpus), now used by all five modules.
+ - Loud skips: tests/conftest.py exits 2 at session start when MEALSIGHT_REQUIRE_CORPUS=1 and the corpus is not seeded. ci.yml backend
+   job now seeds with seed_all --from-snapshot (offline, as the matcher gate does) before pytest, sets that variable, and runs -rs, so
+   the guards RUN in CI. ci.yml was edited and needs review before pushing.
+ - Audit (DB layer instrumented, caches reset per test, empty dirs): 20 tests read a real DB unguarded: 2 in test_density (guarded) and
+   18 cook tests (test_cook 6, test_cook_packages 8, test_cook_quantities 4) via the synonym load I added to the cook endpoint; they
+   passed either way but against different synonyms. tests/test_api/conftest.py pins them to an empty map. No test data was written to
+   real paths (only empty schemas). The other files naming real paths are isolated by tmp fixtures.
+ - Verified: clean runner 1421 passed, 9 skipped, 0 failed; second run with the empty file existing skips correctly; REQUIRE with an
+   unseeded corpus exits 2; CI as written (seeded, REQUIRE=1) 1430 passed, 0 skipped. Also: CI runs mypy --strict mealsight eval (177
+   files), now checked.
+ - Counts: backend 1430 tests, frontend 173. ruff, mypy --strict clean. Nothing committed.
 
 ---------------------------------------------------------------------
 5. WHAT THE RECORDED EVALUATION SCORES DESCRIBE

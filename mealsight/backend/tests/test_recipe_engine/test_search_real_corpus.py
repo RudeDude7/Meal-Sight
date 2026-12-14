@@ -12,17 +12,12 @@ Skips cleanly on a machine where recipes.db hasn't been seeded yet.
 
 from __future__ import annotations
 
-import pytest
-
 from mealsight.agent.nodes.search_recipes import MEAL_TYPE_TO_CORPUS_TYPES
-from mealsight.config.settings import settings
 from mealsight.db import get_recipe_db
 from mealsight.recipe_engine.search import search_recipes
+from tests.corpus import requires_seeded_corpus
 
-pytestmark = pytest.mark.skipif(
-    not settings.recipes_db_path.exists(),
-    reason="recipes.db has not been seeded yet — run `mealsight-seed` first",
-)
+pytestmark = requires_seeded_corpus
 
 
 async def test_meal_type_mapping_produces_non_empty_results_for_every_time_of_day() -> None:

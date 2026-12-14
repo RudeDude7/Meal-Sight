@@ -6,4 +6,6 @@ export interface ApiErrorEnvelope {
   code: string
   message: string
   trace_id: string | null
+  /** plan_unsatisfiable only: the 0-based day that could not be filled. */
+  day_index?: number
 }

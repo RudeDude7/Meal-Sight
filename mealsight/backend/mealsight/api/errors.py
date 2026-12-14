@@ -29,17 +29,23 @@ class APIError(Exception):
     "rate_limited"); message is the human-readable explanation."""
 
     def __init__(
-        self, status_code: int, code: str, message: str, headers: dict[str, str] | None = None
+        self,
+        status_code: int,
+        code: str,
+        message: str,
+        headers: dict[str, str] | None = None,
+        details: dict[str, Any] | None = None,
     ) -> None:
         super().__init__(message)
         self.status_code = status_code
         self.code = code
         self.message = message
         self.headers = headers
+        self.details = details or {}
 
 
-def error_envelope(code: str, message: str) -> dict[str, Any]:
-    return {"code": code, "message": message, "trace_id": current_trace_id()}
+def error_envelope(code: str, message: str, **details: Any) -> dict[str, Any]:
+    return {"code": code, "message": message, "trace_id": current_trace_id(), **details}
 
 
 def register_error_handlers(app: FastAPI) -> None:
@@ -47,7 +53,7 @@ def register_error_handlers(app: FastAPI) -> None:
     async def _handle_api_error(request: Request, exc: APIError) -> JSONResponse:
         return JSONResponse(
             status_code=exc.status_code,
-            content=error_envelope(exc.code, exc.message),
+            content=error_envelope(exc.code, exc.message, **exc.details),
             headers=exc.headers,
         )
 

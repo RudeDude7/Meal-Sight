@@ -6,7 +6,7 @@ import { useBackendStatus } from '@/lib/backendStatusContext'
 const LONGER_THAN_USUAL_AFTER_SECONDS = 90
 
 const BLOCKED_MESSAGE =
-  'Requests to the backend appear to be blocked in this browser, for example by an extension such as an ad blocker or privacy shield. This is not the usual wait for the free host to wake up. Try turning off shields or blocking for this site, or open it in a different browser. This page keeps checking and will continue on its own once requests get through.'
+  'Requests to the backend look blocked in this browser, perhaps by an ad blocker or privacy shield. Try turning it off for this site, or use another browser. This page keeps checking.'
 
 /**
  * Shown only while the backend is not answering. A free host stops an idle service (after about 15 minutes
@@ -47,10 +47,10 @@ export function BackendWakingNotice() {
   // starting its components, which would make the number jump backwards.
   const message =
     health?.status === 'starting'
-      ? `The server is up and still starting its components. The free host gives it very little CPU, so this can take several minutes. This page will be ready on its own.`
+      ? 'The server is up but still starting; the free host gives it little CPU, so this can take several minutes.'
       : secondsWaiting < LONGER_THAN_USUAL_AFTER_SECONDS
-        ? 'Nothing is wrong: the free host stops this demo when nobody has used it for a while, and it is starting it again. That takes about a minute. This page will be ready on its own.'
-        : 'Still starting. The free host gives this demo very little CPU, so a cold start can take several minutes. Still trying every few seconds, so there is no need to reload.'
+        ? 'Nothing is wrong: the free host stops this demo when idle and is starting it again, which takes about a minute.'
+        : 'Still starting: with so little CPU, a cold start can take several minutes. No need to reload.'
   return (
     <Well className="mb-6 px-3 py-1">
       <div role="status">

@@ -211,8 +211,7 @@ export function PlanSettingsForm({
         )}
         {hasPlan && (
           <span className="text-label text-steel-400">
-            A new plan replaces this one and forgets its locks. Changed settings also apply the next
-            time you swap a day or re-roll.
+            A new plan replaces this one and its locks. Changed settings apply to later swaps too.
           </span>
         )}
       </div>

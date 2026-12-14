@@ -40,20 +40,33 @@ export function formatAmount(value: number, unit: string): string {
   return `${trim(value)} ${unit}`
 }
 
-export type FullnessTone = 'positive' | 'active' | 'negative'
+// The bar's colour moves continuously from red (empty) through amber to green (full), using the app's own
+// signal-negative, signal-active and signal-positive values (tailwind.config.js), so a half-full jar looks
+// different from a full one and from a nearly empty one. Stops are fractions of full.
+const RED = [0xb2, 0x3a, 0x2e] as const
+const AMBER = [0xc7, 0x86, 0x2b] as const
+const GREEN = [0x3f, 0x5b, 0x3e] as const
+const AMBER_AT = 0.4
+const GREEN_AT = 0.85
 
-/** Colour for a bar: plenty left, getting low, nearly gone. The same signals the rest of the app uses. */
-export function fullnessTone(fullness: number): FullnessTone {
-  if (fullness <= 0.15) return 'negative'
-  if (fullness <= 0.4) return 'active'
-  return 'positive'
+function mix(from: readonly number[], to: readonly number[], t: number): string {
+  const channel = (i: number): number => Math.round(from[i]! + (to[i]! - from[i]!) * t)
+  return `rgb(${channel(0)}, ${channel(1)}, ${channel(2)})`
+}
+
+/** Colour for a bar: red when nearly gone, amber around 40%, green from about 85% up, blended in between. */
+export function fullnessColor(fullness: number): string {
+  const f = Math.max(0, Math.min(1, fullness))
+  if (f <= AMBER_AT) return mix(RED, AMBER, f / AMBER_AT)
+  if (f >= GREEN_AT) return mix(GREEN, GREEN, 0)
+  return mix(AMBER, GREEN, (f - AMBER_AT) / (GREEN_AT - AMBER_AT))
 }
 
 export interface FullnessView {
   fraction: number
   /** "322 g left of 450 g" (or "of 2 × 450 g" with more than one container). */
   text: string
-  tone: FullnessTone
+  color: string
 }
 
 /** What to show for an item's remaining amount, or null for an item with no amount (it shows as it always did). */
@@ -66,6 +79,6 @@ export function fullnessView(item: PantryItem): FullnessView | null {
   return {
     fraction: item.fullness,
     text: `${formatAmount(remaining, unit)} left of ${total}`,
-    tone: fullnessTone(item.fullness),
+    color: fullnessColor(item.fullness),
   }
 }

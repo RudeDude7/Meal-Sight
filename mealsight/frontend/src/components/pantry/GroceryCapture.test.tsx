@@ -170,7 +170,7 @@ describe('the grocery capture flow', () => {
     mount()
     await readPhoto(scanOf([], { note: 'No food visible.' }))
     expect(container?.querySelector('[data-testid="capture-message"]')?.textContent).toContain(
-      'couldn’t find any items',
+      'No items found in that photo',
     )
     expect(container?.querySelectorAll('[aria-label^="Name for"]')).toHaveLength(0)
     act(() => button('Add an item vision missed').click())
@@ -181,7 +181,7 @@ describe('the grocery capture flow', () => {
     mount()
     await readPhoto(scanOf([], { vision_failed: true }))
     expect(container?.querySelector('[data-testid="capture-message"]')?.textContent).toContain(
-      'isn’t available right now',
+      'photo reader isn’t available',
     )
   })
 
@@ -190,7 +190,7 @@ describe('the grocery capture flow', () => {
     await readPhoto(scanOf(Array.from({ length: 20 }, (_v, i) => found(`item ${i}`))))
     expect(container?.querySelectorAll('[aria-label^="Name for"]')).toHaveLength(20)
     expect(container?.querySelector('[data-testid="crowded-note"]')?.textContent).toContain(
-      'a lot for one photo',
+      'A lot for one photo',
     )
     expect(text()).toContain('Vision found 20 items')
     expect(

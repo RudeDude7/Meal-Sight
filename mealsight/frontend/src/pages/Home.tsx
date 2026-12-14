@@ -12,7 +12,6 @@ import { RecommendationResultView } from '@/components/recommend/result/Recommen
 import { TextInput } from '@/components/recommend/TextInput'
 import { VoiceInput } from '@/components/recommend/VoiceInput'
 import { useWebSocket } from '@/hooks/useWebSocket'
-import { useActiveSession } from '@/lib/activeSessionContext'
 import { useBackendStatus } from '@/lib/backendStatusContext'
 import { profileToRequestField } from '@/lib/browserProfile'
 import { useBrowserProfile } from '@/lib/browserProfileContext'
@@ -43,19 +42,8 @@ export function Home() {
   const [submitError, setSubmitError] = useState<string | null>(null)
 
   const ws = useWebSocket(appState === 'idle' ? null : sessionId)
-  const { setTraceId } = useActiveSession()
   const backend = useBackendStatus()
   const { profile: browserProfile, onboarding } = useBrowserProfile()
-
-  // The masthead's own ticket number (NavShell) shows this real
-  // session_id — the same id the backend uses as the agent run's own
-  // trace_id — for exactly as long as a run is actually in flight,
-  // and reverts to its idle placeholder the moment it isn't (complete,
-  // errored, or a fresh "start new").
-  useEffect(() => {
-    setTraceId(appState === 'streaming' ? sessionId : null)
-    return () => setTraceId(null)
-  }, [appState, sessionId, setTraceId])
 
   const blockedReason = useMemo(() => disabledReason(photo, audio, text), [photo, audio, text])
   const isBusy = appState === 'submitting' || appState === 'streaming'
@@ -133,11 +121,11 @@ export function Home() {
             <PhotoInput file={photo} onChange={setPhoto} disabled={isBusy} />
             <VoiceInput file={audio} onChange={setAudio} disabled={isBusy} />
             <p className="text-label text-ink-600" data-testid="input-accuracy-note">
-              {INPUT_ACCURACY_NOTE} Check what it found on the{' '}
+              {INPUT_ACCURACY_NOTE} Check the{' '}
               <Link to="/pantry" className="underline hover:text-ink-900">
                 Pantry page
               </Link>
-              , where you can correct or remove anything.
+              .
             </p>
             <TextInput value={text} onChange={setText} disabled={isBusy} />
           </div>

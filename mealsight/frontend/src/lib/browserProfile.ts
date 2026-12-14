@@ -206,8 +206,8 @@ export function profileToRequestField(profile: BrowserProfile): string | null {
 
 /** The one line about where this lives and what is sent, shown wherever the profile is collected or edited. */
 export const PRIVACY_LINE =
-  'Saved in this browser only (localStorage) and sent to the server only with the recommendation requests that use it. No analytics, no third parties.'
+  'Saved in this browser only; sent to the server only with recommendation requests. No analytics, no third parties.'
 
 /** Said wherever the profile is collected: the profile is private to the browser, the rest is not. */
 export const SHARED_DATA_LINE =
-  'Your pantry, meal history and grocery list are not private to you: they live on the server and are shared by everyone using this demo.'
+  'Your pantry, meal history and grocery list are shared with everyone using this demo.'

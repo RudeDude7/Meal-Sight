@@ -57,10 +57,7 @@ export function WhatCanIMake({ pantryItemNames }: WhatCanIMakeProps) {
       {results !== null && (
         <div className="mt-3">
           {results.length === 0 ? (
-            <EmptyState
-              illustration="spike"
-              message="No recipes use a high enough proportion of what's in your pantry yet."
-            />
+            <EmptyState message="No recipes use a high enough proportion of what's in your pantry yet." />
           ) : (
             <div className="flex flex-col gap-2">
               {results.map((recipe) => (

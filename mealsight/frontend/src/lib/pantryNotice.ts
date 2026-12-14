@@ -23,5 +23,4 @@ export function describePantryUpdate(
 }
 
 /** Shown beside the photo and voice inputs. Short and factual: what can go wrong, and where to fix it. */
-export const INPUT_ACCURACY_NOTE =
-  'Photos and voice memos are read by an AI that can misidentify items.'
+export const INPUT_ACCURACY_NOTE = 'An AI reads photos and voice memos and can misidentify items.'

@@ -128,13 +128,11 @@ export function WhatIfExplorer({ explore }: WhatIfExplorerProps) {
     <div className="flex flex-col gap-3" data-testid="whatif-explorer">
       <h3 className="text-heading text-ink-900">What if I had these?</h3>
       <p className="text-label text-steel-400" data-testid="explore-hypothetical">
-        Ticking is only a what-if. Nothing is added to your pantry unless you press the button
-        below.
+        Ticking is only a what-if. Nothing is added unless you press the button below.
       </p>
       <p className="text-label text-ink-600" data-testid="explore-scope">
-        This searches the {result.considered} recipes shortlisted for what you asked for (your meal
-        type, cuisine, time and diet), not every recipe. If nothing opens up here, a recipe outside
-        this shortlist still might.
+        Searches the {result.considered} recipes shortlisted for your request, not every recipe; one
+        outside it might still work.
         {result.excluded.length > 0 &&
           ` ${result.excluded.length} shortlisted ${result.excluded.length === 1 ? 'recipe was' : 'recipes were'} left out because ${
             result.excluded.length === 1 ? 'it breaks' : 'they break'

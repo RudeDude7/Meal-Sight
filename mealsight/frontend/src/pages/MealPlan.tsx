@@ -379,9 +379,8 @@ export function MealPlan() {
     <section className="rounded-sm bg-paper-raised p-8">
       <h1 className="text-title text-ink-900">Meal Plan</h1>
       <p className="mt-2 text-body-lg text-ink-600">
-        A day-by-day plan built to reuse what's already in your pantry, use up what's expiring soon,
-        and minimize how many new ingredients you have to buy. Lock the days you like, swap or
-        remove the ones you don't.
+        A day-by-day plan that uses your pantry and what's expiring first, and buys as little as it
+        can. Lock days you like; swap or remove the rest.
       </p>
 
       <div className="mt-6 print:hidden">
@@ -471,8 +470,7 @@ export function MealPlan() {
                 <strong>{plan.total_distinct_ingredients}</strong> distinct ingredient
                 {plan.total_distinct_ingredients === 1 ? '' : 's'} to buy,{' '}
                 <strong>{plan.shared_ingredient_count}</strong> of those{' '}
-                {plan.shared_ingredient_count === 1 ? 'is' : 'are'} shared across more than one day,
-                so nothing extra gets bought for them twice.
+                {plan.shared_ingredient_count === 1 ? 'is' : 'are'} shared across days.
               </p>
               <div className="mt-2 flex flex-wrap items-center gap-3">
                 <Button

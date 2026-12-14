@@ -307,8 +307,8 @@ export function PantryItemRow({
             label={item.name}
           />
           <p className="text-label text-steel-400">
-            Renaming sets what the system treats this as: its category, shelf life and recipe
-            matching follow the new name, and an item that already exists is merged into.
+            Renaming changes its category, shelf life and recipe matching, and merges it into an
+            existing item of that name.
           </p>
           {editError && <p className="text-label text-signal-negative">{editError}</p>}
         </Well>
@@ -345,7 +345,7 @@ export function PantryItemRow({
             <p className="text-label text-steel-400">{item.category}</p>
             {fullness && (
               <div className="w-56" data-testid="fullness">
-                <FillBar value={fullness.fraction} tone={fullness.tone} label={fullness.text} />
+                <FillBar value={fullness.fraction} label={fullness.text} />
                 <p className="mt-1 text-label text-steel-400">{fullness.text}</p>
               </div>
             )}

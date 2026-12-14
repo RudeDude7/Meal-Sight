@@ -191,8 +191,7 @@ export function CuisineFields({ value, onChange }: FieldsProps) {
     <fieldset>
       <legend className="text-heading text-ink-900">Favourite cuisines</legend>
       <p className="mt-1 text-label text-steel-400">
-        A mild nudge toward these, not a rule: a meal you actually cook and rate counts for more
-        than something you tick here.
+        A mild nudge, not a rule: meals you cook and rate count for more.
       </p>
       <Well className="mt-3 grid grid-cols-2 gap-2 p-3 sm:grid-cols-3">
         {CUISINE_OPTIONS.map((cuisine) => (

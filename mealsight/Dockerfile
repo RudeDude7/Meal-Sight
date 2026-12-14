@@ -40,7 +40,7 @@ RUN cd backend && uv sync --frozen --no-dev --no-install-project
 
 COPY --chown=user backend/ backend/
 COPY --chown=user scripts/reset_demo_pantry.py scripts/
-COPY --chown=user test_data/demo_pantry.json test_data/
+COPY --chown=user test_data/demo_pantry.json test_data/demo_pantry_amounts.json test_data/
 RUN cd backend && uv sync --frozen --no-dev \
     # PYTHONDONTWRITEBYTECODE is set, so nothing is compiled at runtime: precompile everything now. Without this
     # every start recompiles every imported module in four processes (the API plus three MCP servers), which

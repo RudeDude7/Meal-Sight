@@ -74,7 +74,6 @@ export function TasteInsightsPanel() {
 
         {!loading && !error && insights && !insights.sufficient_history && (
           <EmptyState
-            illustration="spike"
             message={insights.message ?? 'Not enough cooking history yet for insights.'}
           />
         )}

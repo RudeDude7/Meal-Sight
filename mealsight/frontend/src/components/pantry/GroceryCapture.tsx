@@ -198,27 +198,24 @@ export function GroceryCapture({ onConfirmed }: GroceryCaptureProps) {
       <h2 className="text-heading text-ink-900">Check what was found</h2>
       {scan !== null && scan.vision_failed ? (
         <p className="mt-1 text-body-lg text-signal-negative" data-testid="capture-message">
-          The photo reader isn’t available right now, so nothing was found. Try again in a moment,
-          or add what you bought by hand.
+          The photo reader isn’t available, so nothing was found. Try again, or add items by hand.
         </p>
       ) : scan !== null && scan.identified_count === 0 && count === 0 ? (
         <p className="mt-1 text-body-lg text-ink-900" data-testid="capture-message">
-          I couldn’t find any items in that photo. A closer, well-lit photo of one item works best.
-          You can also add what you bought by hand.
+          No items found in that photo. A closer, well-lit photo of one item works best, or add
+          items by hand.
         </p>
       ) : (
         <p className="mt-1 text-label text-ink-600">
           {scan !== null && scan.identified_count > 0
             ? `Vision found ${items(scan.identified_count)}. `
             : ''}
-          Correct anything that’s wrong, remove what isn’t there, and add what it missed. Nothing is
-          saved until you confirm.
+          Fix, remove or add items. Nothing is saved until you confirm.
         </p>
       )}
       {scan?.crowded && (
         <p className="mt-2 text-label text-steel-400" data-testid="crowded-note">
-          That’s a lot for one photo, so expect more mistakes. Items photographed one at a time are
-          read more accurately.
+          A lot for one photo, so expect mistakes. One item at a time is read more accurately.
         </p>
       )}
       {banner && <p className="mt-3 text-label text-signal-negative">{banner}</p>}

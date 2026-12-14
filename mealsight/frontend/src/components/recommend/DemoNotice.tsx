@@ -17,24 +17,22 @@ export function DemoNotice() {
   return (
     <Well className="px-3 py-2">
       <p className="text-label text-ink-600">
-        <strong className="font-medium text-ink-900">Free demo, so it is slow.</strong>{' '}
-        {interval !== null ? (
-          <>
-            The AI provider lets one request start every {Math.round(interval)} seconds. A text-only
-            request makes two, so allow at least {Math.round(interval)} seconds; with a photo it
-            makes three, so allow at least {Math.round(interval * 2)} seconds.
-          </>
-        ) : (
-          <>
-            The AI provider&apos;s free tier allows only a few requests a minute, so a
-            recommendation can take a minute or more.
-          </>
-        )}{' '}
-        {active > 0
-          ? `${active} recommendation${active === 1 ? ' is' : 's are'} already running; yours will wait behind ${active === 1 ? 'it' : 'them'}.`
-          : 'Nothing else is running right now.'}{' '}
-        The demo also resets whenever it restarts, so anything you save is temporary.
+        <strong className="font-medium text-ink-900">Free demo, so it is slow:</strong>{' '}
+        {interval !== null
+          ? `allow at least ${Math.round(interval)} seconds for text, ${Math.round(interval * 2)} with a photo.`
+          : 'a recommendation can take a minute or more.'}{' '}
+        {active > 0 ? `${active} already running ahead of you.` : 'Nothing else is running.'} Saved
+        data is temporary.
       </p>
+      <details className="mt-1">
+        <summary className="cursor-pointer text-label text-ink-600">Why?</summary>
+        <p className="mt-1 text-label text-ink-600">
+          {interval !== null
+            ? `The AI provider lets one request start every ${Math.round(interval)} seconds; a text request makes two, a photo three.`
+            : 'The AI provider’s free tier allows only a few requests a minute.'}{' '}
+          The demo resets whenever it restarts.
+        </p>
+      </details>
     </Well>
   )
 }

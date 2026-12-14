@@ -59,12 +59,45 @@ def merged_fixture_items(fixture: dict[str, Any], synonyms: dict[str, str]) -> d
     return merged
 
 
+AMOUNTS_NAME = "demo_pantry_amounts.json"
+
+
+async def _apply_amounts(pantry_db: Database, amounts_path: Path, synonyms: dict[str, str]) -> int:
+    """Gives the listed items a real container amount (see demo_pantry_amounts.json). Returns how many.
+
+    Every listed item must be a single container already in the pantry (quantity 1), so the row's quantity,
+    which the evaluation baseline hashes, stays what the fixture says: quantity = ceil(remaining / size) = 1.
+    """
+    if not amounts_path.exists():
+        return 0
+    count = 0
+    for name, spec in json.loads(amounts_path.read_text())["items"].items():
+        canonical = resolve_canonical(normalize_ingredient(name), synonyms)
+        size, remaining = float(spec["size"]), float(spec["remaining"])
+        row = await pantry_db.fetch_one("SELECT id, quantity FROM pantry WHERE name = ?", (canonical,))
+        if row is None or row["quantity"] != 1 or not 0 < remaining <= size:
+            logger.warning("demo_amount_skipped", name=name)
+            continue
+        await pantry_db.execute(
+            "UPDATE pantry SET package_amount = ?, package_unit = ?, remaining_amount = ? WHERE id = ?",
+            (size, spec["unit"], remaining, row["id"]),
+        )
+        count += 1
+    return count
+
+
 async def load_demo_pantry(
     pantry_db: Database | None = None,
     recipe_db: Database | None = None,
     fixture_path: Path | None = None,
+    with_amounts: bool = True,
 ) -> int:
-    """Replaces the pantry table with the fixture, stamped now. Returns the number of rows added."""
+    """Replaces the pantry table with the fixture, stamped now. Returns the number of rows added.
+
+    with_amounts also gives a few items a real container amount, from demo_pantry_amounts.json beside the
+    fixture (nothing happens when that file is absent). The evaluation reset turns it off, so a scored run
+    sees the pantry its baseline was measured on.
+    """
     pantry_db = pantry_db or get_pantry_db()
     recipe_db = recipe_db or get_recipe_db()
     # A fresh container (or checkout) has the recipe database from the build but may not yet have the pantry
@@ -79,6 +112,9 @@ async def load_demo_pantry(
     await pantry_db.execute("DELETE FROM sqlite_sequence WHERE name = 'pantry'")
     await pantry_db.execute("PRAGMA wal_checkpoint(TRUNCATE)")
     result = await update_pantry(list(merged.values()), pantry_db=pantry_db, synonym_map=synonyms)
+    if with_amounts:
+        amounts = (fixture_path or settings.demo_pantry_fixture_path).with_name(AMOUNTS_NAME)
+        await _apply_amounts(pantry_db, amounts, synonyms)
     await pantry_db.execute("PRAGMA wal_checkpoint(TRUNCATE)")
     return result.added_count
 

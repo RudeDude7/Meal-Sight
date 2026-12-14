@@ -5,7 +5,7 @@ import {
   amountFields,
   blankAmount,
   formatAmount,
-  fullnessTone,
+  fullnessColor,
   fullnessView,
 } from '@/lib/packageAmount'
 import type { PantryItem } from '@/types/pantry'
@@ -70,7 +70,7 @@ describe('fullnessView', () => {
       fullness: 322 / 450,
     })
     expect(view?.text).toBe('322 g left of 450 g')
-    expect(view?.tone).toBe('positive')
+    expect(view?.color).toBe(fullnessColor(322 / 450))
   })
 
   it('names the containers when there is more than one', () => {
@@ -86,14 +86,20 @@ describe('fullnessView', () => {
   })
 })
 
-describe('fullnessTone', () => {
-  it('moves from plenty to low to nearly gone', () => {
-    expect([0.9, 0.4, 0.2, 0.15, 0.05].map(fullnessTone)).toEqual([
-      'positive',
-      'active',
-      'active',
-      'negative',
-      'negative',
-    ])
+describe('fullnessColor', () => {
+  it('is red when empty, amber near 40% and green when full', () => {
+    expect(fullnessColor(0)).toBe('rgb(178, 58, 46)')
+    expect(fullnessColor(0.4)).toBe('rgb(199, 134, 43)')
+    expect(fullnessColor(1)).toBe('rgb(63, 91, 62)')
+  })
+
+  it('changes steadily rather than in steps: every sampled fraction has its own colour', () => {
+    const colors = [0, 0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.85].map(fullnessColor)
+    expect(new Set(colors).size).toBe(colors.length)
+  })
+
+  it('never goes outside the range', () => {
+    expect(fullnessColor(-1)).toBe(fullnessColor(0))
+    expect(fullnessColor(3)).toBe(fullnessColor(1))
   })
 })

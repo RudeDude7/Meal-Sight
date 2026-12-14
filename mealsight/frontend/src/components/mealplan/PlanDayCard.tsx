@@ -142,7 +142,7 @@ export function PlanDayCard({
             <Stamp signal="info">leftovers</Stamp>
           </div>
           <p className="mt-3 text-label text-steel-400">
-            This is a plan, not a record: if the leftovers are not eaten, nothing will know.
+            A plan, not a record: nothing will know if the leftovers go uneaten.
           </p>
           <div className="mt-3 flex items-center gap-2">
             <Button variant="ghost" onClick={onAddBack} disabled={busy}>
@@ -280,8 +280,8 @@ export function PlanDayCard({
         {day.leftover_days && day.leftover_days.length > 0 && (
           <p className="mt-3 text-label text-signal-info" data-testid="leftover-source">
             Cook {day.servings} servings: also eaten{' '}
-            {day.leftover_days.map(formatDay).join(' and ')}. Shopping and nutrition are counted for
-            the larger cook. Leftovers are a plan only: if they are not eaten, nothing will know.
+            {day.leftover_days.map(formatDay).join(' and ')}. Shopping and nutrition count the
+            larger cook. Leftovers are only a plan.
           </p>
         )}
 

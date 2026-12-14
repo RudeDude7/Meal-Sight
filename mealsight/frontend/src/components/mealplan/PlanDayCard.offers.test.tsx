@@ -144,7 +144,7 @@ describe('leftovers', () => {
     expect(host.querySelector('[data-testid="leftover-line"]')?.textContent).toContain(
       'Leftovers from Mon Dec 14: nothing to cook, nothing to buy.',
     )
-    expect(host.textContent).toContain('if the leftovers are not eaten, nothing will know')
+    expect(host.textContent).toContain('nothing will know if the leftovers go uneaten')
     expect(host.querySelector('button[data-testid="cook"]')).toBeNull()
     act(() => host.querySelector('button')?.click())
     expect(onAddBack).toHaveBeenCalledOnce()

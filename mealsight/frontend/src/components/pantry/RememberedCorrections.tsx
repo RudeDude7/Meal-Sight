@@ -40,8 +40,8 @@ export function RememberedCorrections({ refreshKey }: { refreshKey: unknown }) {
     <Ticket padding="compact" data-testid="remembered-corrections">
       <h2 className="text-label text-ink-900">Remembered corrections</h2>
       <p className="mt-1 text-label text-steel-400">
-        When a photo’s reading matches the left side, the pantry uses the right side. This only
-        affects photos, not recipes. Forget one to see what vision wrote again.
+        When a photo reads as the left side, the pantry uses the right. Photos only. Forget one to
+        see the original reading again.
       </p>
       <ul className="mt-3 flex flex-col gap-2">
         {aliases.map((alias) => (

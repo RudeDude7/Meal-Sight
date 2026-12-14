@@ -18,6 +18,9 @@ angles, so they are collapsed to a single entry (largest quantity) rather
 than summed. Every row gets added_date = now, so days_remaining equals the
 shelf-life estimate and no item starts out expiring or expired.
 
+The pantry is loaded WITHOUT the demo container amounts (test_data/demo_pantry_amounts.json) that the app's own
+startup adds for the fullness bars, so a scored run sees exactly the pantry its baseline was measured on.
+
 Only the pantry table is touched; grocery_lists, consumption_log, waste_log
 and user_intelligence.db are left as they are.
 
@@ -81,7 +84,7 @@ async def _reset() -> int:
             return 1
         print(f"Backed up to {backup}")
 
-    added = await load_demo_pantry(fixture_path=FIXTURE)
+    added = await load_demo_pantry(fixture_path=FIXTURE, with_amounts=False)
     print(f"Pantry reset: {added} rows (fixture: {FIXTURE.name}).")
     await close_all()  # every singleton, including the user database that schema init opened
     return 0

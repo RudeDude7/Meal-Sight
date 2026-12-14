@@ -1,0 +1,12 @@
+{
+  "_about": "Real container amounts for a few demo pantry items, so the fullness bar is visible on a fresh start. Kept apart from demo_pantry.json on purpose: that file's hash is recorded in the evaluation baseline, and every item here is ONE container, so the pantry's names, quantities and shelf lives (what the baseline hashes) are unchanged. size is one container in g or ml; remaining is what is left in it.",
+  "items": {
+    "olive oil": {"size": 750, "unit": "ml", "remaining": 750},
+    "soy sauce": {"size": 500, "unit": "ml", "remaining": 410},
+    "sugar": {"size": 1000, "unit": "g", "remaining": 650},
+    "all purpose flour": {"size": 2000, "unit": "g", "remaining": 1000},
+    "honey": {"size": 340, "unit": "g", "remaining": 120},
+    "ground cumin": {"size": 42, "unit": "g", "remaining": 6},
+    "vanilla extract": {"size": 59, "unit": "ml", "remaining": 9}
+  }
+}

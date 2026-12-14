@@ -71,7 +71,11 @@ export function InteractionTicket({ interaction }: InteractionTicketProps) {
           )}
 
           <div className="mt-2">
-            <Button variant="ghost" aria-expanded={open} onClick={() => setOpen((value) => !value)}>
+            <Button
+              variant="secondary"
+              aria-expanded={open}
+              onClick={() => setOpen((value) => !value)}
+            >
               {open ? 'Close' : recommended ? 'Open recommendation' : 'Open response'}
             </Button>
           </div>

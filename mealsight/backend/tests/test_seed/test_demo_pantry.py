@@ -104,3 +104,22 @@ async def test_a_missing_fixture_does_not_stop_the_app_from_starting(
 async def test_the_reset_loads_exactly_the_fixture(isolated_data: Path) -> None:
     await refresh_demo_pantry_on_startup()
     assert len(await _pantry_names()) == _fixture_row_count()
+
+
+async def test_a_fresh_demo_pantry_shows_full_half_and_nearly_empty_amounts(isolated_data: Path) -> None:
+    await refresh_demo_pantry_on_startup()
+    by_name = {item.name: item for item in await get_pantry(pantry_db=get_pantry_db())}
+
+    fractions = {name: item.fullness for name, item in by_name.items() if item.fullness is not None}
+    assert fractions["olive oil"] == 1.0
+    assert fractions["all purpose flour"] == 0.5
+    assert fractions["cumin"] is not None and fractions["cumin"] < 0.15
+    # Quantities are the fixture's, so the pantry the evaluation baseline hashes is unchanged.
+    assert by_name["olive oil"].quantity == 1
+
+
+async def test_the_evaluation_reset_loads_the_pantry_without_amounts(isolated_data: Path) -> None:
+    from mealsight.seed.demo_pantry import load_demo_pantry
+
+    await load_demo_pantry(with_amounts=False)
+    assert [i.name for i in await get_pantry(pantry_db=get_pantry_db()) if i.fullness is not None] == []

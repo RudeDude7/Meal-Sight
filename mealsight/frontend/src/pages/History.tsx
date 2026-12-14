@@ -116,7 +116,7 @@ export function History() {
               ))}
             </div>
           ) : (
-            <EmptyState illustration="spike" message="No meals logged yet." />
+            <EmptyState message="No meals logged yet." />
           ))}
 
         {tab === 'requests' &&
@@ -127,10 +127,7 @@ export function History() {
               ))}
             </div>
           ) : (
-            <EmptyState
-              illustration="spike"
-              message="No recommendation requests yet — ask Home for a recommendation and it'll show up here."
-            />
+            <EmptyState message="No recommendation requests yet — ask Home for a recommendation and it'll show up here." />
           ))}
       </div>
     </section>

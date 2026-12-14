@@ -373,9 +373,9 @@ export function Pantry() {
                   <Stamp signal="negative">{`${expiredItems.length} ${expiredItems.length === 1 ? 'item' : 'items'}`}</Stamp>
                 </div>
                 <p className="text-label text-ink-600">
-                  Past the date on the pack, or past their estimated shelf life. Throwing one out
-                  logs it as waste and removes it. If an estimate is wrong, edit the item and set
-                  the date from the pack instead.
+                  Past the date on the pack or the estimated shelf life. Throwing one out logs it as
+                  waste and removes it. If an estimate is wrong, edit the item and enter the pack's
+                  date.
                 </p>
               </div>
               {!confirmingThrowAll ? (

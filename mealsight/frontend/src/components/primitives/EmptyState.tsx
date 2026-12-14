@@ -1,17 +1,16 @@
 import emptyFridgeUrl from '@/assets/illustrations/empty-fridge.svg'
 import emptyListPadUrl from '@/assets/illustrations/empty-list-pad.svg'
-import emptySpikeUrl from '@/assets/illustrations/empty-spike.svg'
 
-export type EmptyIllustration = 'fridge' | 'list-pad' | 'spike'
+export type EmptyIllustration = 'fridge' | 'list-pad'
 
 const ILLUSTRATION_URL: Record<EmptyIllustration, string> = {
   fridge: emptyFridgeUrl,
   'list-pad': emptyListPadUrl,
-  spike: emptySpikeUrl,
 }
 
 interface EmptyStateProps {
-  illustration: EmptyIllustration
+  /** Only where the picture says something (an empty fridge, an empty list). Otherwise the line stands alone. */
+  illustration?: EmptyIllustration
   message: string
 }
 
@@ -31,13 +30,15 @@ interface EmptyStateProps {
  */
 export function EmptyState({ illustration, message }: EmptyStateProps) {
   return (
-    <div className="flex flex-col items-center gap-4 rounded-sm border border-ink-900 bg-paper-raised px-6 py-12 text-center">
-      <img
-        src={ILLUSTRATION_URL[illustration]}
-        alt=""
-        aria-hidden="true"
-        className="h-[120px] w-[120px]"
-      />
+    <div className="flex flex-col items-center gap-4 rounded-sm border border-ink-900 bg-paper-raised px-6 py-8 text-center">
+      {illustration && (
+        <img
+          src={ILLUSTRATION_URL[illustration]}
+          alt=""
+          aria-hidden="true"
+          className="h-[120px] w-[120px]"
+        />
+      )}
       <p className="text-body-lg text-ink-600">{message}</p>
     </div>
   )

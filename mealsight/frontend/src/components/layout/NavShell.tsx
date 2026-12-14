@@ -11,7 +11,6 @@ import {
   PantryIcon,
   ProfileIcon,
 } from '@/components/layout/NavIcons'
-import { useActiveSession } from '@/lib/activeSessionContext'
 
 interface NavItem {
   to: string
@@ -28,22 +27,6 @@ const NAV_ITEMS: NavItem[] = [
   { to: '/history', label: 'History', Icon: HistoryIcon },
   { to: '/profile', label: 'Profile', Icon: ProfileIcon },
 ]
-
-/**
- * Formats the masthead's own ticket number. A real trace_id (the same
- * id mealsight/api/routers/recommend.py returns as session_id, and the
- * agent run uses as its own trace_id) is shown, uppercased and
- * truncated to a ticket-length 8 characters, while a run is actually
- * in flight. Idle shows a stable placeholder of dashes at the same
- * width — never a fake id that LOOKS like a real one. This is the
- * literal application of the system's own honesty principle to a
- * decorative-looking corner of the UI: a masthead detail is still
- * visible data, and visible data must be true data.
- */
-function formatTicketNumber(traceId: string | null): string {
-  if (!traceId) return '————————'
-  return traceId.replace(/-/g, '').slice(0, 8).toUpperCase()
-}
 
 /**
  * The persistent left rail — 240px with icon + label above 1024px,
@@ -121,8 +104,6 @@ function BottomTabBar() {
 }
 
 export function NavShell() {
-  const { traceId } = useActiveSession()
-
   return (
     <div className="min-h-screen bg-paper-0">
       {/* h-14/top-14/pt-14 (56px) throughout this shell, and the rail's
@@ -133,9 +114,6 @@ export function NavShell() {
       <header className="fixed inset-x-0 top-0 z-30 h-14 bg-paper-raised print:hidden">
         <div className="flex h-full items-center justify-between px-6">
           <span className="text-title text-ink-900">MealSight</span>
-          <span className="font-mono text-label text-ink-600">
-            NO. {formatTicketNumber(traceId)}
-          </span>
         </div>
         {/* The printed rule beneath the masthead proper — a real 2px
             ink-900 line, not the faint 5%-opacity divider a generic app

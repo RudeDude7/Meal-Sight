@@ -378,7 +378,6 @@ export function Preview() {
         <div className="rounded-sm border border-ink-900 bg-paper-raised">
           <div className="flex items-baseline justify-between px-6 pt-4">
             <span className="text-title text-ink-900">MealSight</span>
-            <span className="font-mono text-label text-ink-600">NO. 4F82A1C9</span>
           </div>
           <div className="border-b-2 border-ink-900" />
           <div className="flex items-center px-6 py-2">
@@ -387,17 +386,13 @@ export function Preview() {
             </span>
           </div>
         </div>
-        <p className="mt-2 text-label text-steel-400">
-          The ticket number is real data, not decorative — a running recommendation's own session id
-          while one is active, a stable placeholder ("NO. ————————") when idle.
-        </p>
       </PreviewSection>
 
-      <PreviewSection title="Empty-state illustrations — Pantry, Grocery List, History">
+      <PreviewSection title="Empty-state illustrations — Pantry, Grocery List">
         <div className="grid grid-cols-1 gap-6 sm:grid-cols-3">
           <EmptyState illustration="fridge" message="Your pantry is empty." />
           <EmptyState illustration="list-pad" message="Nothing on your grocery list yet." />
-          <EmptyState illustration="spike" message="No meals logged yet." />
+          <EmptyState message="No meals logged yet." />
         </div>
       </PreviewSection>
 

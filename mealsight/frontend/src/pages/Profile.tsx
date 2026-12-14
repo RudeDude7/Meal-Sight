@@ -97,15 +97,12 @@ export function Profile() {
         <div>
           <h3 className="text-heading text-ink-900">Cuisine scores from rated meals</h3>
           <p className="mt-1 text-label text-steel-400">
-            Read-only, and shared: computed on the server from meals rated in this demo, by anyone.
-            Cuisines you ticked above add a mild nudge on top of these for your requests only.
+            Read-only and shared: computed from meals anyone rated in this demo. Cuisines you ticked
+            add a mild nudge for your requests only.
           </p>
           {cuisineEntries.length === 0 || !serverProfile ? (
             <div className="mt-3">
-              <EmptyState
-                illustration="spike"
-                message="No rated meals yet — rate the meals you cook and this builds up automatically."
-              />
+              <EmptyState message="No rated meals yet — rate the meals you cook and this builds up automatically." />
             </div>
           ) : (
             <div className="mt-3">

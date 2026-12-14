@@ -2,6 +2,8 @@ import { useState } from 'react'
 
 import { rateMeal } from '@/api/history'
 import { ApiError } from '@/api/client'
+import { MealHistoryDetail } from '@/components/history/MealHistoryDetail'
+import { Button } from '@/components/primitives/Button'
 import { RecipeIcon } from '@/components/primitives/RecipeIcon'
 import { Stamp } from '@/components/primitives/Stamp'
 import { Ticket } from '@/components/primitives/Ticket'
@@ -26,6 +28,7 @@ export function MealHistoryTicket({ meal }: MealHistoryTicketProps) {
   const [ratingResult, setRatingResult] = useState<RateMealResponse | null>(null)
   const [submitting, setSubmitting] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  const [open, setOpen] = useState(false)
   const iconCategory = useRecipeIconCategory(meal.recipe_id)
 
   async function handleRate(value: number): Promise<void> {
@@ -92,8 +95,19 @@ export function MealHistoryTicket({ meal }: MealHistoryTicketProps) {
               </span>
             </div>
           )}
+
+          <div className="mt-3">
+            <Button
+              variant="secondary"
+              aria-expanded={open}
+              onClick={() => setOpen((value) => !value)}
+            >
+              {open ? 'Close' : 'Open meal'}
+            </Button>
+          </div>
         </div>
       </div>
+      {open && <MealHistoryDetail meal={meal} rating={currentRating} />}
     </Ticket>
   )
 }

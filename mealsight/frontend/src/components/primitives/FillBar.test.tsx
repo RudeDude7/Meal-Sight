@@ -9,9 +9,7 @@ import { FillBar } from '@/components/primitives/FillBar'
 function render(value: number): HTMLElement {
   const host = document.createElement('div')
   document.body.append(host)
-  act(() =>
-    createRoot(host).render(<FillBar value={value} tone="positive" label="322 g left of 450 g" />),
-  )
+  act(() => createRoot(host).render(<FillBar value={value} label="322 g left of 450 g" />))
   return host
 }
 

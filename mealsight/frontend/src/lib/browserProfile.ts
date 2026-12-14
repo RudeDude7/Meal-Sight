@@ -208,6 +208,10 @@ export function profileToRequestField(profile: BrowserProfile): string | null {
 export const PRIVACY_LINE =
   'Saved in this browser only; sent to the server only with recommendation requests. No analytics, no third parties.'
 
+/** Said where a plan is confirmed and on the Grocery page: the one list is the shared one. */
+export const PLAN_SHARED_LINE =
+  'The Grocery list is shared with everyone using this demo, so confirming a plan replaces it for them too.'
+
 /** Said wherever the profile is collected: the profile is private to the browser, the rest is not. */
 export const SHARED_DATA_LINE =
   'Your pantry, meal history and grocery list are shared with everyone using this demo.'

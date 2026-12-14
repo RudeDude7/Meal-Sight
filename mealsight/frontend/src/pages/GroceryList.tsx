@@ -1,33 +1,26 @@
 import { useCallback, useEffect, useState } from 'react'
 
 import { ApiError } from '@/api/client'
-import { getGroceryList } from '@/api/grocery'
+import { getGroceryList, setItemChecked } from '@/api/grocery'
 import { PageError } from '@/components/common/PageError'
 import { PageLoading } from '@/components/common/PageLoading'
+import { Link } from 'react-router-dom'
+
 import { EmptyState } from '@/components/primitives/EmptyState'
+import { Stamp } from '@/components/primitives/Stamp'
 import { Ticket } from '@/components/primitives/Ticket'
 import { GroceryItemRow } from '@/components/grocery/GroceryItemRow'
+import { PLAN_SHARED_LINE } from '@/lib/browserProfile'
+import { daysBetween, formatDay, todayIn } from '@/lib/planDates'
+import { clientTimezone } from '@/lib/timezone'
 import type { GroceryList as GroceryListType } from '@/types/pantry'
-
-function itemKey(section: string, name: string): string {
-  return `${section}::${name}`
-}
 
 export function GroceryList() {
   const [list, setList] = useState<GroceryListType | null>(null)
   const [notFound, setNotFound] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [loading, setLoading] = useState(true)
-  // Checked state is NOT persisted anywhere — pantry_manager has no
-  // check/toggle tool at all (verified by reading every @mcp.tool in
-  // mealsight/mcp_servers/pantry_manager/server.py: update_pantry, get_
-  // pantry, remove_items, flag_expiring, create_grocery_list, get_
-  // grocery_list — six tools, none of them a checked-state write), and
-  // no REST route exists for it either. Per this task's own explicit
-  // instruction, this stays client-only rather than inventing an
-  // endpoint — it resets on reload, which IS the honest behavior for
-  // data that genuinely isn't saved anywhere.
-  const [checkedKeys, setCheckedKeys] = useState<Set<string>>(new Set())
+  const [tickError, setTickError] = useState<string | null>(null)
 
   const load = useCallback(async () => {
     setLoading(true)
@@ -51,13 +44,33 @@ export function GroceryList() {
     void load()
   }, [load])
 
-  function toggleChecked(key: string): void {
-    setCheckedKeys((current) => {
-      const next = new Set(current)
-      if (next.has(key)) next.delete(key)
-      else next.add(key)
-      return next
-    })
+  /**
+   * Ticks are saved with the list on the server (so they survive a reload and a plan edit, and the meal plan page
+   * can say how many are ticked). The tick shows at once and is put back if the save fails.
+   */
+  async function toggleChecked(name: string): Promise<void> {
+    if (!list) return
+    const target = !list.sections.some((sec) => sec.items.some((i) => i.name === name && i.checked))
+    const mark = (value: boolean) =>
+      setList((current) =>
+        current
+          ? {
+              ...current,
+              sections: current.sections.map((sec) => ({
+                ...sec,
+                items: sec.items.map((i) => (i.name === name ? { ...i, checked: value } : i)),
+              })),
+            }
+          : current,
+      )
+    setTickError(null)
+    mark(target)
+    try {
+      await setItemChecked(list.id, name, target)
+    } catch (err) {
+      mark(!target)
+      setTickError(err instanceof ApiError ? err.message : 'Could not save that tick.')
+    }
   }
 
   if (loading && list === null && !notFound) {
@@ -82,7 +95,7 @@ export function GroceryList() {
     )
   }
 
-  if (notFound || !list || list.sections.length === 0) {
+  if (notFound || !list || (list.sections.length === 0 && !list.plan)) {
     return (
       <section className="rounded-sm bg-paper-raised p-8">
         <h1 className="text-title text-ink-900">Grocery List</h1>
@@ -100,7 +113,19 @@ export function GroceryList() {
     <section className="rounded-sm bg-paper-raised p-8">
       <h1 className="text-title text-ink-900">Grocery List</h1>
 
+      {list.plan && <PlanHeader plan={list.plan} />}
+      {tickError && (
+        <p role="alert" className="mt-4 text-label text-signal-negative">
+          {tickError}
+        </p>
+      )}
+
       <div className="mt-6 flex flex-col gap-6">
+        {list.sections.length === 0 && (
+          <p className="text-body-lg text-ink-600">
+            Nothing to buy: your pantry covers every planned day.
+          </p>
+        )}
         {list.sections.map((section) => (
           <Ticket key={section.section}>
             <h2 className="text-heading capitalize text-ink-900">{section.section}</h2>
@@ -109,8 +134,8 @@ export function GroceryList() {
                 <GroceryItemRow
                   key={item.name}
                   item={item}
-                  checked={checkedKeys.has(itemKey(section.section, item.name))}
-                  onToggle={() => toggleChecked(itemKey(section.section, item.name))}
+                  checked={item.checked}
+                  onToggle={() => void toggleChecked(item.name)}
                 />
               ))}
             </ul>
@@ -118,5 +143,32 @@ export function GroceryList() {
         ))}
       </div>
     </section>
+  )
+}
+
+/** Says the list is a meal plan's, which plan, and that the list is shared (the Profile page's own limitation). */
+function PlanHeader({ plan }: { plan: NonNullable<GroceryListType['plan']> }) {
+  const past = daysBetween(todayIn(clientTimezone()), plan.end_date) < 0
+  return (
+    <div className="mt-6" data-testid="grocery-plan-header">
+      <Ticket padding="compact">
+        <div className="flex flex-wrap items-center gap-3">
+          <Stamp signal={past ? 'info' : 'positive'}>{past ? 'past plan' : 'meal plan'}</Stamp>
+          <p className="text-body-lg text-ink-900">
+            From your meal plan, {formatDay(plan.start_date)} to {formatDay(plan.end_date)} (
+            {plan.day_count} day{plan.day_count === 1 ? '' : 's'}).{' '}
+            <Link to="/meal-plan" className="underline hover:text-ink-600">
+              Open the plan
+            </Link>
+          </p>
+        </div>
+        <p className="mt-2 text-label text-steel-400">
+          {past
+            ? 'The plan is over. This list stays until you confirm another plan. '
+            : 'Changes to the plan update this list; your ticks are kept. '}
+          {PLAN_SHARED_LINE}
+        </p>
+      </Ticket>
+    </div>
   )
 }

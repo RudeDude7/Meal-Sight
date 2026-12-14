@@ -862,6 +862,29 @@ Last updated: 2026-12-14 (entries 1-38).
  - Counts: backend 2271 tests, frontend 258. ruff (incl. ../scripts), mypy --strict mealsight eval clean (185 files); build ok. Commits: 8978715, 3065dd0; the stacked-days
    and quantity changes are NOT committed.
 
+42. MEAL PLAN: CONFIRM, ONE ACTIVE PLAN, PICKER INSTEAD OF SWAP (2026-12-14)
+ - Confirm: the plan stays in the browser in TWO slots (draft = mealsight.mealplan.v1, confirmed = mealsight.mealplan.active.v1); a new draft never touches the confirmed one.
+   The shopping list goes to the server (PUT /api/grocery-list/plan -> pantry_manager set_plan_grocery_list) as THE active grocery list, with plan info (plan_id, dates, day
+   count, recipe names) in a new grocery_lists.plan column (added to old DBs by _ADDED_COLUMNS). Server holds the list, never the plan. The Grocery page shows a plan header.
+   Nothing can be added to the Grocery list by hand today, so there is nothing to distinguish.
+ - One active plan: confirming asks first when the Grocery list holds anything (a plan or a recommendation's list), naming dates, recipes, item and tick counts. Replaced lists
+   are kept with status 'replaced', not deleted. A plan whose last day has passed is 'past': viewable, controls disabled, list stays until replaced. Nothing expires.
+ - Decision made without asking: while a plan is confirmed, create_grocery_list (recommendations) saves its list with status 'recommendation' and does NOT take the Grocery
+   page's place (it would silently replace the plan's list otherwise). The recommendation screen still shows its own missing items.
+ - Edits: a confirmed plan stays confirmed; each edit re-sends the list (only when its signature changed) under the same plan_id, server updates in place and keeps ticks on
+   surviving items. Grocery ticks are now SERVER-side (set_grocery_item_checked tool, POST /api/grocery-list/{id}/check); before, they were browser-only and lost on reload.
+   The plan page shows "N items, M ticked" read from the server and hides its own copy of the list. Edge: another visitor replacing the list shows a notice + "Put this plan's
+   list back". Pantry_manager now has 15 tools (was 13).
+ - Bug found live and fixed: two quick ticks lost one (read-modify-write of the list JSON); writes now take an asyncio lock; test added.
+ - Picker: the brief said the eligible list was already in the planner response. It was not (candidates were internal, pool capped at 40). Added list_recipe_options +
+   POST /api/meal-plan/options: every recipe passing the plan's restrictions/time/avoid, minus recipes already in the plan, cookable first (about 0.6 s, fetched when the
+   picker opens). Sizes: 250 unrestricted, 115 vegetarian, 38 vegetarian <=30 min, 26 vegan, 8 vegan <=20 min, 0 for vegan <=5 min. Grouped, scrolling, filter box that says it
+   is a filter not a search. Choosing locks the day (sent as a locked recipe; locks override soft rules like the protein cap). "Add a meal back" still lets the planner choose.
+ - Demo limitation line (PLAN_SHARED_LINE) on the confirm bar, replace prompt and Grocery header.
+ - Verified live on a temp backend (8010): confirm -> 30 items on Grocery; picker swap -> 35 items, both ticks kept; second plan -> replace prompt, old row 'replaced';
+   empty picker; past plan (start Nov 24) disabled and still viewable after reload.
+ - Counts: backend 2287 tests, frontend 271. ruff (incl. ../scripts), mypy --strict mealsight eval clean (185 files); build ok. NOT committed.
+
 ---------------------------------------------------------------------
 5. WHAT THE RECORDED EVALUATION SCORES DESCRIBE
 ---------------------------------------------------------------------

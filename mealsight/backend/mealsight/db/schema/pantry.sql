@@ -74,7 +74,8 @@ CREATE TABLE IF NOT EXISTS grocery_lists (
     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
     status TEXT DEFAULT 'active',
     estimated_total_cost REAL,
-    items TEXT NOT NULL
+    items TEXT NOT NULL,
+    plan TEXT
 );
 
 CREATE TABLE IF NOT EXISTS consumption_log (

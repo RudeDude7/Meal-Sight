@@ -34,6 +34,7 @@ from mealsight.pantry.grocery import (
     STAPLE_ITEMS,
     create_grocery_list,
     get_grocery_list,
+    save_plan_grocery_list,
     set_grocery_item_checked,
 )
 from mealsight.pantry.models import (
@@ -130,6 +131,7 @@ __all__ = [
     "remove_items",
     "resolve_category",
     "resolve_shelf_life",
+    "save_plan_grocery_list",
     "set_grocery_item_checked",
     "update_pantry",
 ]

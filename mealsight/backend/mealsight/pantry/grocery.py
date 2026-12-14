@@ -10,6 +10,7 @@ real number on; fabricating one would be worse than leaving it empty.
 
 from __future__ import annotations
 
+import asyncio
 import json
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
@@ -26,6 +27,7 @@ from mealsight.pantry.models import (
     GroceryList,
     GroceryListItem,
     GroceryListSection,
+    GroceryPlanInfo,
     GroceryQuantity,
     GrocerySection,
     RecipeMissingIngredients,
@@ -213,8 +215,14 @@ async def create_grocery_list(
         return GroceryList(id=0, status="plan", created_at=datetime.now(UTC), sections=sections)
 
     items_json = json.dumps([section.model_dump(mode="json") for section in sections])
+    # A confirmed meal plan's list is THE grocery list until another plan replaces it: a recommendation's
+    # list is kept (status 'recommendation') but does not take its place on the Grocery page.
+    active = await pantry_db.fetch_one(
+        "SELECT plan FROM grocery_lists WHERE status = 'active' ORDER BY id DESC LIMIT 1"
+    )
+    status = "recommendation" if active is not None and active["plan"] else "active"
     list_id = await pantry_db.execute(
-        "INSERT INTO grocery_lists (status, items) VALUES ('active', ?)", (items_json,)
+        "INSERT INTO grocery_lists (status, items) VALUES (?, ?)", (status, items_json)
     )
     row = await pantry_db.fetch_one(
         "SELECT id, status, created_at FROM grocery_lists WHERE id = ?", (list_id,)
@@ -240,11 +248,11 @@ async def get_grocery_list(
 
     if list_id is not None:
         row = await pantry_db.fetch_one(
-            "SELECT id, status, created_at, items FROM grocery_lists WHERE id = ?", (list_id,)
+            "SELECT id, status, created_at, items, plan FROM grocery_lists WHERE id = ?", (list_id,)
         )
     else:
         row = await pantry_db.fetch_one(
-            "SELECT id, status, created_at, items FROM grocery_lists "
+            "SELECT id, status, created_at, items, plan FROM grocery_lists "
             "WHERE status = 'active' ORDER BY id DESC LIMIT 1"
         )
 
@@ -257,7 +265,14 @@ async def get_grocery_list(
         status=row["status"],
         created_at=parse_sqlite_timestamp(row["created_at"]),
         sections=sections,
+        plan=GroceryPlanInfo.model_validate_json(row["plan"]) if row["plan"] else None,
     )
+
+
+# A tick (or a plan edit) reads the list's JSON, changes it and writes it back. Two at once, as when a user
+# ticks two items quickly, would each read the same list and the second write would undo the first, so they
+# take turns.
+_LIST_WRITE_LOCK = asyncio.Lock()
 
 
 async def set_grocery_item_checked(
@@ -270,6 +285,17 @@ async def set_grocery_item_checked(
     """Marks one item on one grocery list checked (or unchecked). Returns
     the updated list, or None if list_id doesn't exist. An item_name not
     actually on the list is a no-op — the list is returned unchanged."""
+    async with _LIST_WRITE_LOCK:
+        return await _set_checked(list_id, item_name, checked, pantry_db, synonym_map)
+
+
+async def _set_checked(
+    list_id: int,
+    item_name: str,
+    checked: bool,
+    pantry_db: Database | None,
+    synonym_map: Mapping[str, str] | None,
+) -> GroceryList | None:
     pantry_db = pantry_db or get_pantry_db()
     if synonym_map is None:
         synonym_map = await load_synonym_map(get_recipe_db())
@@ -298,4 +324,70 @@ async def set_grocery_item_checked(
         status=grocery_list.status,
         created_at=grocery_list.created_at,
         sections=updated_sections,
+        plan=grocery_list.plan,
     )
+
+
+async def save_plan_grocery_list(
+    plan: GroceryPlanInfo,
+    sections: Sequence[GroceryListSection],
+    checked_names: Sequence[str] = (),
+    pantry_db: Database | None = None,
+) -> GroceryList:
+    """Makes a confirmed meal plan's shopping list THE active grocery list.
+
+    Same plan (the active list already carries this plan_id): the list is updated in place, same id, and every
+    item that is still on it keeps the tick it had, so editing a confirmed plan never loses what was ticked.
+    Any other active list (another plan, or a recommendation's) is marked 'replaced' and kept, not deleted;
+    the new list starts with `checked_names` ticked (what the user had ticked on the plan before confirming).
+    """
+    async with _LIST_WRITE_LOCK:
+        return await _save_plan_list(plan, sections, checked_names, pantry_db)
+
+
+async def _save_plan_list(
+    plan: GroceryPlanInfo,
+    sections: Sequence[GroceryListSection],
+    checked_names: Sequence[str],
+    pantry_db: Database | None,
+) -> GroceryList:
+    pantry_db = pantry_db or get_pantry_db()
+    plan_json = plan.model_dump_json()
+    current = await get_grocery_list(pantry_db=pantry_db)
+
+    if current is not None and current.plan is not None and current.plan.plan_id == plan.plan_id:
+        ticked = {item.name for section in current.sections for item in section.items if item.checked}
+        merged = _with_checked(sections, ticked)
+        await pantry_db.execute(
+            "UPDATE grocery_lists SET items = ?, plan = ? WHERE id = ?",
+            (_items_json(merged), plan_json, current.id),
+        )
+        saved = await get_grocery_list(list_id=current.id, pantry_db=pantry_db)
+        if saved is None:
+            raise RuntimeError(f"grocery_lists row {current.id} vanished immediately after update")
+        return saved
+
+    merged = _with_checked(sections, set(checked_names))
+    await pantry_db.execute("UPDATE grocery_lists SET status = 'replaced' WHERE status = 'active'")
+    list_id = await pantry_db.execute(
+        "INSERT INTO grocery_lists (status, items, plan) VALUES ('active', ?, ?)",
+        (_items_json(merged), plan_json),
+    )
+    saved = await get_grocery_list(list_id=list_id, pantry_db=pantry_db)
+    if saved is None:
+        raise RuntimeError(f"grocery_lists row {list_id} vanished immediately after insert")
+    return saved
+
+
+def _with_checked(sections: Sequence[GroceryListSection], ticked: set[str]) -> list[GroceryListSection]:
+    return [
+        GroceryListSection(
+            section=section.section,
+            items=[item.model_copy(update={"checked": item.name in ticked}) for item in section.items],
+        )
+        for section in sections
+    ]
+
+
+def _items_json(sections: Sequence[GroceryListSection]) -> str:
+    return json.dumps([section.model_dump(mode="json") for section in sections])

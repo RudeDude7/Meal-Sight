@@ -75,7 +75,7 @@ async function handleResponse<T>(response: Response): Promise<T> {
 type QueryValue = string | number | boolean | undefined | null | string[]
 
 export interface RequestOptions {
-  method?: 'GET' | 'POST' | 'PATCH' | 'DELETE'
+  method?: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE'
   query?: Record<string, QueryValue>
   body?: unknown
   signal?: AbortSignal

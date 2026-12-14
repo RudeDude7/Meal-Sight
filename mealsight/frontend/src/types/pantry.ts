@@ -131,12 +131,23 @@ export interface GroceryListSection {
   items: GroceryListItem[]
 }
 
+/** What a plan-backed grocery list says about the meal plan it came from. */
+export interface GroceryPlanInfo {
+  plan_id: string
+  start_date: string
+  end_date: string
+  day_count: number
+  recipes: string[]
+}
+
 /** A full grocery list, as returned by GET /api/grocery-list. */
 export interface GroceryList {
   id: number
   status: string
   created_at: string
   sections: GroceryListSection[]
+  /** Set when the list is a confirmed meal plan's shopping list; absent for a recommendation's. */
+  plan?: GroceryPlanInfo | null
 }
 
 export type WasteReason = 'expired' | 'spoiled' | 'didn_t_like' | 'too_much'

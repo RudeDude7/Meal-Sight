@@ -246,3 +246,24 @@ export interface MealPlanResult {
   leftover_notices?: string[]
   skip_days?: SkipDays
 }
+
+/** One recipe the swap picker offers for a day. */
+export interface PlanOption {
+  recipe_id: string
+  name: string
+  cuisine: string | null
+  cook_time_minutes: number | null
+  /** 0 to 1: how much of the recipe the pantry covers. */
+  match_score: number
+  can_cook: boolean
+  protein_type: string | null
+  /** How many ingredients would have to be bought. */
+  missing_count: number
+}
+
+/** POST /api/meal-plan/options: every recipe eligible for a day, cookable first. */
+export interface PlanOptionsResponse {
+  options: PlanOption[]
+  /** How many recipes passed the plan's settings before the ones already in the plan were removed. */
+  considered: number
+}

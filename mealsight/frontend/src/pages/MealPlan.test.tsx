@@ -1,5 +1,6 @@
 import { act } from 'react'
 import { createRoot } from 'react-dom/client'
+import { MemoryRouter } from 'react-router-dom'
 import type { Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
@@ -7,15 +8,39 @@ import { ApiError } from '@/api/client'
 import { MealPlan } from '@/pages/MealPlan'
 import { BrowserProfileProvider } from '@/lib/browserProfileProvider'
 import { PROFILE_STORAGE_KEY } from '@/lib/browserProfile'
-import { PLAN_STORAGE_KEY } from '@/lib/planState'
-import type { MealPlanRequest, MealPlanResult, PlannedDay } from '@/types/mealPlan'
+import { ACTIVE_PLAN_STORAGE_KEY, PLAN_STORAGE_KEY } from '@/lib/planState'
+import type { MealPlanRequest, MealPlanResult, PlanOption, PlannedDay } from '@/types/mealPlan'
+import type { GroceryList } from '@/types/pantry'
 
 ;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
 
 const createMealPlan = vi.fn()
 const postCook = vi.fn()
 vi.mock('@/api/cook', () => ({ postCook: (...a: unknown[]) => postCook(...a) }))
-vi.mock('@/api/mealPlan', () => ({ createMealPlan: (...a: unknown[]) => createMealPlan(...a) }))
+const getPlanOptions = vi.fn()
+vi.mock('@/api/mealPlan', () => ({
+  createMealPlan: (...a: unknown[]) => createMealPlan(...a),
+  getPlanOptions: (...a: unknown[]) => getPlanOptions(...a),
+}))
+const getGroceryList = vi.fn()
+const putPlanGroceryList = vi.fn()
+vi.mock('@/api/grocery', () => ({
+  getGroceryList: (...a: unknown[]) => getGroceryList(...a),
+  putPlanGroceryList: (...a: unknown[]) => putPlanGroceryList(...a),
+  setItemChecked: vi.fn(),
+}))
+
+const option = (id: string, extra: Partial<PlanOption> = {}): PlanOption => ({
+  recipe_id: id,
+  name: `Option ${id}`,
+  cuisine: 'thai',
+  cook_time_minutes: 20,
+  match_score: 0.7,
+  can_cook: true,
+  protein_type: null,
+  missing_count: 0,
+  ...extra,
+})
 
 function day(i: number, id = `r${i}`, extra: Partial<PlannedDay> = {}): PlannedDay {
   return {
@@ -120,9 +145,11 @@ async function mount(): Promise<HTMLElement> {
   root = createRoot(host)
   await act(async () => {
     root?.render(
-      <BrowserProfileProvider>
-        <MealPlan />
-      </BrowserProfileProvider>,
+      <MemoryRouter>
+        <BrowserProfileProvider>
+          <MealPlan />
+        </BrowserProfileProvider>
+      </MemoryRouter>,
     )
   })
   return host
@@ -145,6 +172,21 @@ const lastRequest = (): MealPlanRequest => createMealPlan.mock.calls.at(-1)?.[0]
 beforeEach(() => {
   localStorage.clear()
   createMealPlan.mockReset()
+  getPlanOptions.mockReset()
+  getGroceryList.mockReset()
+  putPlanGroceryList.mockReset()
+  getGroceryList.mockRejectedValue(
+    new ApiError(404, { code: 'not_found', message: 'none', trace_id: null }),
+  )
+  putPlanGroceryList.mockImplementation((body: { plan_id: string }) =>
+    Promise.resolve({
+      id: 1,
+      status: 'active',
+      created_at: '2026-12-15T10:00:00',
+      sections: [],
+      plan: { ...body },
+    }),
+  )
   postCook.mockReset()
   postCook.mockResolvedValue(COOKED)
 })
@@ -275,44 +317,88 @@ describe('lock, swap, remove, re-roll', () => {
     expect(dayEl(0).textContent).toContain('locked') // and still locked
   })
 
-  it('a swap opens one day, keeps the others, and excludes the recipe being replaced', async () => {
+  it('Swap opens a picker of the eligible recipes, cookable first, without changing the plan', async () => {
     await withPlan()
-    createMealPlan.mockResolvedValueOnce(
-      planOf([day(0), day(1), day(2, 'swapped'), day(3), day(4)]),
-    )
+    getPlanOptions.mockResolvedValueOnce({
+      options: [option('a'), option('b', { can_cook: false, missing_count: 3 })],
+      considered: 9,
+    })
 
     await click(button('Swap', dayEl(2)))
 
+    const picker = dayEl(2).querySelector('[data-testid="swap-picker"]')
+    expect(picker?.textContent).toContain('Choose a recipe for Thu Dec 17')
+    expect(picker?.textContent).toContain('Can cook now (1)')
+    expect(picker?.textContent).toContain('Needs shopping (1)')
+    expect(picker?.textContent).toContain('3 to buy')
+    // Every recipe already in the plan is excluded from the list the server is asked for.
+    expect(getPlanOptions.mock.calls[0]?.[0].exclude_recipe_ids).toEqual([
+      'r0',
+      'r1',
+      'r2',
+      'r3',
+      'r4',
+    ])
+    expect(createMealPlan).toHaveBeenCalledTimes(1) // only the original plan: nothing was re-planned
+  })
+
+  it('choosing a recipe replaces that day only and locks it', async () => {
+    await withPlan()
+    getPlanOptions.mockResolvedValueOnce({ options: [option('a'), option('b')], considered: 2 })
+    await click(button('Swap', dayEl(2)))
+    createMealPlan.mockResolvedValueOnce(planOf([day(0), day(1), day(2, 'a'), day(3), day(4)]))
+
+    const choose = dayEl(2).querySelectorAll('[data-testid="swap-picker"] li button')[0]
+    await click(choose as HTMLElement)
+
     const req = lastRequest()
-    expect(req.day_specs?.map((s) => s.state)).toEqual([
+    expect(req.day_specs?.map((x) => x.state)).toEqual([
       'locked',
       'locked',
-      'open',
+      'locked',
       'locked',
       'locked',
     ])
-    expect(req.exclude_recipe_ids).toEqual(['r2'])
-    expect(dayEl(2).textContent).toContain('Recipe swapped')
+    expect(req.day_specs?.[2]).toMatchObject({ recipe_id: 'a', recipe_name: 'Option a' })
+    expect(dayEl(2).textContent).toContain('Recipe a')
+    expect(dayEl(2).textContent).toContain('locked') // a deliberate choice is not re-rolled away
+    expect(dayEl(2).querySelector('[data-testid="swap-picker"]')).toBeNull()
   })
 
-  it('a swap with no alternative says so on that day and leaves the plan exactly as it was', async () => {
+  it('the filter narrows the list and says it is not a search when nothing matches', async () => {
     await withPlan()
-    createMealPlan.mockRejectedValueOnce(
-      new ApiError(422, {
-        code: 'plan_unsatisfiable',
-        message: 'Day 3: nothing left',
-        trace_id: null,
-        day_index: 2,
-      }),
+    getPlanOptions.mockResolvedValueOnce({
+      options: [option('a', { name: 'Green curry' }), option('b', { name: 'Pad thai' })],
+      considered: 2,
+    })
+    await click(button('Swap', dayEl(2)))
+    const input = dayEl(2).querySelector('input[aria-label="Filter recipes"]') as HTMLInputElement
+    const set = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')?.set
+    await act(async () => {
+      set?.call(input, 'curry')
+      input.dispatchEvent(new Event('input', { bubbles: true }))
+    })
+    expect(dayEl(2).querySelectorAll('[data-testid="swap-picker"] li').length).toBe(1)
+    await act(async () => {
+      set?.call(input, 'pizza')
+      input.dispatchEvent(new Event('input', { bubbles: true }))
+    })
+    expect(dayEl(2).querySelector('[data-testid="picker-no-match"]')?.textContent).toContain(
+      'not a search',
     )
+  })
+
+  it('a day with no alternative says so in the picker and leaves the plan alone', async () => {
+    await withPlan()
+    getPlanOptions.mockResolvedValueOnce({ options: [], considered: 0 })
 
     await click(button('Swap', dayEl(2)))
 
-    expect(dayEl(2).querySelector('[role="alert"]')?.textContent).toBe(
-      'No other recipe fits Thu Dec 17 with the current pantry and settings. The plan is unchanged.',
+    expect(dayEl(2).querySelector('[data-testid="picker-empty"]')?.textContent).toContain(
+      'No other recipe fits this day',
     )
     expect(dayEl(2).textContent).toContain('Recipe r2')
-    expect(dayEl(4).textContent).toContain('Recipe r4')
+    expect(createMealPlan).toHaveBeenCalledTimes(1)
   })
 
   it('removing a day turns it into "Not cooking" and keeps the others', async () => {
@@ -638,5 +724,214 @@ describe('is there enough of what you have', () => {
     )
     expect(dayEl(0).textContent).toContain('can cook') // shown, never a gate
     expect(dayEl(1).querySelector('[data-testid="sufficiency"]')).toBeNull()
+  })
+})
+
+const NOTHING_ON_THE_LIST = () =>
+  getGroceryList.mockRejectedValue(
+    new ApiError(404, { code: 'not_found', message: 'none', trace_id: null }),
+  )
+
+const withGrocery = (extra: Partial<GroceryList>): GroceryList => ({
+  id: 9,
+  status: 'active',
+  created_at: '2026-12-15T10:00:00',
+  sections: [
+    {
+      section: 'produce',
+      items: [
+        {
+          name: 'leek',
+          quantities: [],
+          needed_for: [],
+          importance: 'important',
+          section: 'produce',
+          is_staple: false,
+          verify_note: null,
+          checked: true,
+        },
+      ],
+    },
+  ],
+  ...extra,
+})
+
+describe('confirming a plan', () => {
+  async function draft(): Promise<HTMLElement> {
+    createMealPlan.mockResolvedValueOnce(FIRST)
+    const page = await mount()
+    await click(button('Generate plan', page))
+    return page
+  }
+
+  it('a new plan is a draft, and says what confirming does and that the list is shared', async () => {
+    const page = await draft()
+    expect(page.querySelector('[data-testid="plan-status"]')?.textContent).toContain('draft')
+    expect(page.querySelector('[data-testid="plan-shared-line"]')?.textContent).toContain(
+      'shared with everyone using this demo',
+    )
+  })
+
+  it('confirming with nothing on the Grocery list sends the plan and makes it the active one', async () => {
+    NOTHING_ON_THE_LIST()
+    const page = await draft()
+
+    await click(button('Confirm this plan', page))
+
+    const body = putPlanGroceryList.mock.calls[0]?.[0]
+    expect(body).toMatchObject({ start_date: '2026-12-15', end_date: '2026-12-19', day_count: 5 })
+    expect(body.recipes).toEqual(['Recipe r0', 'Recipe r1', 'Recipe r2', 'Recipe r3', 'Recipe r4'])
+    expect(page.querySelector('[data-testid="plan-status"]')?.textContent).toContain('confirmed')
+    // The plan moved from the draft slot to the active one.
+    expect(localStorage.getItem(PLAN_STORAGE_KEY)).toBeNull()
+    expect(JSON.parse(localStorage.getItem(ACTIVE_PLAN_STORAGE_KEY) ?? '{}').confirmed.planId).toBe(
+      body.plan_id,
+    )
+    // A confirmed plan does not show a second copy of the shopping list.
+    expect(page.querySelector('[data-testid="plan-shopping-list"]')?.textContent).not.toContain(
+      'Need to buy',
+    )
+  })
+
+  it('asks before replacing a list that is there, naming what it contains', async () => {
+    getGroceryList.mockResolvedValue(
+      withGrocery({
+        plan: {
+          plan_id: 'old',
+          start_date: '2026-12-08',
+          end_date: '2026-12-12',
+          day_count: 5,
+          recipes: ['Pierogi', 'Pad Thai', 'Dal', 'Risotto'],
+        },
+      }),
+    )
+    const page = await draft()
+
+    await click(button('Confirm this plan', page))
+
+    const prompt = page.querySelector('[data-testid="replace-prompt"]')?.textContent ?? ''
+    expect(prompt).toContain('Pierogi, Pad Thai, Dal and 1 more')
+    expect(prompt).toContain('1 item, 1 ticked off')
+    expect(putPlanGroceryList).not.toHaveBeenCalled()
+
+    await click(button('Keep it', page))
+    expect(putPlanGroceryList).not.toHaveBeenCalled()
+    expect(page.querySelector('[data-testid="replace-prompt"]')).toBeNull()
+
+    await click(button('Confirm this plan', page))
+    await click(button('Replace it', page))
+    expect(putPlanGroceryList).toHaveBeenCalledTimes(1)
+    expect(page.querySelector('[data-testid="plan-status"]')?.textContent).toContain('confirmed')
+  })
+
+  it('a list a recommendation made is named as such in the question', async () => {
+    getGroceryList.mockResolvedValue(withGrocery({ plan: null }))
+    const page = await draft()
+    await click(button('Confirm this plan', page))
+    expect(page.querySelector('[data-testid="replace-prompt"]')?.textContent).toContain(
+      'made by a recommendation',
+    )
+  })
+
+  it('editing a confirmed plan keeps it confirmed and updates the list under the same plan id', async () => {
+    NOTHING_ON_THE_LIST()
+    const page = await draft()
+    await click(button('Confirm this plan', page))
+    const planId = putPlanGroceryList.mock.calls[0]?.[0].plan_id
+    getGroceryList.mockResolvedValue(
+      withGrocery({ plan: { ...putPlanGroceryList.mock.calls[0]?.[0] } }),
+    )
+    putPlanGroceryList.mockClear()
+    getPlanOptions.mockResolvedValueOnce({ options: [option('a')], considered: 1 })
+    await click(button('Swap', dayEl(2)))
+    createMealPlan.mockResolvedValueOnce(
+      planOf([day(0), day(1), day(2, 'a'), day(3), day(4)], {
+        grocery_list: {
+          id: 0,
+          status: 'plan',
+          created_at: '2026-12-15T10:00:00',
+          sections: [],
+        },
+      }),
+    )
+
+    await click(
+      dayEl(2).querySelectorAll('[data-testid="swap-picker"] li button')[0] as HTMLElement,
+    )
+
+    expect(page.querySelector('[data-testid="plan-status"]')?.textContent).toContain('confirmed')
+    expect(putPlanGroceryList).toHaveBeenCalledTimes(1)
+    expect(putPlanGroceryList.mock.calls[0]?.[0].plan_id).toBe(planId)
+    expect(putPlanGroceryList.mock.calls[0]?.[0].recipes).toContain('Recipe a')
+  })
+
+  it('a new plan beside a confirmed one is a draft; the confirmed one is kept and can be returned to', async () => {
+    NOTHING_ON_THE_LIST()
+    const page = await draft()
+    await click(button('Confirm this plan', page))
+
+    createMealPlan.mockResolvedValueOnce(planOf([day(0, 'n0'), day(1, 'n1')]))
+    await click(button('Start a new plan', page))
+
+    expect(page.querySelector('[data-testid="plan-status"]')?.textContent).toContain('draft')
+    expect(page.querySelector('[data-testid="other-active"]')?.textContent).toContain(
+      'Your confirmed plan (Tue Dec 15 to Sat Dec 19, 5 days) is still active',
+    )
+    expect(localStorage.getItem(ACTIVE_PLAN_STORAGE_KEY)).not.toBeNull()
+
+    await click(button('Back to the confirmed plan', page))
+    expect(page.querySelector('[data-testid="plan-status"]')?.textContent).toContain('confirmed')
+    expect(dayEl(0).textContent).toContain('Recipe r0')
+  })
+
+  it('a confirmed plan whose last day has passed is past: viewable, not deleted, not editable', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    vi.setSystemTime(new Date('2026-12-30T12:00:00Z'))
+    createMealPlan.mockResolvedValue(FIRST)
+    try {
+      localStorage.setItem(
+        ACTIVE_PLAN_STORAGE_KEY,
+        JSON.stringify({
+          version: 1,
+          savedAt: '',
+          settings: {
+            days: '5',
+            servings: '2',
+            startDate: '2026-12-15',
+            restrictions: [],
+            avoidText: '',
+            dislikes: [],
+            maxCookTime: '',
+          },
+          plan: FIRST,
+          locks: [],
+          cooked: {},
+          checked: [],
+          confirmed: { planId: 'p1', confirmedAt: '2026-12-14T10:00:00Z' },
+        }),
+      )
+      getGroceryList.mockResolvedValue(
+        withGrocery({
+          plan: {
+            plan_id: 'p1',
+            start_date: '2026-12-15',
+            end_date: '2026-12-19',
+            day_count: 5,
+            recipes: [],
+          },
+        }),
+      )
+      const page = await mount()
+
+      expect(page.querySelector('[data-testid="plan-status"]')?.textContent).toContain('past')
+      expect(page.querySelector('[data-testid="plan-status"]')?.textContent).toContain(
+        'stays on the Grocery page until you confirm another plan',
+      )
+      expect(dayEl(0).textContent).toContain('Recipe r0')
+      expect(button('Swap', dayEl(0))?.disabled).toBe(true)
+      expect(putPlanGroceryList).not.toHaveBeenCalled()
+    } finally {
+      vi.useRealTimers()
+    }
   })
 })

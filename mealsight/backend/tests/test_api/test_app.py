@@ -68,6 +68,8 @@ DEFAULT_INVENTORY: dict[str, list[str]] = {
         "flag_expiring",
         "create_grocery_list",
         "get_grocery_list",
+        "set_plan_grocery_list",
+        "set_grocery_item_checked",
         "log_waste",
         "get_waste_stats",
         "edit_pantry_item",
@@ -826,6 +828,65 @@ async def test_grocery_list_proxies_mcp_data() -> None:
 
     assert response.status_code == 200
     assert response.json() == {"id": 1, "sections": []}
+
+
+async def test_confirming_a_plan_sends_its_list_and_identity_to_the_grocery_tool() -> None:
+    manager = FakeManager(
+        responses={
+            ("pantry_manager", "set_plan_grocery_list"): ToolCallResult(
+                success=True, data={"id": 7, "status": "active", "sections": []}
+            )
+        }
+    )
+    body = {
+        "plan_id": "abc",
+        "start_date": "2026-12-14",
+        "end_date": "2026-12-18",
+        "day_count": 5,
+        "recipes": ["Pierogi"],
+        "sections": [],
+        "checked_names": ["leek"],
+    }
+    async with running_client(manager) as (client, _manager):
+        response = await client.put("/api/grocery-list/plan", json=body)
+
+    assert response.status_code == 200
+    assert response.json()["id"] == 7
+    args = next(a for _, tool, a in manager.calls if tool == "set_plan_grocery_list")
+    assert args["plan"]["plan_id"] == "abc" and args["plan"]["end_date"] == "2026-12-18"
+    assert args["checked_names"] == ["leek"]
+
+
+async def test_a_plan_list_with_no_plan_id_is_refused() -> None:
+    manager = FakeManager(responses={})
+    async with running_client(manager) as (client, _manager):
+        response = await client.put(
+            "/api/grocery-list/plan",
+            json={
+                "plan_id": "",
+                "start_date": "2026-12-14",
+                "end_date": "2026-12-18",
+                "day_count": 5,
+                "sections": [],
+            },
+        )
+    assert response.status_code == 422
+
+
+async def test_ticking_an_item_is_saved_through_the_grocery_tool() -> None:
+    manager = FakeManager(
+        responses={
+            ("pantry_manager", "set_grocery_item_checked"): ToolCallResult(
+                success=True, data={"id": 7, "sections": []}
+            )
+        }
+    )
+    async with running_client(manager) as (client, _manager):
+        response = await client.post("/api/grocery-list/7/check", json={"item_name": "leek", "checked": True})
+
+    assert response.status_code == 200
+    args = next(a for _, tool, a in manager.calls if tool == "set_grocery_item_checked")
+    assert args == {"list_id": 7, "item_name": "leek", "checked": True}
 
 
 async def test_waste_post_proxies_mcp_data() -> None:

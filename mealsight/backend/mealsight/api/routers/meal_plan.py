@@ -20,7 +20,7 @@ from typing import Any, Literal
 from fastapi import APIRouter
 from pydantic import BaseModel, Field
 
-from mealsight.agent.meal_planner import generate_meal_plan
+from mealsight.agent.meal_planner import generate_meal_plan, list_recipe_options
 from mealsight.api.dependencies import MCPManagerDep
 from mealsight.api.errors import APIError
 from mealsight.db import get_recipe_db
@@ -157,3 +157,32 @@ async def create_meal_plan(body: MealPlanRequest, manager: MCPManagerDep) -> dic
         unlock = await minimal_unlock(get_recipe_db(), ExploreContext(**context))
         readiness["unlock"] = unlock.model_dump(mode="json")
     return plan
+
+
+class OptionsRequest(BaseModel):
+    """The plan's settings, and the recipes already in the plan, for the swap picker."""
+
+    dietary_restrictions: list[str] | None = Field(default=None, max_length=30)
+    max_cook_time_minutes: int | None = Field(default=None, ge=1, le=1440)
+    avoid_ingredients: list[str] | None = Field(default=None, max_length=30)
+    disliked_ingredients: list[str] | None = Field(default=None, max_length=30)
+    timezone: str | None = None
+    exclude_recipe_ids: list[str] | None = Field(default=None, max_length=80)
+
+
+@router.post("/options")
+async def meal_plan_options(body: OptionsRequest, manager: MCPManagerDep) -> dict[str, Any]:
+    """Every recipe eligible for a day of this plan (restrictions held, cookable first), to choose from."""
+    try:
+        resolve_timezone(body.timezone)
+    except ExpiryInputError as exc:
+        raise APIError(400, "invalid_timezone", str(exc)) from exc
+    return await list_recipe_options(
+        dietary_restrictions=_restrictions(body.dietary_restrictions),
+        max_cook_time_minutes=body.max_cook_time_minutes,
+        avoid_ingredients=body.avoid_ingredients,
+        disliked_ingredients=body.disliked_ingredients,
+        exclude_recipe_ids=body.exclude_recipe_ids,
+        manager=manager,
+        timezone=body.timezone or None,
+    )

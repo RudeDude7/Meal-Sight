@@ -255,6 +255,19 @@ class GroceryListSection(BaseModel):
     items: list[GroceryListItem]
 
 
+class GroceryPlanInfo(BaseModel):
+    """What a plan-backed grocery list says about the meal plan it came from, so the Grocery page can say so
+    and a later edit of the same plan (same plan_id) keeps the ticks."""
+
+    model_config = ConfigDict(frozen=True)
+
+    plan_id: str = Field(max_length=64)
+    start_date: str
+    end_date: str
+    day_count: int
+    recipes: list[str] = Field(default_factory=list)
+
+
 class GroceryList(BaseModel):
     """A full grocery list, as returned by create_grocery_list and
     get_grocery_list. Section order is always the fixed order in
@@ -267,6 +280,8 @@ class GroceryList(BaseModel):
     status: str
     created_at: datetime
     sections: list[GroceryListSection]
+    # Set when the list was made from a confirmed meal plan; None for a list a recommendation made.
+    plan: GroceryPlanInfo | None = None
 
 
 WasteReason = Literal["expired", "spoiled", "didn_t_like", "too_much"]

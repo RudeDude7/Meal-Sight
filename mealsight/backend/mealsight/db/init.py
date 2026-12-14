@@ -57,6 +57,7 @@ _ADDED_COLUMNS: dict[str, dict[str, str]] = {
         "remaining_amount": "REAL",
     },
     "consumption_log": {"unit": "TEXT"},
+    "grocery_lists": {"plan": "TEXT"},
 }
 
 

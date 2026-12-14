@@ -73,6 +73,10 @@ logger = get_logger("mealsight.agent.meal_planner")
 # nodes/match_rank.py already uses for its own TOP_N_CANDIDATES_TO_MATCH.
 MAX_PLANNING_CANDIDATES = 40
 
+# The swap picker lists every recipe that is eligible for a day, not just the planning pool, so a user looking
+# for one particular dish finds it. Larger than the corpus (250), so in practice nothing eligible is cut.
+MAX_OPTION_CANDIDATES = 300
+
 # Of the candidate pool, how many (by preliminary match_score) get
 # check_repetition called against them — mirrors match_rank.py's own
 # CHECK_REPETITION_TOP_K discipline, for the identical reason: it hits
@@ -310,6 +314,7 @@ async def _build_candidates(
     expiring_days: dict[str, int],
     cuisine_preferences: dict[str, float],
     disliked: list[str] | None = None,
+    max_candidates: int = MAX_PLANNING_CANDIDATES,
 ) -> list[PlanCandidate]:
     # cuisine is deliberately NOT passed as a hard filter here — see
     # this module's own report to the user: hard-filtering to one
@@ -331,7 +336,7 @@ async def _build_candidates(
             "max_cook_time": max_cook_time_minutes,
             "cuisine": None,
             "meal_type": None,
-            "max_results": MAX_PLANNING_CANDIDATES,
+            "max_results": max_candidates,
             "pantry_ingredients": pantry_names,
         },
     )
@@ -605,6 +610,74 @@ def _overlap(planned: list[dict[str, Any]], assignments: list[Any]) -> dict[str,
         "shared_ingredients": shared,
         "purchases_saved": lines - len(buy),
         "already_have": [{"name": n, "days": d} for n, d in sorted(have.items())],
+    }
+
+
+async def list_recipe_options(
+    dietary_restrictions: list[str] | None = None,
+    max_cook_time_minutes: int | None = None,
+    avoid_ingredients: list[str] | None = None,
+    *,
+    disliked_ingredients: list[str] | None = None,
+    exclude_recipe_ids: list[str] | None = None,
+    manager: MCPClientManager,
+    timezone: str | None = None,
+) -> dict[str, Any]:
+    """Every recipe eligible for a day under the plan's settings, for the swap picker.
+
+    Eligible means what the planner itself requires: the dietary restrictions (the saved profile's too), the
+    cook-time limit and the avoid list all hold, and the recipe is not in exclude_recipe_ids (the ones
+    already in the plan). Dislikes only remove a recipe while others remain, as in planning. Cookable from
+    the pantry first, then by how much of the recipe the pantry covers. No scheduling is done: this is a
+    list to choose from.
+    """
+    (
+        pantry_names,
+        expiring_days,
+        cuisine_preferences,
+        saved_restrictions,
+        disliked,
+        _rows,
+        _ratings,
+    ) = await _gather_context(manager, timezone)
+    restrictions = list(
+        dict.fromkeys(
+            [*(r.lower().replace("_", "-") for r in dietary_restrictions or []), *saved_restrictions]
+        )
+    )
+    disliked = list(dict.fromkeys([*disliked, *(disliked_ingredients or [])]))
+    try:
+        pool = await _build_candidates(
+            manager,
+            restrictions,
+            max_cook_time_minutes,
+            avoid_ingredients or [],
+            pantry_names,
+            expiring_days,
+            cuisine_preferences,
+            disliked,
+            max_candidates=MAX_OPTION_CANDIDATES,
+        )
+    except PlanConstraintsUnsatisfiable:
+        return {"options": [], "considered": 0}
+    skip = set(exclude_recipe_ids or [])
+    eligible = [c for c in pool if c.recipe_id not in skip]
+    eligible.sort(key=lambda c: (not c.can_cook, -c.match_score, c.name))
+    return {
+        "options": [
+            {
+                "recipe_id": c.recipe_id,
+                "name": c.name,
+                "cuisine": c.cuisine,
+                "cook_time_minutes": c.cook_time_minutes,
+                "match_score": c.match_score,
+                "can_cook": c.can_cook,
+                "protein_type": c.protein_type,
+                "missing_count": len(c.missing_ingredient_names),
+            }
+            for c in eligible
+        ],
+        "considered": len(pool),
     }
 
 

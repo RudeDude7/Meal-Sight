@@ -43,10 +43,14 @@ from mealsight.pantry import get_pantry as _get_pantry
 from mealsight.pantry import get_waste_stats as _get_waste_stats
 from mealsight.pantry import log_waste as _log_waste
 from mealsight.pantry import remove_items as _remove_items
+from mealsight.pantry import save_plan_grocery_list as _save_plan_grocery_list
+from mealsight.pantry import set_grocery_item_checked as _set_grocery_item_checked
 from mealsight.pantry import update_pantry as _update_pantry
 from mealsight.pantry.expiry import ExpiryInputError, resolve_timezone, today_in
 from mealsight.pantry.models import (
     FreshnessFilter,
+    GroceryListSection,
+    GroceryPlanInfo,
     PantryItemInput,
     RecipeMissingIngredients,
     RemovalItemInput,
@@ -345,6 +349,43 @@ async def get_grocery_list(list_id: int | None = None) -> dict[str, Any]:
         return grocery_list_to_dict(result)
     except Exception:
         logger.error("get_grocery_list_failed", exc_info=True, list_id=list_id)
+        return internal_error()
+
+
+@mcp.tool
+async def set_plan_grocery_list(
+    plan: GroceryPlanInfo, sections: list[GroceryListSection], checked_names: list[str] | None = None
+) -> dict[str, Any]:
+    """Makes a confirmed meal plan's shopping list THE active grocery list.
+
+    plan says which plan it is (plan_id, first and last date, day_count, recipe names); sections is the plan's
+    own list as the meal planner built it. Called again with the same plan_id it updates the list in place and
+    every item still on it keeps its tick. Any other active list is marked replaced (kept, not deleted); a new
+    list starts with checked_names ticked.
+
+    Returns the list in the same shape as get_grocery_list, with "plan" set.
+    """
+    try:
+        db = get_pantry_db()
+        result = await _save_plan_grocery_list(plan, sections, checked_names or [], pantry_db=db)
+        return grocery_list_to_dict(result)
+    except Exception:
+        logger.error("set_plan_grocery_list_failed", exc_info=True, plan_id=plan.plan_id)
+        return internal_error()
+
+
+@mcp.tool
+async def set_grocery_item_checked(list_id: int, item_name: str, checked: bool = True) -> dict[str, Any]:
+    """Ticks (or unticks) one item on one grocery list, saved with the list. An item_name not on the list
+    changes nothing. Returns the updated list, or a not_found error when list_id matches no list."""
+    try:
+        db = get_pantry_db()
+        result = await _set_grocery_item_checked(list_id, item_name, checked, pantry_db=db)
+        if result is None:
+            return not_found_error("grocery_list", str(list_id))
+        return grocery_list_to_dict(result)
+    except Exception:
+        logger.error("set_grocery_item_checked_failed", exc_info=True, list_id=list_id)
         return internal_error()
 
 

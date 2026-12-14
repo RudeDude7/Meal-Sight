@@ -1,8 +1,22 @@
-import { isIsoDate } from '@/lib/planDates'
+import { addDays, daysBetween, formatDay, isIsoDate } from '@/lib/planDates'
 import type { PlanSettings } from '@/lib/planSettings'
 import type { MealPlanDay, MealPlanResult, PlanDaySpec } from '@/types/mealPlan'
+import type { GroceryList } from '@/types/pantry'
 
+/** The plan being worked on and not yet confirmed (a draft). */
 export const PLAN_STORAGE_KEY = 'mealsight.mealplan.v1'
+/** The one confirmed plan: its shopping list is the Grocery page's list. A new draft never touches it. */
+export const ACTIVE_PLAN_STORAGE_KEY = 'mealsight.mealplan.active.v1'
+
+export type PlanSlot = 'draft' | 'active'
+const slotKey = (slot: PlanSlot): string =>
+  slot === 'active' ? ACTIVE_PLAN_STORAGE_KEY : PLAN_STORAGE_KEY
+
+/** Set on a confirmed plan: the id its grocery list carries, and when it was confirmed. */
+export interface ConfirmedInfo {
+  planId: string
+  confirmedAt: string
+}
 
 /**
  * What a reload gets back. Kept in the browser (localStorage), like the profile: a plan belongs to the person
@@ -19,6 +33,8 @@ export interface StoredPlan {
   cooked: Record<string, CookedRecord>
   /** Shopping list lines ticked off, by name. Kept here because the plan, and so its list, is the browser's. */
   checked: string[]
+  /** Present once the plan is confirmed (and stored in the active slot). */
+  confirmed?: ConfirmedInfo
 }
 
 /** What the plan remembers about a cooked day: which server meal it is, and when. */
@@ -96,29 +112,42 @@ export function sanitizeStoredPlan(value: unknown): StoredPlan | null {
     checked: Array.isArray(value.checked)
       ? value.checked.filter((c): c is string => typeof c === 'string')
       : [],
+    ...(isObject(value.confirmed) &&
+    typeof value.confirmed.planId === 'string' &&
+    typeof value.confirmed.confirmedAt === 'string'
+      ? {
+          confirmed: {
+            planId: value.confirmed.planId,
+            confirmedAt: value.confirmed.confirmedAt,
+          },
+        }
+      : {}),
   }
 }
 
-export function loadStoredPlan(): StoredPlan | null {
+export function loadStoredPlan(slot: PlanSlot = 'draft'): StoredPlan | null {
   try {
-    const raw = storage()?.getItem(PLAN_STORAGE_KEY)
+    const raw = storage()?.getItem(slotKey(slot))
     return raw ? sanitizeStoredPlan(JSON.parse(raw)) : null
   } catch {
     return null
   }
 }
 
-export function saveStoredPlan(stored: Omit<StoredPlan, 'version'>): void {
+export function saveStoredPlan(
+  stored: Omit<StoredPlan, 'version'>,
+  slot: PlanSlot = 'draft',
+): void {
   try {
-    storage()?.setItem(PLAN_STORAGE_KEY, JSON.stringify({ version: 1, ...stored }))
+    storage()?.setItem(slotKey(slot), JSON.stringify({ version: 1, ...stored }))
   } catch {
     // storage unavailable or full: the plan just does not survive a reload
   }
 }
 
-export function clearStoredPlan(): void {
+export function clearStoredPlan(slot: PlanSlot = 'draft'): void {
   try {
-    storage()?.removeItem(PLAN_STORAGE_KEY)
+    storage()?.removeItem(slotKey(slot))
   } catch {
     // see above
   }
@@ -385,4 +414,49 @@ export function leftoverSpecs(plan: MealPlanResult, source: number, target: numb
   return specsFor(plan).map((spec, i) =>
     i === target ? { state: 'leftover', source_index: source } : spec,
   )
+}
+
+// ---- confirming a plan -----------------------------------------------------------------------------------
+
+/** The last date of the plan (YYYY-MM-DD). */
+export const planEndDate = (plan: MealPlanResult): string =>
+  addDays(plan.start_date, plan.days.length - 1)
+
+/** A plan is past once its last day has gone by. It is never deleted for that. */
+export const planIsPast = (plan: MealPlanResult, today: string): boolean =>
+  daysBetween(today, planEndDate(plan)) < 0
+
+/** The recipes the plan cooks, in day order, without repeats (leftover days name the same recipe again). */
+export function planRecipeNames(plan: MealPlanResult): string[] {
+  const names = plan.days.flatMap((d) =>
+    (d.state === 'planned' || d.state === 'done') && d.recipe_name ? [d.recipe_name] : [],
+  )
+  return [...new Set(names)]
+}
+
+/**
+ * Everything the Grocery list is made from. A confirmed plan is sent to the server again only when this changes,
+ * so a swap that leaves the shopping list alone does not rewrite it.
+ */
+export function planListSignature(plan: MealPlanResult): string {
+  return JSON.stringify([
+    plan.start_date,
+    plan.days.length,
+    planRecipeNames(plan),
+    (plan.grocery_list?.sections ?? []).map((s) =>
+      s.items.map((i) => [i.name, i.quantity_text ?? i.quantities, i.needed_on ?? []]),
+    ),
+  ])
+}
+
+/** What the replace prompt says is already on the Grocery list, in a sentence. */
+export function describeActiveList(list: GroceryList): string {
+  const items = list.sections.reduce((n, s) => n + s.items.length, 0)
+  const ticked = list.sections.reduce((n, s) => n + s.items.filter((i) => i.checked).length, 0)
+  const lines = `${items} item${items === 1 ? '' : 's'}${ticked > 0 ? `, ${ticked} ticked off` : ''}`
+  if (!list.plan) return `the current Grocery list, made by a recommendation (${lines})`
+  const shown = list.plan.recipes.slice(0, 3).join(', ')
+  const more = list.plan.recipes.length - 3
+  const recipes = more > 0 ? `${shown} and ${more} more` : shown
+  return `the active plan, ${formatDay(list.plan.start_date)} to ${formatDay(list.plan.end_date)} (${list.plan.day_count} day${list.plan.day_count === 1 ? '' : 's'}${recipes ? `: ${recipes}` : ''}), with a shopping list of ${lines}`
 }

@@ -10,6 +10,8 @@ interface PlanShoppingListProps {
   /** Names ticked off. Held with the plan in this browser: the plan's list is not the Grocery page's. */
   checked: string[]
   onToggle: (name: string) => void
+  /** The plan is confirmed: its list is on the Grocery page, so only what the pantry already has is shown. */
+  hideList?: boolean
 }
 
 /**
@@ -18,19 +20,27 @@ interface PlanShoppingListProps {
  * recommendation use. What the pantry already has is separate, so "what do I need to buy" is one list and "what do I
  * already own" another. It is the PLAN's list: it does not replace the Grocery page's active list.
  */
-export function PlanShoppingList({ list, alreadyHave, checked, onToggle }: PlanShoppingListProps) {
+export function PlanShoppingList({
+  list,
+  alreadyHave,
+  checked,
+  onToggle,
+  hideList = false,
+}: PlanShoppingListProps) {
   const items = list?.sections.flatMap((section) => section.items) ?? []
   const ticked = items.filter((item) => checked.includes(item.name)).length
   return (
     <div className="flex flex-col gap-4" data-testid="plan-shopping-list">
-      <div>
-        <h2 className="text-heading text-ink-900">Need to buy</h2>
-        <p className="mt-1 text-label text-steel-400">
-          {items.length === 0
-            ? 'Nothing: your pantry covers every planned day.'
-            : `${ticked} of ${items.length} ticked off. Lines say which days they serve.`}
-        </p>
-      </div>
+      {!hideList && (
+        <div>
+          <h2 className="text-heading text-ink-900">Need to buy</h2>
+          <p className="mt-1 text-label text-steel-400">
+            {items.length === 0
+              ? 'Nothing: your pantry covers every planned day.'
+              : `${ticked} of ${items.length} ticked off. Lines say which days they serve.`}
+          </p>
+        </div>
+      )}
 
       {list?.sections.map((section) => (
         <Ticket key={section.section}>

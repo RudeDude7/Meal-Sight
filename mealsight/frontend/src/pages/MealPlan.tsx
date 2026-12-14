@@ -1,8 +1,10 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 
 import { ApiError } from '@/api/client'
-import { createMealPlan } from '@/api/mealPlan'
+import { getGroceryList, putPlanGroceryList } from '@/api/grocery'
+import { createMealPlan, getPlanOptions } from '@/api/mealPlan'
 import { AfterCookNotice } from '@/components/mealplan/AfterCookNotice'
+import { PlanConfirmBar, type ActivePlanSummary } from '@/components/mealplan/PlanConfirmBar'
 import { PlanDayCard } from '@/components/mealplan/PlanDayCard'
 import { PlanExportBar } from '@/components/mealplan/PlanExportBar'
 import { PlanReadiness } from '@/components/mealplan/PlanReadiness'
@@ -19,12 +21,18 @@ import { useBrowserProfile } from '@/lib/browserProfileContext'
 import { addDays, daysBetween, formatDay, todayIn } from '@/lib/planDates'
 import {
   affectedDays,
+  clearStoredPlan,
   cookableOnlySpecs,
+  describeActiveList,
   leftoverOffer,
   leftoverSpecs,
   loadSeenRecipes,
   markCooked,
   planDrift,
+  planEndDate,
+  planIsPast,
+  planListSignature,
+  planRecipeNames,
   loadStoredPlan,
   lockableIndices,
   recipesAt,
@@ -36,6 +44,7 @@ import {
   specsFor,
   swapSpecs,
   type AffectedDay,
+  type ConfirmedInfo,
   type CookedRecord,
   type PlanDrift,
 } from '@/lib/planState'
@@ -49,7 +58,8 @@ import {
 } from '@/lib/planSettings'
 import { clientTimezone } from '@/lib/timezone'
 import type { CookResponse } from '@/types/cook'
-import type { MealPlanResult, PlanDaySpec, Relaxation } from '@/types/mealPlan'
+import type { MealPlanResult, PlanDaySpec, PlanOption, Relaxation } from '@/types/mealPlan'
+import type { GroceryList } from '@/types/pantry'
 
 function useElapsedSeconds(startedAt: number | null): number {
   const [elapsed, setElapsed] = useState(0)
@@ -91,7 +101,26 @@ function PlanningLoadingView({ startedAt }: { startedAt: number }) {
   )
 }
 
-type Action = { kind: 'swap' | 'remove' | 'add-back'; index: number } | { kind: 'regenerate' }
+type Action =
+  { kind: 'swap' | 'remove' | 'add-back' | 'pick'; index: number } | { kind: 'regenerate' }
+
+const newPlanId = (): string =>
+  typeof crypto !== 'undefined' && 'randomUUID' in crypto
+    ? crypto.randomUUID()
+    : `plan-${Date.now()}-${Math.random().toString(16).slice(2)}`
+
+const summaryOf = (stored: { plan: MealPlanResult } | null): ActivePlanSummary | null =>
+  stored
+    ? {
+        startDate: stored.plan.start_date,
+        endDate: planEndDate(stored.plan),
+        days: stored.plan.days.length,
+        recipes: planRecipeNames(stored.plan),
+      }
+    : null
+
+const tickedNames = (list: GroceryList | null): string[] =>
+  list ? list.sections.flatMap((sec) => sec.items.filter((i) => i.checked).map((i) => i.name)) : []
 
 /**
  * A plan the user works with, not a one-shot result. Lock the days you like, swap one for another recipe, remove
@@ -106,7 +135,28 @@ export function MealPlan() {
   const today = todayIn(timezone)
 
   // The stored plan is read once. When there is none, the form opens pre-filled from the profile.
-  const [initial] = useState(() => loadStoredPlan())
+  // Two slots: a draft being worked on, and the one confirmed plan. The draft is shown when there is one.
+  const [initialDraft] = useState(() => loadStoredPlan('draft'))
+  const [initialActive] = useState(() => loadStoredPlan('active'))
+  const initial = initialDraft ?? initialActive
+  const [confirmed, setConfirmed] = useState<ConfirmedInfo | null>(() =>
+    initialDraft ? null : (initialActive?.confirmed ?? null),
+  )
+  // A confirmed plan kept beside the draft on screen, so confirming the draft can say what it replaces.
+  const [otherActive, setOtherActive] = useState<ActivePlanSummary | null>(() =>
+    initialDraft ? summaryOf(initialActive) : null,
+  )
+  const [serverList, setServerList] = useState<GroceryList | null>(null)
+  const [confirming, setConfirming] = useState(false)
+  const [replacePrompt, setReplacePrompt] = useState<string | null>(null)
+  const [listProblem, setListProblem] = useState<{
+    text: string
+    action: string
+    retry: 'push' | 'restore'
+  } | null>(null)
+  const lastSynced = useRef<string | null>(
+    initial && !initialDraft && initialActive?.confirmed ? planListSignature(initial.plan) : null,
+  )
   const [settings, setSettings] = useState<PlanSettings>(
     () => initial?.settings ?? settingsFromProfile(profile, today),
   )
@@ -133,12 +183,18 @@ export function MealPlan() {
   const [drift, setDrift] = useState<{ fresh: MealPlanResult; drift: PlanDrift } | null>(null)
 
   const busy = loading || action !== null || checking
+  const isPast = plan !== null && planIsPast(plan, today)
+  const status = confirmed ? (isPast ? 'past' : 'confirmed') : 'draft'
+  // A confirmed plan that is over is kept to look at, not changed.
+  const frozen = confirmed !== null && isPast
 
-  // Keep the plan across reloads.
+  // Keep the plan across reloads: a draft in its slot, the confirmed plan in its own.
   useEffect(() => {
-    if (plan)
-      saveStoredPlan({ savedAt: new Date().toISOString(), settings, plan, locks, cooked, checked })
-  }, [plan, settings, locks, cooked, checked])
+    if (!plan) return
+    const stored = { savedAt: new Date().toISOString(), settings, plan, locks, cooked, checked }
+    if (confirmed) saveStoredPlan({ ...stored, confirmed }, 'active')
+    else saveStoredPlan(stored, 'draft')
+  }, [plan, settings, locks, cooked, checked, confirmed])
 
   // On the way back from a reload: re-evaluate the stored plan against the pantry and recipes as they are now.
   const refreshed = useRef(false)
@@ -200,6 +256,14 @@ export function MealPlan() {
               recently_planned: loadSeenRecipes(),
               timezone,
             })
+      if (confirmed) {
+        // The confirmed plan is untouched in its own slot; this new plan is a draft beside it.
+        setOtherActive(summaryOf(loadStoredPlan('active')))
+        setConfirmed(null)
+        setServerList(null)
+        setListProblem(null)
+      }
+      setReplacePrompt(null)
       setPlan(result)
       rememberPlan(result, today)
       setLocks([])
@@ -242,10 +306,14 @@ export function MealPlan() {
       // A swap or re-roll that cannot be done fails and leaves the plan alone: it must not punch a hole in it.
       const result = await request(specs, exclude, plan.days.length, false)
       const stillLockable = new Set(lockableIndices(result))
-      const released = next.kind === 'regenerate' ? [] : [next.index]
+      const released = next.kind === 'regenerate' || next.kind === 'pick' ? [] : [next.index]
       setPlan(result)
       setAffectedNotes({})
-      setLocks((current) => current.filter((i) => stillLockable.has(i) && !released.includes(i)))
+      setLocks((current) => {
+        const kept = current.filter((i) => stillLockable.has(i) && !released.includes(i))
+        // A recipe the user chose by hand is locked, so a later re-roll does not undo the choice.
+        return next.kind === 'pick' && !kept.includes(next.index) ? [...kept, next.index] : kept
+      })
     } catch (err) {
       if (err instanceof ApiError && err.code === 'plan_unsatisfiable') {
         const index = next.kind === 'regenerate' ? err.dayIndex : next.index
@@ -335,9 +403,160 @@ export function MealPlan() {
       current.includes(index) ? current.filter((i) => i !== index) : [...current, index],
     )
 
-  const swapDay = (index: number): void => {
+  /** Every recipe eligible for one day: the plan's settings hold and the recipe is not already in the plan. */
+  const loadOptions = () => {
+    const inPlan = (plan?.days ?? []).flatMap((d) =>
+      'recipe_id' in d && d.recipe_id ? [d.recipe_id] : [],
+    )
+    const { dietary_restrictions, max_cook_time_minutes, avoid_ingredients, disliked_ingredients } =
+      toRequest(settings)
+    return getPlanOptions({
+      dietary_restrictions,
+      max_cook_time_minutes,
+      avoid_ingredients,
+      disliked_ingredients,
+      exclude_recipe_ids: inPlan,
+    })
+  }
+  /** The user chose a recipe for a day: it replaces that day's, every other day stays, and the day is locked. */
+  const pickRecipe = (index: number, option: PlanOption): void => {
     if (!plan) return
-    void replan({ kind: 'swap', index }, swapSpecs(plan, index), recipesAt(plan, [index]))
+    const specs = specsFor(plan)
+    specs[index] = { state: 'locked', recipe_id: option.recipe_id, recipe_name: option.name }
+    void replan({ kind: 'pick', index }, specs, [])
+  }
+
+  // ---- confirming ----
+
+  /** Sends the plan's shopping list to the Grocery page's list (the same plan id updates it in place). */
+  const pushList = useCallback(
+    async (current: MealPlanResult, planId: string, ticked: string[] = []): Promise<boolean> => {
+      try {
+        const saved = await putPlanGroceryList({
+          plan_id: planId,
+          start_date: current.start_date,
+          end_date: planEndDate(current),
+          day_count: current.days.length,
+          recipes: planRecipeNames(current),
+          sections: current.grocery_list?.sections ?? [],
+          checked_names: ticked,
+        })
+        lastSynced.current = planListSignature(current)
+        setServerList(saved)
+        setListProblem(null)
+        return true
+      } catch (err) {
+        lastSynced.current = null
+        setListProblem({
+          text: `The Grocery list could not be updated${err instanceof ApiError ? `: ${err.message}` : '.'}`,
+          action: 'Try again',
+          retry: 'push',
+        })
+        return false
+      }
+    },
+    [],
+  )
+
+  const doConfirm = async (): Promise<void> => {
+    if (!plan) return
+    setConfirming(true)
+    setReplacePrompt(null)
+    const planId = newPlanId()
+    const ok = await pushList(plan, planId, checked)
+    setConfirming(false)
+    if (!ok) return
+    setConfirmed({ planId, confirmedAt: new Date().toISOString() })
+    clearStoredPlan('draft')
+    setOtherActive(null)
+    setChecked([])
+  }
+
+  /** Confirm: asks first when the Grocery list already holds something, and says what. */
+  const startConfirm = async (): Promise<void> => {
+    if (!plan) return
+    setConfirming(true)
+    setListProblem(null)
+    try {
+      let existing: GroceryList | null = null
+      try {
+        existing = await getGroceryList()
+      } catch (err) {
+        if (!(err instanceof ApiError && err.status === 404)) throw err
+      }
+      const holdsSomething =
+        existing !== null && (existing.plan != null || existing.sections.length > 0)
+      if (existing && holdsSomething) {
+        setReplacePrompt(describeActiveList(existing))
+        setConfirming(false)
+        return
+      }
+    } catch (err) {
+      setConfirming(false)
+      setListProblem({
+        text: `Could not check the Grocery list${err instanceof ApiError ? `: ${err.message}` : '.'}`,
+        action: 'Try again',
+        retry: 'push',
+      })
+      return
+    }
+    setConfirming(false)
+    await doConfirm()
+  }
+
+  /** Back from a draft to the confirmed plan beside it (the draft is dropped). */
+  const backToActive = (): void => {
+    const stored = loadStoredPlan('active')
+    if (!stored) return
+    clearStoredPlan('draft')
+    setSettings(stored.settings)
+    setPlan(stored.plan)
+    setLocks(stored.locks)
+    setCooked(stored.cooked)
+    setChecked(stored.checked)
+    setConfirmed(stored.confirmed ?? null)
+    lastSynced.current = planListSignature(stored.plan)
+    setOtherActive(null)
+    setReplacePrompt(null)
+    setDrift(null)
+    setAfterCook(null)
+    setAffectedNotes({})
+  }
+
+  // A confirmed plan's edits flow into the Grocery list: sent again whenever what the list is made from changes.
+  useEffect(() => {
+    if (!confirmed || !plan || frozen) return
+    if (planListSignature(plan) === lastSynced.current) return
+    lastSynced.current = planListSignature(plan)
+    void pushList(plan, confirmed.planId)
+  }, [plan, confirmed, frozen, pushList])
+
+  // Whether the Grocery list is still this plan's (another visitor may have confirmed theirs), and its ticks.
+  useEffect(() => {
+    if (!confirmed) return
+    let live = true
+    getGroceryList()
+      .then((list) => {
+        if (!live) return
+        setServerList(list)
+        if (list.plan?.plan_id !== confirmed.planId && !frozen) {
+          setListProblem({
+            text: 'The Grocery list is no longer this plan’s: another plan or a recommendation replaced it.',
+            action: 'Put this plan’s list back',
+            retry: 'restore',
+          })
+        }
+      })
+      .catch(() => live && setServerList(null))
+    return () => {
+      live = false
+    }
+  }, [confirmed, frozen])
+
+  const retryList = (): void => {
+    if (!plan || !listProblem) return
+    if (!confirmed) void startConfirm()
+    else void pushList(plan, confirmed.planId)
   }
   const removeDay = (index: number): void => {
     if (!plan) return
@@ -463,6 +682,29 @@ export function MealPlan() {
               />
             )}
 
+            <PlanConfirmBar
+              status={status}
+              listItems={
+                serverList && serverList.plan?.plan_id === confirmed?.planId
+                  ? serverList.sections.reduce((n, sec) => n + sec.items.length, 0)
+                  : null
+              }
+              listTicked={tickedNames(serverList).length}
+              otherActive={otherActive}
+              onBackToActive={backToActive}
+              busy={busy}
+              confirming={confirming}
+              onConfirm={() => void startConfirm()}
+              replacePrompt={replacePrompt}
+              onReplace={() => void doConfirm()}
+              onKeep={() => setReplacePrompt(null)}
+              problem={
+                listProblem
+                  ? { text: listProblem.text, action: listProblem.action, onAction: retryList }
+                  : null
+              }
+            />
+
             <Ticket padding="compact">
               <p className="text-body-lg text-ink-900" data-testid="plan-range">
                 <strong>{formatDay(plan.start_date)}</strong> to <strong>{formatDay(last)}</strong>
@@ -476,7 +718,7 @@ export function MealPlan() {
                 <Button
                   variant="secondary"
                   onClick={regenerate}
-                  disabled={busy || unlockedCount === 0}
+                  disabled={busy || frozen || unlockedCount === 0}
                 >
                   {action?.kind === 'regenerate' ? 'Re-rolling…' : 'Re-roll unlocked days'}
                 </Button>
@@ -486,7 +728,7 @@ export function MealPlan() {
               </div>
             </Ticket>
 
-            <PlanExportBar plan={plan} checked={checked} />
+            <PlanExportBar plan={plan} checked={confirmed ? tickedNames(serverList) : checked} />
 
             <PlanReadiness plan={plan} busy={busy} onRelax={relax} onCookableOnly={cookableOnly} />
 
@@ -497,7 +739,7 @@ export function MealPlan() {
                   day={day}
                   locked={locks.includes(day.day_index)}
                   past={daysBetween(today, day.date) < 0}
-                  busy={busy}
+                  busy={busy || frozen}
                   swapping={
                     action !== null &&
                     action.kind !== 'regenerate' &&
@@ -505,7 +747,8 @@ export function MealPlan() {
                   }
                   error={dayErrors[day.day_index] ?? null}
                   onToggleLock={() => toggleLock(day.day_index)}
-                  onSwap={() => swapDay(day.day_index)}
+                  loadOptions={loadOptions}
+                  onPick={(option) => pickRecipe(day.day_index, option)}
                   onRemove={() => removeDay(day.day_index)}
                   onAddBack={() => addBackDay(day.day_index)}
                   onAddLeftover={
@@ -533,11 +776,14 @@ export function MealPlan() {
               purchasesSaved={plan.purchases_saved}
             />
 
+            {/* A draft has its own checkable list. A confirmed plan's list lives on the Grocery page, so it
+                is not shown a second time here: the bar above says how it stands. */}
             <PlanShoppingList
-              list={plan.grocery_list}
+              list={confirmed ? null : plan.grocery_list}
               alreadyHave={plan.already_have}
               checked={checked}
               onToggle={toggleChecked}
+              hideList={confirmed !== null}
             />
           </div>
         )}

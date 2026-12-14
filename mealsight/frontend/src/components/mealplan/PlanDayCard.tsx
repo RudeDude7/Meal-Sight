@@ -5,10 +5,11 @@ import { Button } from '@/components/primitives/Button'
 import { Stamp } from '@/components/primitives/Stamp'
 import { Ticket } from '@/components/primitives/Ticket'
 import { formatDay } from '@/lib/planDates'
+import { SwapPicker } from '@/components/mealplan/SwapPicker'
 import { SufficiencyNote } from '@/components/sufficiency/SufficiencyNote'
 import type { CookedRecord } from '@/lib/planState'
 import type { CookResponse } from '@/types/cook'
-import type { MealPlanDay, PlannedDay } from '@/types/mealPlan'
+import type { MealPlanDay, PlanOption, PlanOptionsResponse, PlannedDay } from '@/types/mealPlan'
 
 interface PlanDayCardProps {
   day: MealPlanDay
@@ -23,7 +24,10 @@ interface PlanDayCardProps {
   /** Why the last action on this day failed (for example, no other recipe fits it). */
   error: string | null
   onToggleLock: () => void
-  onSwap: () => void
+  /** Every recipe eligible for this day (the swap picker's list). */
+  loadOptions: () => Promise<PlanOptionsResponse>
+  /** The user chose a recipe in the picker: it replaces this day's and the day is locked. */
+  onPick: (option: PlanOption) => void
   onRemove: () => void
   onAddBack: () => void
   /** "Cook once, eat twice": make the next day leftovers of this one. Absent when it cannot be offered. */
@@ -64,7 +68,8 @@ export function PlanDayCard({
   swapping,
   error,
   onToggleLock,
-  onSwap,
+  loadOptions,
+  onPick,
   onRemove,
   onAddBack,
   onAddLeftover,
@@ -76,6 +81,19 @@ export function PlanDayCard({
 }: PlanDayCardProps) {
   const heading = formatDay(day.date)
   const [cooking, setCooking] = useState(false)
+  const [picking, setPicking] = useState(false)
+  const picker = picking ? (
+    <SwapPicker
+      dayLabel={heading}
+      load={loadOptions}
+      busy={busy}
+      onPick={(option) => {
+        setPicking(false)
+        onPick(option)
+      }}
+      onClose={() => setPicking(false)}
+    />
+  ) : null
 
   if (day.state === 'done') {
     return (
@@ -193,13 +211,19 @@ export function PlanDayCard({
           </div>
           <p className="mt-3 text-body-lg text-ink-600">{day.reason}</p>
           <div className="mt-3 flex items-center gap-2">
-            <Button variant="secondary" onClick={onSwap} disabled={busy}>
+            <Button
+              variant="secondary"
+              onClick={() => setPicking((open) => !open)}
+              disabled={busy}
+              aria-expanded={picking}
+            >
               {swapping ? 'Swapping…' : 'Swap'}
             </Button>
             <Button variant="ghost" onClick={onRemove} disabled={busy}>
               Remove
             </Button>
           </div>
+          {picker}
           {error && (
             <p role="alert" className="mt-3 text-label text-signal-negative">
               {error}
@@ -325,7 +349,12 @@ export function PlanDayCard({
           <Button variant="ghost" onClick={onToggleLock} disabled={busy} aria-pressed={locked}>
             {locked ? 'Unlock' : 'Lock'}
           </Button>
-          <Button variant="ghost" onClick={onSwap} disabled={busy}>
+          <Button
+            variant="ghost"
+            onClick={() => setPicking((open) => !open)}
+            disabled={busy}
+            aria-expanded={picking}
+          >
             {swapping ? 'Swapping…' : 'Swap'}
           </Button>
           <Button variant="ghost" onClick={onRemove} disabled={busy}>
@@ -340,6 +369,7 @@ export function PlanDayCard({
           )}
         </div>
         {leftoverReason && <p className="mt-1 text-label text-steel-400">{leftoverReason}</p>}
+        {picker}
         {error && (
           <p role="alert" className="mt-2 text-label text-signal-negative">
             {error}

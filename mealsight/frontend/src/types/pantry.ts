@@ -121,6 +121,8 @@ export interface GroceryListItem {
   covered_note?: string | null
   /** The plan days (YYYY-MM-DD) this line serves; empty or absent outside a dated plan. */
   needed_on?: string[]
+  /** The quantities as a person says them ("2 potatoes"); absent on a list saved before it existed. */
+  quantity_text?: string | null
   checked: boolean
 }
 

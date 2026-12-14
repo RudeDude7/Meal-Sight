@@ -1,3 +1,4 @@
+import { groceryLineText } from '@/lib/groceryText'
 import { formatDay } from '@/lib/planDates'
 import type { GroceryListItem } from '@/types/pantry'
 
@@ -7,15 +8,8 @@ interface GroceryItemRowProps {
   onToggle: () => void
 }
 
-function formatQuantities(item: GroceryListItem): string {
-  const parts = item.quantities
-    .filter((q) => q.quantity !== null)
-    .map((q) => `${q.quantity}${q.unit ? ` ${q.unit}` : ''}`)
-  return parts.join(' + ')
-}
-
 export function GroceryItemRow({ item, checked, onToggle }: GroceryItemRowProps) {
-  const quantityText = formatQuantities(item)
+  const text = groceryLineText(item)
 
   return (
     <li className="flex items-start gap-3 py-2">
@@ -30,12 +24,11 @@ export function GroceryItemRow({ item, checked, onToggle }: GroceryItemRowProps)
         <div className="flex flex-wrap items-baseline justify-between gap-2">
           <span
             className={[
-              'text-body-lg capitalize',
+              'text-body-lg',
               checked ? 'text-steel-400 line-through' : 'text-ink-900',
             ].join(' ')}
           >
-            {item.name}
-            {quantityText ? ` — ${quantityText}` : ''}
+            {text}
           </span>
           <span className="text-label text-steel-400">{item.importance}</span>
         </div>

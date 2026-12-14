@@ -140,7 +140,7 @@ describe('plan text', () => {
       },
     })
     expect(groceryAsText(withList, ['butter'])).toBe(
-      'Shopping list\n\nDAIRY\n[ ] milk — 1 l\n[x] butter',
+      'Shopping list\n\nDAIRY\n[ ] Milk - 1 l\n[x] Butter',
     )
     expect(groceryAsText(plan([]), [])).toBe('Shopping list\nNothing to buy.')
   })

@@ -30,6 +30,7 @@ from mealsight.pantry.models import (
     GrocerySection,
     RecipeMissingIngredients,
 )
+from mealsight.pantry.quantity_display import describe_quantities
 from mealsight.pantry.shelf_life import ShelfLifeEntry, load_shelf_life_map
 
 # Fixed display order — only sections that actually have at least one
@@ -112,7 +113,10 @@ class _Aggregate:
 
 
 def _build_item(
-    canonical: str, agg: _Aggregate, shelf_life_map: Mapping[str, ShelfLifeEntry]
+    canonical: str,
+    agg: _Aggregate,
+    shelf_life_map: Mapping[str, ShelfLifeEntry],
+    synonyms: Mapping[str, str],
 ) -> GroceryListItem:
     quantities = [
         GroceryQuantity(quantity=quantity, unit=unit)
@@ -138,6 +142,7 @@ def _build_item(
         section=section,
         is_staple=is_staple,
         verify_note=verify_note,
+        quantity_text=describe_quantities(canonical, [(q.quantity, q.unit) for q in quantities], synonyms),
         covered_note=None if agg.uncovered else " ".join(agg.covered_notes) or None,
         needed_on=sorted(agg.needed_on),
     )
@@ -195,7 +200,7 @@ async def create_grocery_list(
 
     items_by_section: dict[GrocerySection, list[GroceryListItem]] = {}
     for canonical, agg in aggregates.items():
-        item = _build_item(canonical, agg, shelf_life_map)
+        item = _build_item(canonical, agg, shelf_life_map, synonym_map)
         items_by_section.setdefault(item.section, []).append(item)
 
     sections = [

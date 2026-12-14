@@ -490,7 +490,7 @@ export function MealPlan() {
 
             <PlanReadiness plan={plan} busy={busy} onRelax={relax} onCookableOnly={cookableOnly} />
 
-            <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+            <div className="flex flex-col gap-4">
               {plan.days.map((day) => (
                 <PlanDayCard
                   key={day.day_index}

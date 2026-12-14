@@ -242,6 +242,10 @@ class GroceryListItem(BaseModel):
     covered_note: str | None = None
     # The plan days (YYYY-MM-DD, ascending) this line serves; empty for a list that is not tied to dates.
     needed_on: list[str] = Field(default_factory=list)
+    # The quantities as a person would say them ("2 potatoes", "340 g butter (about 1 1/2 cup)"), made by
+    # mealsight.pantry.quantity_display. `quantities` stays the exact totals; this is only how they read.
+    # None for a line with no stated amount, and for a list saved before this field existed.
+    quantity_text: str | None = None
 
 
 class GroceryListSection(BaseModel):

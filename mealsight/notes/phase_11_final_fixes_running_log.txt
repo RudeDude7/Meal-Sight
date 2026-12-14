@@ -838,6 +838,30 @@ Last updated: 2026-12-14 (entries 1-38).
  - Docs: SCOPE_AND_TRADEOFFS "Leftovers, and what the weekly nutrition figure claims".
  - Counts: backend 2249 tests, frontend 249. ruff, mypy --strict mealsight eval clean (184 files). Nothing committed.
 
+41. FIVE UI FIXES, A BUILD FAILURE, STACKED DAYS, READABLE QUANTITIES (2026-12-14)
+ - Fullness bars: no demo row had a container amount. test_data/demo_pantry_amounts.json (kept apart: demo_pantry.json's hash is in the eval baseline) gives seven single-
+   container items an amount: olive oil 750/750 ml, soy sauce 410/500, sugar 650/1000 g, flour 1000/2000, honey 120/340, cumin 6/42, vanilla 9/59. Applied by
+   load_demo_pantry(with_amounts=True); quantities stay 1 so the content hash is unchanged. scripts/reset_demo_pantry.py (the eval reset) passes with_amounts=False.
+   Bar colour was three flat tones (50% and 100% identical); now a continuous red -> amber (40%) -> green (85%) blend of the existing signal colours (fullnessColor).
+ - Text: 25 blocks shortened (793 -> about 520 words; Home demo notice 58 -> 25 with the reasons behind a "Why?" disclosure, privacy 49 -> 32, AI disclaimer 28 -> 15,
+   backend-waking notices, what-if, plan, pantry, profile, history). Kept whole: dietary-restrictions note, container-amount hint, "No analytics, no third parties".
+ - Taste Insights: the illustration was "spike" (an order-ticket spike, meant as "nothing on the spike yet"), meaningless to a visitor. Dropped everywhere it was used
+   (EmptyState illustration is now optional; empty-spike.svg deleted); the instruction line stands alone.
+ - History: Meals cooked had no Open button at all; Requests had one, but in the borderless ghost style so it read as text. Both now use the outlined button.
+   MealHistoryDetail (recorded details + rebuilt recipe) added; the rebuilt half is shared (RecreatedSection). History.test.tsx covers both tabs.
+ - Masthead "NO." removed: it showed the session trace id only while a run was streaming, otherwise dashes. Nothing else read it; ActiveSession context deleted.
+ - Render build failure was NOT .gitignore: the file was tracked. mealsight/.dockerignore had test_data/* with an exception only for demo_pantry.json, so the build
+   context lacked demo_pantry_amounts.json. Reproduced with a real docker build of a clean clone (old .dockerignore: "not found"; fixed: builds, both files in
+   /home/user/app/test_data). CI paths all tracked. The CI ruff E501 was a comment in scripts/ (ruff run from backend/ does not look there: run `ruff check . ../scripts`).
+ - The user's own backend (8000) has a 33-row real pantry with no amounts and was started without DEMO_RESET_ON_STARTUP, so no bars there; not an untracked-file effect.
+ - Plan days: one column, full width, date order (was a 2-column grid from md up). 375px unchanged (already one column; no overflow).
+ - Quantities (pantry/quantity_display.py, field quantity_text on GroceryListItem; totals untouched). Rules: count -> "6 eggs"; one measure in one unit -> "450 g rice",
+   "0.75 kg chicken breast"; mass + volume with a density -> one weight with the volume in brackets, "228 g butter (about 1 cup)"; otherwise kept apart:
+   "potato - 800 g plus 4 cups", "2 potatoes plus 200 g". A count is never turned into grams (no weight-per-item table exists; "2 potatoes (about 200 g)" not produced).
+   Capital "Cup"/"G" came from a CSS capitalize on the whole line; now first letter only. Export text uses the same wording (lib/groceryText.ts). Older saved lists fall back.
+ - Counts: backend 2271 tests, frontend 258. ruff (incl. ../scripts), mypy --strict mealsight eval clean (185 files); build ok. Commits: 8978715, 3065dd0; the stacked-days
+   and quantity changes are NOT committed.
+
 ---------------------------------------------------------------------
 5. WHAT THE RECORDED EVALUATION SCORES DESCRIBE
 ---------------------------------------------------------------------

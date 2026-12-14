@@ -1,3 +1,4 @@
+import { groceryLineText } from '@/lib/groceryText'
 import { formatDay } from '@/lib/planDates'
 import type { MealPlanDay, MealPlanResult } from '@/types/mealPlan'
 import type { GroceryListItem } from '@/types/pantry'
@@ -34,14 +35,10 @@ export function planAsText(plan: MealPlanResult): string {
 }
 
 function itemLine(item: GroceryListItem, checked: boolean): string {
-  const quantity = item.quantities
-    .filter((q) => q.quantity !== null)
-    .map((q) => `${q.quantity}${q.unit ? ` ${q.unit}` : ''}`)
-    .join(' + ')
-  return `${checked ? '[x]' : '[ ]'} ${item.name}${quantity ? ` — ${quantity}` : ''}`
+  return `${checked ? '[x]' : '[ ]'} ${groceryLineText(item)}`
 }
 
-/** The shopping list grouped by store section, with the ticks as they stand: "[ ] milk — 1 l". */
+/** The shopping list grouped by store section, with the ticks as they stand: "[ ] 1 l milk". */
 export function groceryAsText(plan: MealPlanResult, checked: string[]): string {
   const sections = plan.grocery_list?.sections ?? []
   if (sections.every((s) => s.items.length === 0)) return 'Shopping list\nNothing to buy.'

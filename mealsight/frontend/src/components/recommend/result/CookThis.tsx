@@ -20,6 +20,8 @@ interface CookThisProps {
   idempotencyKey?: string
   /** Called once, with the server's response, when the cook was logged. */
   onCooked?: (response: CookResponse, rating: number | null) => void
+  /** The receipt of a cook logged earlier (kept with a restored recommendation): shown, never offered again. */
+  cooked?: CookResponse
 }
 
 type Status = 'form' | 'submitting' | 'success' | 'error'
@@ -53,11 +55,12 @@ export function CookThis({
   cuisine,
   idempotencyKey,
   onCooked,
+  cooked,
 }: CookThisProps) {
   const [servings, setServings] = useState(defaultServings)
   const [rating, setRating] = useState<number | null>(null)
-  const [status, setStatus] = useState<Status>('form')
-  const [response, setResponse] = useState<CookResponse | null>(null)
+  const [status, setStatus] = useState<Status>(cooked ? 'success' : 'form')
+  const [response, setResponse] = useState<CookResponse | null>(cooked ?? null)
   const [error, setError] = useState<string | null>(null)
 
   async function handleCook(): Promise<void> {

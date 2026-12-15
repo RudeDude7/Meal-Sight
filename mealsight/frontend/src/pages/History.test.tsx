@@ -107,3 +107,18 @@ describe('History: every entry opens', () => {
     expect(host.querySelector('section[aria-label="Recreated"]')).not.toBeNull()
   })
 })
+
+describe('History remembers the tab', () => {
+  it('comes back on the tab that was open', async () => {
+    sessionStorage.clear()
+    const host = await render()
+    await act(async () => button(host, 'Requests').click())
+    act(() => root?.unmount())
+    container?.remove()
+
+    const again = await render()
+    expect(again.textContent).toContain('something quick') // the Requests list, not Meals cooked
+    expect(again.textContent).not.toContain('Rated 4/5')
+    sessionStorage.clear()
+  })
+})

@@ -60,6 +60,7 @@ let container: HTMLElement | undefined
 const onConfirmed = vi.fn()
 
 beforeEach(() => {
+  sessionStorage.clear()
   scanGroceries.mockReset()
   confirmGroceries.mockReset()
   onConfirmed.mockReset()

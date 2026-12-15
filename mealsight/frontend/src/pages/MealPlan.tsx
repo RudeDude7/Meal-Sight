@@ -57,6 +57,7 @@ import {
   type PlanSettings,
 } from '@/lib/planSettings'
 import { clientTimezone } from '@/lib/timezone'
+import { isObject, readJson, writeJson } from '@/lib/persist'
 import type { CookResponse } from '@/types/cook'
 import type { MealPlanResult, PlanDaySpec, PlanOption, Relaxation } from '@/types/mealPlan'
 import type { GroceryList } from '@/types/pantry'
@@ -100,6 +101,8 @@ function PlanningLoadingView({ startedAt }: { startedAt: number }) {
     </div>
   )
 }
+
+const SETTINGS_DRAFT_KEY = 'mealsight.plansettings.v1'
 
 type Action =
   { kind: 'swap' | 'remove' | 'add-back' | 'pick'; index: number } | { kind: 'regenerate' }
@@ -157,9 +160,20 @@ export function MealPlan() {
   const lastSynced = useRef<string | null>(
     initial && !initialDraft && initialActive?.confirmed ? planListSignature(initial.plan) : null,
   )
-  const [settings, setSettings] = useState<PlanSettings>(
-    () => initial?.settings ?? settingsFromProfile(profile, today),
-  )
+  // The form is kept as it is edited, plan or no plan, so leaving the page mid-edit loses nothing. A start date
+  // already gone by is moved to today rather than planning a week that has passed.
+  const [settings, setSettings] = useState<PlanSettings>(() => {
+    if (initial) return initial.settings
+    const kept = readJson(SETTINGS_DRAFT_KEY, 'local', (v) =>
+      isObject(v) && typeof v.startDate === 'string' ? (v as unknown as PlanSettings) : null,
+    )
+    return kept
+      ? { ...kept, startDate: kept.startDate < today ? today : kept.startDate }
+      : settingsFromProfile(profile, today)
+  })
+  useEffect(() => {
+    writeJson(SETTINGS_DRAFT_KEY, settings, 'local')
+  }, [settings])
   const [plan, setPlan] = useState<MealPlanResult | null>(initial?.plan ?? null)
   const [locks, setLocks] = useState<number[]>(initial?.locks ?? [])
   const [cooked, setCooked] = useState<Record<string, CookedRecord>>(initial?.cooked ?? {})

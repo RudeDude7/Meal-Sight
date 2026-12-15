@@ -1,9 +1,15 @@
 import { CookableResult } from '@/components/recommend/result/CookableResult'
 import { NoCookableResult } from '@/components/recommend/result/NoCookableResult'
+import type { CookResponse } from '@/types/cook'
 import type { RecommendationResult } from '@/types/recommendation'
 
 interface RecommendationResultViewProps {
   result: RecommendationResult
+  /** Identifies the run: the same key for the same recommendation however often it is shown or cooked. */
+  runKey?: string
+  /** The receipt of a meal already logged from this recommendation (kept when the page is left and returned to). */
+  cooked?: CookResponse
+  onCooked?: (response: CookResponse) => void
 }
 
 /**
@@ -14,9 +20,21 @@ interface RecommendationResultViewProps {
  * this system's own motion rule permits animation only while something
  * is genuinely happening.
  */
-export function RecommendationResultView({ result }: RecommendationResultViewProps) {
+export function RecommendationResultView({
+  result,
+  runKey,
+  cooked,
+  onCooked,
+}: RecommendationResultViewProps) {
   if (result.top_recommendation?.available) {
-    return <CookableResult result={result} />
+    return (
+      <CookableResult
+        result={result}
+        idempotencyKey={runKey ? `recommend:${runKey}` : undefined}
+        cooked={cooked}
+        onCooked={onCooked}
+      />
+    )
   }
   return <NoCookableResult result={result} />
 }

@@ -885,6 +885,29 @@ Last updated: 2026-12-14 (entries 1-38).
    empty picker; past plan (start Nov 24) disabled and still viewable after reload.
  - Counts: backend 2287 tests, frontend 271. ruff (incl. ../scripts), mypy --strict mealsight eval clean (185 files); build ok. NOT committed.
 
+43. STATE SURVIVES NAVIGATION, RELOAD AND RESTART (2026-12-14)
+ - Audit (before): every page held its state in useState, so leaving unmounted it. Home lost everything (request, finished result, cook receipt) and ORPHANED a running run
+   (server kept going; page forgot the session id). Pantry lost the add form and photo-review forms; History reset its tab; Profile lost unsaved edits; scroll lost everywhere.
+   Plan and profile already persisted; Grocery's ticks are server-side. Plan settings edited before generating were lost.
+ - Mechanism: plain localStorage/sessionStorage behind lib/persist.ts (guarded read/write, never throws; reports 'full'/'unavailable'). No library.
+   local (survives restart): Home run (mealsight.home.run.v1), request text (home.draft), plan settings draft. session (tab only): scroll positions, History tab, Profile unsaved
+   draft, add-pantry form fields, photo-review forms (scan, scan id, forms). Not kept: open disclosures, hovers, pantry selection, what-can-I-make results (recomputed).
+   Photo and voice FILES cannot be stored: text returns, files must be re-picked.
+ - Running run: session id saved at submit; returning reattaches (server replays its buffer; SESSION_TTL is 1 h in memory). Older than 60 min = treated as lost, plain message.
+   Server's "No such session." is shown as "did not finish here". Verified live: left at ~8 s, back at 19 s still "Working on it", finished at 31 s.
+ - Finished run: stored on completion with a pantry fingerprint (hash of name:quantity) added a moment later; restored runs make NO socket connection. Cook receipt stored with
+   the run and the cook idempotency key is now recommend:{sessionId}, so a retry replays instead of deducting twice.
+ - Staleness: restored result always says when it was made; compares the pantry fingerprint ("pantry has changed since"); checks the recipe still exists (getRecipe 404 ->
+   "recipe removed", result hidden, mirrors the plan's removed-recipe state). Older than 7 days is dropped on load with a one-line note. One run stored, a new run replaces it.
+ - Size: first stored run 17.5 KB, 60% of it processing_trace (mostly mcp_calls log) which the result view does not read (it reads only the chosen recipe's ranking from the last
+   entry). slimResult keeps just that and drops stream_messages: estimated about 8 KB, not re-measured live. Storage blocked: app works, note "not keeping the recommendation".
+ - Scroll: ScrollMemory saves in a layout-effect cleanup (old page height still intact) and on pagehide; restore retries up to 3 s until the page is tall enough.
+ - Verified live (temp backend, 2 real recommendations): navigation, reload, Chrome kill/relaunch on the same profile, stale pantry, 5-day-old wording, recipe deleted from the
+   temp DB, storage blocked (pages load, plan generates, finished run shows the note and is gone after leaving).
+ - NOT fixed: a plan request in flight when leaving is dropped (0.24 s, cheap); a cook request in flight loses its receipt (retry is safe). NOT live-checked: scroll restore
+   and the Profile/plan-settings/add-form/photo-review persistence; the first two have unit tests, the rest have none beyond existing capture tests (sessionStorage cleared).
+ - Counts: backend 2287 tests, frontend 301. ruff (incl. ../scripts), mypy --strict mealsight eval clean (185 files); build ok. NOT committed.
+
 ---------------------------------------------------------------------
 5. WHAT THE RECORDED EVALUATION SCORES DESCRIBE
 ---------------------------------------------------------------------

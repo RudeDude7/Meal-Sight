@@ -1,6 +1,7 @@
 import { NavLink, Outlet } from 'react-router-dom'
 
 import { BackendWakingNotice } from '@/components/layout/BackendWakingNotice'
+import { ScrollMemory } from '@/components/layout/ScrollMemory'
 import type { ComponentType } from 'react'
 
 import {
@@ -106,6 +107,7 @@ function BottomTabBar() {
 export function NavShell() {
   return (
     <div className="min-h-screen bg-paper-0">
+      <ScrollMemory />
       {/* h-14/top-14/pt-14 (56px) throughout this shell, and the rail's
           own 240px, are spec-mandated structural chrome dimensions, not
           spacing debt — the same category of fixed exception as

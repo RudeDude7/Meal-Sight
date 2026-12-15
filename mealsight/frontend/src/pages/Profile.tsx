@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 
 import { getProfile } from '@/api/profile'
 import { EmptyState } from '@/components/primitives/EmptyState'
@@ -7,10 +7,13 @@ import { Well } from '@/components/primitives/Well'
 import { CookingFields, CuisineFields, DietFields } from '@/components/profile/BrowserProfileFields'
 import { CuisinePreferenceBars } from '@/components/profile/CuisinePreferenceBars'
 import { TasteInsightsPanel } from '@/components/profile/TasteInsightsPanel'
-import { PRIVACY_LINE, SHARED_DATA_LINE } from '@/lib/browserProfile'
+import { PRIVACY_LINE, SHARED_DATA_LINE, sanitizeProfile } from '@/lib/browserProfile'
 import type { BrowserProfile } from '@/lib/browserProfile'
 import { useBrowserProfile } from '@/lib/browserProfileContext'
+import { readJson, removeKey, writeJson } from '@/lib/persist'
 import type { UserProfile } from '@/types/profile'
+
+const PROFILE_DRAFT_KEY = 'mealsight.profile.draft.v1'
 
 /**
  * Two different things live here, and the page says which is which. YOUR PREFERENCES are this browser's own
@@ -19,7 +22,10 @@ import type { UserProfile } from '@/types/profile'
  */
 export function Profile() {
   const { profile: stored, save, clear } = useBrowserProfile()
-  const [draft, setDraft] = useState<BrowserProfile>(stored)
+  // Unsaved edits survive leaving the page and coming back (this tab); saving or clearing drops them.
+  const [draft, setDraft] = useState<BrowserProfile>(
+    () => readJson(PROFILE_DRAFT_KEY, 'session', (v) => (v ? sanitizeProfile(v) : null)) ?? stored,
+  )
   const [savedNote, setSavedNote] = useState(false)
   const dirty = JSON.stringify(draft) !== JSON.stringify(stored)
 
@@ -36,10 +42,20 @@ export function Profile() {
     void loadServer()
   }, [loadServer])
 
-  // After "clear", the stored profile becomes empty: show the empty form too.
+  // After "save" or "clear", the stored profile changes: show it. (Not on the first render, which would throw away
+  // the edits just restored.)
+  const firstRender = useRef(true)
   useEffect(() => {
+    if (firstRender.current) {
+      firstRender.current = false
+      return
+    }
     setDraft(stored)
   }, [stored])
+  useEffect(() => {
+    if (dirty) writeJson(PROFILE_DRAFT_KEY, draft, 'session')
+    else removeKey(PROFILE_DRAFT_KEY, 'session')
+  }, [dirty, draft])
 
   const cuisineEntries = serverProfile ? Object.keys(serverProfile.cuisine_preferences) : []
 

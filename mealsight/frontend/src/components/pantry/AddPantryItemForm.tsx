@@ -1,5 +1,7 @@
 import { useState, type FormEvent } from 'react'
 
+import { usePersistedState } from '@/lib/usePersistedState'
+
 import { ApiError } from '@/api/client'
 import { AmountFields } from '@/components/pantry/AmountFields'
 import { ExpiryEditor } from '@/components/pantry/ExpiryEditor'
@@ -28,10 +30,22 @@ const FIELD =
  * instead of failing silently.
  */
 export function AddPantryItemForm({ onAdd }: AddPantryItemFormProps) {
-  const [name, setName] = useState('')
-  const [quantity, setQuantity] = useState('')
-  const [unit, setUnit] = useState('')
-  const [category, setCategory] = useState<string>(AUTO)
+  // The four plain fields are kept (this tab) if the page is left half-filled in.
+  const str = (v: unknown): string | null => (typeof v === 'string' ? v : null)
+  const [name, setName] = usePersistedState('mealsight.pantry.add.name.v1', 'session', '', str)
+  const [quantity, setQuantity] = usePersistedState(
+    'mealsight.pantry.add.qty.v1',
+    'session',
+    '',
+    str,
+  )
+  const [unit, setUnit] = usePersistedState('mealsight.pantry.add.unit.v1', 'session', '', str)
+  const [category, setCategory] = usePersistedState<string>(
+    'mealsight.pantry.add.cat.v1',
+    'session',
+    AUTO,
+    str,
+  )
   const [expiry, setExpiry] = useState(() => expiryDraftFrom(null))
   const [amount, setAmount] = useState(blankAmount)
   const [submitting, setSubmitting] = useState(false)

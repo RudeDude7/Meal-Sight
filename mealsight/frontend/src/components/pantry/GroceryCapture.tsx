@@ -1,4 +1,5 @@
-import { useState } from 'react'
+import { isObject, readJson, removeKey, writeJson } from '@/lib/persist'
+import { useEffect, useState } from 'react'
 
 import { ApiError } from '@/api/client'
 import { confirmGroceries, scanGroceries } from '@/api/pantry'
@@ -32,6 +33,27 @@ interface GroceryCaptureProps {
 
 type Stage = 'closed' | 'photo' | 'reading' | 'review'
 
+const CAPTURE_KEY = 'mealsight.pantry.capture.v1'
+
+interface KeptCapture {
+  scan: GroceryScan | null
+  scanId: string
+  forms: CaptureForm[]
+  banner: string | null
+}
+
+function checkKept(value: unknown): KeptCapture | null {
+  if (!isObject(value) || typeof value.scanId !== 'string' || !Array.isArray(value.forms))
+    return null
+  if (value.forms.length === 0) return null
+  return {
+    scan: isObject(value.scan) ? (value.scan as unknown as GroceryScan) : null,
+    scanId: value.scanId,
+    forms: value.forms as CaptureForm[],
+    banner: typeof value.banner === 'string' ? value.banner : null,
+  }
+}
+
 const items = (n: number): string => `${n} ${n === 1 ? 'item' : 'items'}`
 
 /**
@@ -41,14 +63,24 @@ const items = (n: number): string => `${n} ${n === 1 ? 'item' : 'items'}`
  * asks first. Items are photographed best one at a time, and the page says so without nagging.
  */
 export function GroceryCapture({ onConfirmed }: GroceryCaptureProps) {
-  const [stage, setStage] = useState<Stage>('closed')
+  // What vision proposed is kept while it is being reviewed (this tab), so leaving the page mid-review does not
+  // cost another photo read. The photo itself is not kept. The server may have forgotten the scan by the time the
+  // user returns; confirming then says so, and nothing is added.
+  const [kept] = useState(() => readJson(CAPTURE_KEY, 'session', checkKept))
+  const [stage, setStage] = useState<Stage>(kept ? 'review' : 'closed')
   const [photo, setPhoto] = useState<File | null>(null)
-  const [scan, setScan] = useState<GroceryScan | null>(null)
-  const [scanId, setScanId] = useState<string | null>(null)
-  const [forms, setForms] = useState<CaptureForm[]>([])
+  const [scan, setScan] = useState<GroceryScan | null>(kept?.scan ?? null)
+  const [scanId, setScanId] = useState<string | null>(kept?.scanId ?? null)
+  const [forms, setForms] = useState<CaptureForm[]>(kept?.forms ?? [])
   const [error, setError] = useState<string | null>(null)
-  const [banner, setBanner] = useState<string | null>(null)
+  const [banner, setBanner] = useState<string | null>(kept?.banner ?? null)
   const [confirming, setConfirming] = useState(false)
+
+  useEffect(() => {
+    if (stage === 'review' && !confirming && scanId !== null)
+      writeJson(CAPTURE_KEY, { scan, scanId, forms, banner }, 'session')
+    else removeKey(CAPTURE_KEY, 'session')
+  }, [stage, confirming, scan, scanId, forms, banner])
 
   function reset(): void {
     setStage('closed')

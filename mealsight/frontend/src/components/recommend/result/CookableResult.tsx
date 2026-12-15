@@ -12,11 +12,17 @@ import { SufficiencyNote } from '@/components/sufficiency/SufficiencyNote'
 import { ReasoningPanel } from '@/components/recommend/result/ReasoningPanel'
 import { deriveDietaryMarks } from '@/lib/dietaryMarks'
 import { deriveIconCategory } from '@/lib/proteinIcon'
+import type { CookResponse } from '@/types/cook'
 import type { RecommendationResult } from '@/types/recommendation'
 import type { RecipeDetail } from '@/types/recipe'
 
 interface CookableResultProps {
   result: RecommendationResult
+  /** The same for the same run, so logging it twice (a second tab, a retry) is a replay, not a second deduction. */
+  idempotencyKey?: string
+  /** The receipt of a meal already logged from this recommendation. */
+  cooked?: CookResponse
+  onCooked?: (response: CookResponse) => void
 }
 
 function matchQualifier(score: number): string {
@@ -38,7 +44,7 @@ function matchQualifier(score: number): string {
  * GET /api/recipes/{id} the Recipe browsing pages already use — not a
  * new endpoint, not a guess.
  */
-export function CookableResult({ result }: CookableResultProps) {
+export function CookableResult({ result, idempotencyKey, cooked, onCooked }: CookableResultProps) {
   const [detail, setDetail] = useState<RecipeDetail | null>(null)
   const [detailError, setDetailError] = useState(false)
 
@@ -201,6 +207,9 @@ export function CookableResult({ result }: CookableResultProps) {
         recipeId={recipeId}
         defaultServings={scaled.target_servings}
         cuisine={detail?.cuisine ?? null}
+        idempotencyKey={idempotencyKey}
+        cooked={cooked}
+        onCooked={onCooked ? (response) => onCooked(response) : undefined}
       />
     </div>
   )

@@ -1,0 +1,251 @@
+import { act } from 'react'
+import { createRoot } from 'react-dom/client'
+import type { Root } from 'react-dom/client'
+import { MemoryRouter } from 'react-router-dom'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+
+import { ApiError } from '@/api/client'
+import { BrowserProfileProvider } from '@/lib/browserProfileProvider'
+import { ONBOARDING_STORAGE_KEY } from '@/lib/browserProfile'
+import { HOME_DRAFT_KEY, HOME_RUN_KEY, pantryFingerprint, type StoredRun } from '@/lib/homeState'
+import { Home } from '@/pages/Home'
+import type { RecommendationResult } from '@/types/recommendation'
+
+;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
+
+const useWebSocket = vi.fn()
+vi.mock('@/hooks/useWebSocket', () => ({ useWebSocket: (...a: unknown[]) => useWebSocket(...a) }))
+const getPantry = vi.fn()
+vi.mock('@/api/pantry', () => ({ getPantry: (...a: unknown[]) => getPantry(...a) }))
+const getRecipe = vi.fn()
+vi.mock('@/api/recipes', () => ({ getRecipe: (...a: unknown[]) => getRecipe(...a) }))
+const postRecommend = vi.fn()
+vi.mock('@/api/recommend', () => ({ postRecommend: (...a: unknown[]) => postRecommend(...a) }))
+vi.mock('@/components/recommend/result/RecommendationResultView', () => ({
+  RecommendationResultView: ({ result }: { result: RecommendationResult }) => (
+    <div data-testid="result-view">{result.final_response}</div>
+  ),
+}))
+
+const RESULT = {
+  final_response: 'Cook the Pierogi',
+  recipe_id: '53019',
+  top_recommendation: { available: true, recipe_id: '53019' },
+} as RecommendationResult
+
+const PANTRY = [
+  { name: 'egg', quantity: 3 },
+  { name: 'flour', quantity: 1 },
+]
+
+const stored = (extra: Partial<StoredRun> = {}): StoredRun => ({
+  sessionId: 's1',
+  startedAt: new Date(Date.now() - 3 * 86_400_000).toISOString(),
+  inputs: { text: 'something quick', photo: false, audio: false },
+  status: 'complete',
+  result: RESULT,
+  completedAt: new Date(Date.now() - 3 * 86_400_000).toISOString(),
+  pantryFingerprint: pantryFingerprint(PANTRY),
+  ...extra,
+})
+const keep = (run: StoredRun): void =>
+  localStorage.setItem(HOME_RUN_KEY, JSON.stringify({ version: 1, run }))
+
+let root: Root | undefined
+let host: HTMLElement | undefined
+
+async function mount(): Promise<HTMLElement> {
+  host = document.createElement('div')
+  document.body.append(host)
+  root = createRoot(host)
+  await act(async () => {
+    root?.render(
+      <MemoryRouter>
+        <BrowserProfileProvider>
+          <Home />
+        </BrowserProfileProvider>
+      </MemoryRouter>,
+    )
+  })
+  return host
+}
+
+beforeEach(() => {
+  localStorage.clear()
+  localStorage.setItem(ONBOARDING_STORAGE_KEY, 'done')
+  useWebSocket.mockReset()
+  useWebSocket.mockReturnValue({ messages: [], status: 'idle', result: null, error: null })
+  getPantry.mockReset()
+  getPantry.mockResolvedValue({ items: PANTRY, count: 2 })
+  getRecipe.mockReset()
+  getRecipe.mockResolvedValue({})
+  postRecommend.mockReset()
+})
+afterEach(() => {
+  if (root) act(() => root?.unmount())
+  host?.remove()
+  root = undefined
+  host = undefined
+  vi.restoreAllMocks()
+})
+
+const text = (page: HTMLElement, testId: string): string =>
+  page.querySelector(`[data-testid="${testId}"]`)?.textContent ?? ''
+
+describe('a finished recommendation comes back', () => {
+  it('is shown from what was kept, with no connection to the server, and says when it was made', async () => {
+    keep(stored())
+    const page = await mount()
+
+    expect(text(page, 'result-view')).toBe('Cook the Pierogi')
+    expect(text(page, 'restored-notice')).toContain('3 days ago')
+    expect(text(page, 'restored-notice')).toContain('against your pantry as it was then')
+    // Nothing to reattach to: the stream hook is told there is no session.
+    expect(useWebSocket.mock.calls.every((call) => call[0] === null)).toBe(true)
+  })
+
+  it('says so when the pantry has changed since it was made', async () => {
+    getPantry.mockResolvedValue({ items: [{ name: 'egg', quantity: 1 }], count: 1 })
+    keep(stored())
+    const page = await mount()
+    expect(text(page, 'restored-notice')).toContain('Your pantry has changed since')
+  })
+
+  it('does not claim the pantry changed when it did not', async () => {
+    keep(stored())
+    const page = await mount()
+    expect(text(page, 'restored-notice')).not.toContain('has changed')
+  })
+
+  it('hides the result and says the recipe is gone when the recipe no longer exists', async () => {
+    getRecipe.mockRejectedValue(
+      new ApiError(404, { code: 'not_found', message: 'gone', trace_id: null }),
+    )
+    keep(stored())
+    const page = await mount()
+
+    expect(text(page, 'restored-notice')).toContain('no longer in the recipe database')
+    expect(page.querySelector('[data-testid="result-view"]')).toBeNull()
+    expect(page.textContent).toContain('Start a new recommendation')
+  })
+
+  it('is dropped, and the visitor told, after a week', async () => {
+    keep(stored({ completedAt: new Date(Date.now() - 9 * 86_400_000).toISOString() }))
+    const page = await mount()
+    expect(page.querySelector('[data-testid="result-view"]')).toBeNull()
+    expect(text(page, 'dropped-note')).toContain('more than 7 days old')
+    expect(localStorage.getItem(HOME_RUN_KEY)).toBeNull()
+  })
+
+  it('"Start a new recommendation" clears it for good', async () => {
+    keep(stored())
+    const page = await mount()
+    const button = [...page.querySelectorAll('button')].find(
+      (b) => b.textContent === 'Start a new recommendation',
+    )
+    await act(async () => button?.click())
+    expect(localStorage.getItem(HOME_RUN_KEY)).toBeNull()
+    expect(page.textContent).toContain("What's for dinner?")
+  })
+})
+
+describe('leaving mid-run and coming back', () => {
+  it('reattaches to the run instead of orphaning it', async () => {
+    keep(
+      stored({
+        status: 'running',
+        result: undefined,
+        completedAt: undefined,
+        startedAt: new Date(Date.now() - 20_000).toISOString(),
+      }),
+    )
+    const page = await mount()
+
+    expect(useWebSocket.mock.calls.some((call) => call[0] === 's1')).toBe(true)
+    expect(page.textContent).toContain('Working on it')
+    expect(page.textContent).not.toContain("What's for dinner?")
+  })
+
+  it('keeps the finished result when the run completes while the page is open', async () => {
+    keep(
+      stored({
+        status: 'running',
+        result: undefined,
+        completedAt: undefined,
+        startedAt: new Date(Date.now() - 20_000).toISOString(),
+      }),
+    )
+    useWebSocket.mockReturnValue({ messages: [], status: 'closed', result: RESULT, error: null })
+    await mount()
+
+    const kept = JSON.parse(localStorage.getItem(HOME_RUN_KEY) ?? '{}').run
+    expect(kept.status).toBe('complete')
+    expect(kept.result.final_response).toBe('Cook the Pierogi')
+    expect(kept.completedAt).toBeTruthy()
+  })
+
+  it('says a run the server no longer holds is gone, in plain words', async () => {
+    keep(
+      stored({
+        status: 'running',
+        result: undefined,
+        completedAt: undefined,
+        startedAt: new Date(Date.now() - 5 * 60_000).toISOString(),
+      }),
+    )
+    useWebSocket.mockReturnValue({
+      messages: [],
+      status: 'closed',
+      result: null,
+      error: 'No such session.',
+    })
+    const page = await mount()
+    expect(page.textContent).toContain('did not finish here')
+    expect(page.textContent).not.toContain('No such session')
+  })
+
+  it('does not even try to reattach to a run older than the server keeps', async () => {
+    keep(
+      stored({
+        status: 'running',
+        result: undefined,
+        completedAt: undefined,
+        startedAt: new Date(Date.now() - 3 * 3_600_000).toISOString(),
+      }),
+    )
+    const page = await mount()
+    expect(useWebSocket.mock.calls.every((call) => call[0] === null)).toBe(true)
+    expect(page.textContent).toContain('did not finish here')
+  })
+})
+
+describe('the request being typed', () => {
+  it('comes back after leaving and returning', async () => {
+    localStorage.setItem(HOME_DRAFT_KEY, JSON.stringify('a quick pasta'))
+    const page = await mount()
+    expect((page.querySelector('textarea') as HTMLTextAreaElement).value).toBe('a quick pasta')
+  })
+})
+
+describe('with storage blocked', () => {
+  it('still works, and says a finished recommendation will not be kept', async () => {
+    postRecommend.mockResolvedValue({ session_id: 'new' })
+    vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
+      throw new DOMException('blocked', 'SecurityError')
+    })
+    const page = await mount()
+    const area = page.querySelector('textarea') as HTMLTextAreaElement
+    const set = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')?.set
+    await act(async () => {
+      set?.call(area, 'something quick')
+      area.dispatchEvent(new Event('input', { bubbles: true }))
+    })
+    const go = [...page.querySelectorAll('button')].find(
+      (b) => b.textContent === 'Get a recommendation',
+    )
+    await act(async () => go?.click())
+
+    expect(page.textContent).toContain('Working on it')
+    expect(text(page, 'storage-note')).toContain('not keeping the recommendation')
+  })
+})

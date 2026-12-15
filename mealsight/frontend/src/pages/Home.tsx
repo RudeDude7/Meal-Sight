@@ -1,12 +1,15 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
 
+import { getPantry } from '@/api/pantry'
+import { getRecipe } from '@/api/recipes'
 import { postRecommend } from '@/api/recommend'
 import { ApiError } from '@/api/client'
 import { Button } from '@/components/primitives/Button'
 import { DemoNotice } from '@/components/recommend/DemoNotice'
 import { Onboarding } from '@/components/onboarding/Onboarding'
 import { PhotoInput } from '@/components/recommend/PhotoInput'
+import { RestoredNotice } from '@/components/recommend/RestoredNotice'
 import { ProcessingTrace } from '@/components/recommend/ProcessingTrace'
 import { RecommendationResultView } from '@/components/recommend/result/RecommendationResultView'
 import { TextInput } from '@/components/recommend/TextInput'
@@ -15,11 +18,32 @@ import { useWebSocket } from '@/hooks/useWebSocket'
 import { useBackendStatus } from '@/lib/backendStatusContext'
 import { profileToRequestField } from '@/lib/browserProfile'
 import { useBrowserProfile } from '@/lib/browserProfileContext'
+import {
+  RESULT_KEEP_DAYS,
+  clearRun,
+  describeAge,
+  loadDraft,
+  loadRun,
+  pantryFingerprint,
+  runIsLost,
+  saveDraft,
+  slimResult,
+  saveRun,
+  type StoredRun,
+} from '@/lib/homeState'
 import { MAX_TEXT_LENGTH } from '@/lib/inputLimits'
 import { INPUT_ACCURACY_NOTE, describePantryUpdate } from '@/lib/pantryNotice'
+import type { CookResponse } from '@/types/cook'
 import { Ticket } from '@/components/primitives/Ticket'
 
 type AppState = 'idle' | 'submitting' | 'streaming' | 'complete' | 'error'
+
+const RUN_GONE =
+  'That run was started on an earlier visit and did not finish here: this demo keeps a run for an hour, and a restart clears it. Start a new recommendation.'
+
+/** The server's own "No such session." means the run is gone (expired, or the server restarted), in plain words. */
+const friendly = (message: string | null): string | null =>
+  message === 'No such session.' ? RUN_GONE : message
 
 function disabledReason(photo: File | null, audio: File | null, text: string): string | null {
   if (photo || audio) return null
@@ -34,16 +58,53 @@ function disabledReason(photo: File | null, audio: File | null, text: string): s
 }
 
 export function Home() {
+  // What this browser kept from the last visit: the request being typed, and the last run (running, finished or
+  // failed). Read once, here; everything after is written back as it changes (see lib/homeState.ts).
+  const [loaded] = useState(() => loadRun())
+  const restored = loaded.run
+  const lost = restored !== null && runIsLost(restored)
   const [photo, setPhoto] = useState<File | null>(null)
   const [audio, setAudio] = useState<File | null>(null)
-  const [text, setText] = useState('')
-  const [appState, setAppState] = useState<AppState>('idle')
-  const [sessionId, setSessionId] = useState<string | null>(null)
+  const [text, setText] = useState(() => loadDraft())
+  const [appState, setAppState] = useState<AppState>(() =>
+    !restored
+      ? 'idle'
+      : lost || restored.status === 'error'
+        ? 'error'
+        : restored.status === 'complete'
+          ? 'complete'
+          : 'streaming',
+  )
+  const [sessionId, setSessionId] = useState<string | null>(restored?.sessionId ?? null)
   const [submitError, setSubmitError] = useState<string | null>(null)
+  // A run still going when the page was left is reattached to: the server replays what it has buffered. A run that
+  // had already ended is shown from what was kept, with no connection at all.
+  const [live, setLive] = useState(() => !restored || (restored.status === 'running' && !lost))
+  const [keptNote, setKeptNote] = useState<string | null>(null)
+  const [droppedNote, setDroppedNote] = useState(loaded.dropped === 'old')
+  const [cookedReceipt, setCookedReceipt] = useState<CookResponse | undefined>(restored?.cooked)
+  const [recheck, setRecheck] = useState<{
+    pantryChanged: boolean | null
+    recipeGone: boolean
+  } | null>(null)
+  const runRef = useRef<StoredRun | null>(restored)
 
-  const ws = useWebSocket(appState === 'idle' ? null : sessionId)
+  const ws = useWebSocket(appState !== 'idle' && live ? sessionId : null)
   const backend = useBackendStatus()
   const { profile: browserProfile, onboarding } = useBrowserProfile()
+  const staticRun = live ? null : restored
+  const result = ws.result ?? staticRun?.result ?? null
+  const runError = friendly(ws.error) ?? staticRun?.error ?? (lost ? RUN_GONE : null)
+
+  const remember = (run: StoredRun): void => {
+    runRef.current = run
+    const outcome = saveRun(run)
+    setKeptNote(
+      outcome === 'ok'
+        ? null
+        : 'This browser is not keeping the recommendation (storage is blocked or full), so it will be lost if you leave this page.',
+    )
+  }
 
   const blockedReason = useMemo(() => disabledReason(photo, audio, text), [photo, audio, text])
   const isBusy = appState === 'submitting' || appState === 'streaming'
@@ -62,6 +123,72 @@ export function Home() {
     else if (ws.error) setAppState('error')
   }, [appState, ws.result, ws.error])
 
+  // A run that ends while this page is open is kept, so leaving and coming back (or closing the browser) does not
+  // lose it. The pantry fingerprint is added a moment later, so a restored recommendation can say whether the pantry
+  // has changed since.
+  useEffect(() => {
+    const run = runRef.current
+    if (!live || !run || run.sessionId !== sessionId) return
+    if (appState === 'complete' && ws.result && run.status !== 'complete') {
+      const done: StoredRun = {
+        ...run,
+        status: 'complete',
+        result: slimResult(ws.result),
+        completedAt: new Date().toISOString(),
+      }
+      remember(done)
+      getPantry()
+        .then((pantry) => {
+          if (runRef.current?.sessionId === done.sessionId)
+            remember({ ...runRef.current, pantryFingerprint: pantryFingerprint(pantry.items) })
+        })
+        .catch(() => undefined)
+    } else if (appState === 'error' && ws.error && run.status === 'running') {
+      remember({
+        ...run,
+        status: 'error',
+        error: friendly(ws.error) ?? ws.error,
+        completedAt: new Date().toISOString(),
+      })
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [appState, ws.result, ws.error])
+
+  // The request being typed is kept (after a short pause, not on every key).
+  useEffect(() => {
+    if (appState !== 'idle') return
+    const timer = setTimeout(() => saveDraft(text), 400)
+    return () => clearTimeout(timer)
+  }, [text, appState])
+
+  // A recommendation brought back from storage is checked against now: is its recipe still there, and has the
+  // pantry changed since. Both are shown, never silently acted on.
+  useEffect(() => {
+    if (live || !restored || restored.status !== 'complete' || !restored.result) return
+    let current = true
+    const recipeId = restored.result.recipe_id ?? restored.result.top_recommendation?.recipe_id
+    const gone = recipeId
+      ? getRecipe(recipeId).then(
+          () => false,
+          (err: unknown) => err instanceof ApiError && err.status === 404,
+        )
+      : Promise.resolve(false)
+    const changed = getPantry().then(
+      (pantry) =>
+        restored.pantryFingerprint
+          ? pantryFingerprint(pantry.items) !== restored.pantryFingerprint
+          : null,
+      () => null,
+    )
+    void Promise.all([gone, changed]).then(([recipeGone, pantryChanged]) => {
+      if (current) setRecheck({ recipeGone, pantryChanged })
+    })
+    return () => {
+      current = false
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
+
   async function handleSubmit(): Promise<void> {
     setSubmitError(null)
     setAppState('submitting')
@@ -72,8 +199,19 @@ export function Home() {
         text,
         profile: profileToRequestField(browserProfile),
       })
+      setLive(true)
       setSessionId(accepted.session_id)
       setAppState('streaming')
+      setDroppedNote(false)
+      setCookedReceipt(undefined)
+      setRecheck(null)
+      saveDraft('')
+      remember({
+        sessionId: accepted.session_id,
+        startedAt: new Date().toISOString(),
+        inputs: { text, photo: photo !== null, audio: audio !== null },
+        status: 'running',
+      })
     } catch (err) {
       setSubmitError(err instanceof ApiError ? err.message : 'Could not start a recommendation.')
       setAppState('idle')
@@ -81,6 +219,13 @@ export function Home() {
   }
 
   function handleStartNew(): void {
+    clearRun()
+    runRef.current = null
+    saveDraft('')
+    setLive(true)
+    setKeptNote(null)
+    setCookedReceipt(undefined)
+    setRecheck(null)
     setPhoto(null)
     setAudio(null)
     setText('')
@@ -94,8 +239,8 @@ export function Home() {
   // top_recommendation.available is the backend's own real signal for
   // "considered everything, nothing was cookable" (reason.py) — never
   // inferred from final_response being empty or absent.
-  const recommendationAvailable = ws.result?.top_recommendation?.available
-  const pantryUpdateText = describePantryUpdate(ws.result?.pantry_update)
+  const recommendationAvailable = result?.top_recommendation?.available
+  const pantryUpdateText = describePantryUpdate(result?.pantry_update)
 
   // showInputs and showStream are mutually exclusive by construction
   // (idle/submitting vs. streaming/complete/error never overlap) — a
@@ -151,6 +296,11 @@ export function Home() {
               </p>
             )}
             {submitError && <p className="text-label text-signal-negative">{submitError}</p>}
+            {droppedNote && (
+              <p className="text-label text-steel-400" data-testid="dropped-note">
+                Your last recommendation was more than {RESULT_KEEP_DAYS} days old and was cleared.
+              </p>
+            )}
           </div>
         </section>
       )}
@@ -167,24 +317,42 @@ export function Home() {
                   ? 'Something went wrong'
                   : 'Working on it…'}
             </h2>
-            {ws.status === 'connecting' && appState === 'streaming' && (
+            {live && ws.status === 'connecting' && appState === 'streaming' && (
               <span className="text-label text-signal-active">Reconnecting…</span>
             )}
           </div>
 
           {/* Keyed by session: a new run starts a fresh trace, collapsed state and all. */}
-          <div className="mt-4">
-            <ProcessingTrace
-              key={sessionId}
-              messages={ws.messages}
-              running={appState === 'streaming'}
-              completed={appState === 'complete'}
-            />
-          </div>
+          {live && (
+            <div className="mt-4">
+              <ProcessingTrace
+                key={sessionId}
+                messages={ws.messages}
+                running={appState === 'streaming'}
+                completed={appState === 'complete'}
+              />
+            </div>
+          )}
 
-          {appState === 'error' && ws.error && (
+          {!live && restored && appState === 'complete' && (
+            <div className="mt-4">
+              <RestoredNotice
+                madeAt={describeAge(restored.completedAt ?? restored.startedAt)}
+                pantryChanged={recheck?.pantryChanged ?? null}
+                recipeGone={recheck?.recipeGone ?? false}
+              />
+            </div>
+          )}
+
+          {keptNote && (
+            <p className="mt-4 text-label text-signal-info" data-testid="storage-note">
+              {keptNote}
+            </p>
+          )}
+
+          {appState === 'error' && runError && (
             <div className="mt-4 rounded-sm border border-signal-negative/20 bg-signal-negative/10 px-3 py-2 text-body-lg text-signal-negative">
-              {ws.error}
+              {runError}
             </div>
           )}
 
@@ -202,9 +370,17 @@ export function Home() {
             </div>
           )}
 
-          {appState === 'complete' && ws.result && (
+          {appState === 'complete' && result && !recheck?.recipeGone && (
             <div className="mt-4">
-              <RecommendationResultView result={ws.result} />
+              <RecommendationResultView
+                result={result}
+                runKey={sessionId ?? undefined}
+                cooked={cookedReceipt}
+                onCooked={(response) => {
+                  setCookedReceipt(response)
+                  if (runRef.current) remember({ ...runRef.current, cooked: response })
+                }}
+              />
             </div>
           )}
 

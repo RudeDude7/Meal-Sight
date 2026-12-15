@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useState } from 'react'
 
+import { usePersistedState } from '@/lib/usePersistedState'
+
 import { ApiError } from '@/api/client'
 import { getHistory } from '@/api/history'
 import { getInteractions } from '@/api/interactions'
@@ -27,7 +29,13 @@ type Tab = 'meals' | 'requests'
  * don't actually share one.
  */
 export function History() {
-  const [tab, setTab] = useState<Tab>('meals')
+  // The tab last open is still the tab when you come back (this tab of the browser).
+  const [tab, setTab] = usePersistedState<Tab>(
+    'mealsight.history.tab.v1',
+    'session',
+    'meals',
+    (v) => (v === 'meals' || v === 'requests' ? v : null),
+  )
   const [meals, setMeals] = useState<MealHistoryEntry[] | null>(null)
   const [interactions, setInteractions] = useState<InteractionRecord[] | null>(null)
   const [error, setError] = useState<string | null>(null)

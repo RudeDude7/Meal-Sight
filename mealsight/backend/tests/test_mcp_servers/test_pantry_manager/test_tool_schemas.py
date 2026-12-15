@@ -23,6 +23,9 @@ EXPECTED_TOOLS: dict[str, set[str]] = {
     "edit_grocery_item": {"list_id", "item_name", "changes"},
     "remove_grocery_items": {"list_id", "item_names", "checked_only"},
     "restore_grocery_items": {"list_id", "items"},
+    "get_grocery_suggestions": {"timezone"},
+    "dismiss_grocery_suggestions": {"names"},
+    "stock_grocery_items": {"list_id", "items", "timezone"},
     "log_waste": {"item_name", "quantity_wasted", "unit", "reason"},
     "get_waste_stats": {"time_range"},
     "edit_pantry_item": {"item_id", "changes", "timezone"},
@@ -33,7 +36,7 @@ EXPECTED_TOOLS: dict[str, set[str]] = {
 }
 
 
-async def test_all_nineteen_tools_are_listed_with_non_empty_descriptions(mcp_client: Client[Any]) -> None:
+async def test_all_twentytwo_tools_are_listed_with_non_empty_descriptions(mcp_client: Client[Any]) -> None:
     tools = await mcp_client.list_tools()
     names = {t.name for t in tools}
 

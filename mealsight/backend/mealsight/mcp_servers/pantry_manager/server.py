@@ -51,6 +51,9 @@ from mealsight.pantry.grocery_edit import add_grocery_item as _add_grocery_item
 from mealsight.pantry.grocery_edit import edit_grocery_item as _edit_grocery_item
 from mealsight.pantry.grocery_edit import remove_grocery_items as _remove_grocery_items
 from mealsight.pantry.grocery_edit import restore_grocery_items as _restore_grocery_items
+from mealsight.pantry.grocery_suggest import dismiss_suggestions as _dismiss_suggestions
+from mealsight.pantry.grocery_suggest import grocery_suggestions as _grocery_suggestions
+from mealsight.pantry.grocery_suggest import stock_grocery_items as _stock_grocery_items
 from mealsight.pantry.models import (
     FreshnessFilter,
     GroceryListItem,
@@ -466,6 +469,61 @@ async def restore_grocery_items(list_id: int, items: list[GroceryListItem]) -> d
         return _grocery_edit_error(exc)
     except Exception:
         logger.error("restore_grocery_items_failed", exc_info=True, list_id=list_id)
+        return internal_error()
+
+
+@mcp.tool
+async def get_grocery_suggestions(timezone: str | None = None) -> dict[str, Any]:
+    """The pantry items the user will probably need to buy again: a container nearly empty (15% or less),
+    or an item expired or close to expiry. One entry per item with its reasons. Items already on the grocery
+    list and ones the user dismissed are left out.
+    Returns {"suggestions": [{"name", "reasons": [{"kind", "text"}]}]}."""
+    try:
+        resolve_timezone(timezone)
+    except ExpiryInputError as exc:
+        return validation_error("timezone", str(exc))
+    try:
+        found = await _grocery_suggestions(pantry_db=get_pantry_db(), timezone=timezone)
+        return {"suggestions": [s.model_dump(mode="json") for s in found]}
+    except Exception:
+        logger.error("get_grocery_suggestions_failed", exc_info=True)
+        return internal_error()
+
+
+@mcp.tool
+async def dismiss_grocery_suggestions(names: list[str]) -> dict[str, Any]:
+    """Records "not now" for these suggested items. The dismissal lasts while the item still qualifies and
+    is dropped when it stops (restocked, used up), so it can be offered again the next time.
+    Returns {"dismissed": n}."""
+    try:
+        return {"dismissed": await _dismiss_suggestions(names, pantry_db=get_pantry_db())}
+    except Exception:
+        logger.error("dismiss_grocery_suggestions_failed", exc_info=True)
+        return internal_error()
+
+
+@mcp.tool
+async def stock_grocery_items(
+    list_id: int, items: list[ConfirmItem], timezone: str | None = None
+) -> dict[str, Any]:
+    """Adds bought grocery lines to the pantry, through the same path as every other add
+    (confirm_pantry_items): a name already in the pantry gets the quantity added (mode "add") or set (mode
+    "replace"), a unit that does not match what the pantry counts it in is refused for that item alone, and
+    nothing is converted. Written lines are marked stocked.
+    Returns {"list", "outcomes", "skipped"} (skipped: lines already added earlier)."""
+    try:
+        saved, result, skipped = await _stock_grocery_items(
+            list_id, items, pantry_db=get_pantry_db(), timezone=timezone
+        )
+        return {
+            "list": grocery_list_to_dict(saved),
+            "outcomes": [o.model_dump(mode="json") for o in result.outcomes],
+            "skipped": skipped,
+        }
+    except PantryEditError as exc:
+        return _grocery_edit_error(exc)
+    except Exception:
+        logger.error("stock_grocery_items_failed", exc_info=True, list_id=list_id)
         return internal_error()
 
 

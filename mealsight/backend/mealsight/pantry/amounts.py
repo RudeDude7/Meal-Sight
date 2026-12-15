@@ -53,6 +53,10 @@ _VOLUME_ML = {
 PACKAGE_UNITS = ("g", "ml")
 # A fraction of a unit below which a container counts as used up (float noise from repeated subtraction).
 EMPTY_EPSILON = 1e-6
+# A container this empty counts as running low. It is the level at which the fullness bar used to turn red
+# (the bar now blends, but its red end is this low end), and the Grocery list offers to re-buy at the same
+# point so the two never disagree. The web app's LOW_FULLNESS (src/lib/packageAmount.ts) is the same number.
+LOW_FULLNESS = 0.15
 
 
 def _clean(unit: str | None) -> str:

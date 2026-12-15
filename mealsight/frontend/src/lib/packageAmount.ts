@@ -40,6 +40,12 @@ export function formatAmount(value: number, unit: string): string {
   return `${trim(value)} ${unit}`
 }
 
+/**
+ * A container this empty is running low: the red end of the bar, and the point at which the Grocery list offers to
+ * re-buy it. The server's LOW_FULLNESS (mealsight/pantry/amounts.py) is the same number.
+ */
+export const LOW_FULLNESS = 0.15
+
 // The bar's colour moves continuously from red (empty) through amber to green (full), using the app's own
 // signal-negative, signal-active and signal-positive values (tailwind.config.js), so a half-full jar looks
 // different from a full one and from a nearly empty one. Stops are fractions of full.

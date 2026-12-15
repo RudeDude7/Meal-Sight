@@ -249,6 +249,8 @@ class GroceryListItem(BaseModel):
     # True for a line the user added or edited by hand. Such a line is theirs: it survives a plan replacing
     # the list (see mealsight.pantry.grocery.carry_forward), and the plan never overwrites it.
     manual: bool = False
+    # The user added what they bought to the pantry from this line (so it is not offered again).
+    stocked: bool = False
 
 
 class GroceryListSection(BaseModel):
@@ -394,3 +396,20 @@ class DeleteItemsResult(BaseModel):
     deleted_count: int
     not_found_count: int
     failed_count: int
+
+
+class SuggestionReason(BaseModel):
+    model_config = ConfigDict(frozen=True)
+
+    kind: Literal["low", "expired", "expiring"]
+    text: str
+
+
+class GrocerySuggestion(BaseModel):
+    """A pantry item the user will probably need to buy again, and why. One entry per item, however many
+    reasons it has."""
+
+    model_config = ConfigDict(frozen=True)
+
+    name: str
+    reasons: list[SuggestionReason]

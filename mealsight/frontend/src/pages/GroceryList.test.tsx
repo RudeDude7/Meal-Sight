@@ -17,7 +17,15 @@ const addGroceryItem = vi.fn()
 const editGroceryItem = vi.fn()
 const removeGroceryItems = vi.fn()
 const restoreGroceryItems = vi.fn()
+const getGrocerySuggestions = vi.fn()
+const dismissGrocerySuggestions = vi.fn()
+const stockGroceryItems = vi.fn()
+const getPantry = vi.fn()
+vi.mock('@/api/pantry', () => ({ getPantry: (...a: unknown[]) => getPantry(...a) }))
 vi.mock('@/api/grocery', () => ({
+  getGrocerySuggestions: (...a: unknown[]) => getGrocerySuggestions(...a),
+  dismissGrocerySuggestions: (...a: unknown[]) => dismissGrocerySuggestions(...a),
+  stockGroceryItems: (...a: unknown[]) => stockGroceryItems(...a),
   getGroceryList: (...a: unknown[]) => getGroceryList(...a),
   setItemChecked: (...a: unknown[]) => setItemChecked(...a),
   addGroceryItem: (...a: unknown[]) => addGroceryItem(...a),
@@ -42,7 +50,7 @@ const LIST: GroceryListType = {
       section: 'produce',
       items: ['leek', 'pear'].map((name) => ({
         name,
-        quantities: [],
+        quantities: [{ quantity: 2, unit: null }],
         quantity_text: `2 ${name}s`,
         needed_for: [],
         importance: 'important' as const,
@@ -79,6 +87,13 @@ beforeEach(() => {
   editGroceryItem.mockReset()
   removeGroceryItems.mockReset()
   restoreGroceryItems.mockReset()
+  getGrocerySuggestions.mockReset()
+  dismissGrocerySuggestions.mockReset()
+  stockGroceryItems.mockReset()
+  getPantry.mockReset()
+  getGrocerySuggestions.mockResolvedValue([])
+  dismissGrocerySuggestions.mockResolvedValue(undefined)
+  getPantry.mockResolvedValue({ items: [], count: 0 })
   getGroceryList.mockResolvedValue(LIST)
   setItemChecked.mockResolvedValue(LIST)
 })
@@ -332,5 +347,256 @@ describe('clear completed', () => {
       'Cleared 1 ticked item.',
     )
     expect(page.querySelector('[data-testid="in-basket"]')).toBeNull()
+  })
+})
+
+const PANTRY_RICE = {
+  id: 1,
+  name: 'pear',
+  quantity: 2,
+  unit: 'bag',
+  category: 'fruit',
+} as unknown as import('@/types/pantry').PantryItem
+
+describe('suggestions from the pantry', () => {
+  const SUGGESTIONS = [
+    { name: 'cumin', reasons: [{ kind: 'low', text: 'running low: 14% left (6 g of 42 g)' }] },
+    {
+      name: 'cream',
+      reasons: [
+        { kind: 'low', text: 'running low: 8% left (20 ml of 250 ml)' },
+        { kind: 'expiring', text: 'expires in 1 day' },
+      ],
+    },
+  ]
+
+  it('shows one line per item with every reason it has', async () => {
+    getGrocerySuggestions.mockResolvedValue(SUGGESTIONS)
+    const page = await mount()
+    const panel = page.querySelector('[data-testid="grocery-suggestions"]')?.textContent ?? ''
+    expect(panel).toContain('From your pantry (2)')
+    expect(panel).toContain('running low: 14% left (6 g of 42 g)')
+    expect(panel).toContain('running low: 8% left (20 ml of 250 ml) · expires in 1 day')
+    expect(panel.match(/cream/g)?.length).toBe(1) // once, not once per reason
+  })
+
+  it('adds one to the list, and the panel is asked again', async () => {
+    getGrocerySuggestions.mockResolvedValueOnce(SUGGESTIONS).mockResolvedValue([SUGGESTIONS[1]])
+    addGroceryItem.mockResolvedValue(LIST)
+    const page = await mount()
+    const add = page
+      .querySelectorAll('[data-testid="grocery-suggestions"] li')[0]
+      ?.querySelector('button')
+    await act(async () => add?.click())
+    expect(addGroceryItem).toHaveBeenCalledWith('cumin', null, null)
+    expect(page.querySelector('[data-testid="grocery-suggestions"]')?.textContent).not.toContain(
+      'cumin',
+    )
+  })
+
+  it('"Not now" is saved, for one item or for all of them', async () => {
+    getGrocerySuggestions.mockResolvedValueOnce(SUGGESTIONS).mockResolvedValue([])
+    const page = await mount()
+    await act(async () => button(page, 'Not now: cumin')?.click())
+    expect(dismissGrocerySuggestions).toHaveBeenCalledWith(['cumin'])
+    expect(page.querySelector('[data-testid="grocery-suggestions"]')).toBeNull()
+
+    getGrocerySuggestions.mockResolvedValueOnce(SUGGESTIONS)
+    const again = await mount()
+    await act(async () => button(again, 'Not now, any of them')?.click())
+    expect(dismissGrocerySuggestions).toHaveBeenLastCalledWith(['cumin', 'cream'])
+  })
+
+  it('shows nothing at all when there is nothing to suggest', async () => {
+    const page = await mount()
+    expect(page.querySelector('[data-testid="grocery-suggestions"]')).toBeNull()
+  })
+})
+
+describe('adding what was bought to the pantry', () => {
+  const stockedList = (): GroceryListType => ({
+    ...LIST,
+    sections: [
+      {
+        ...LIST.sections[0]!,
+        items: LIST.sections[0]!.items.map((i) =>
+          i.name === 'pear' ? { ...i, stocked: true } : i,
+        ),
+      },
+    ],
+  })
+
+  it('only a ticked line offers it, and the form is filled from the line and the pantry', async () => {
+    getPantry.mockResolvedValue({ items: [PANTRY_RICE], count: 1 })
+    const page = await mount()
+    expect(button(page, 'Add leek to the pantry')).toBeUndefined() // not ticked: not bought
+    await act(async () => button(page, 'Add pear to the pantry')?.click())
+
+    expect(page.querySelector('[data-testid="stock-existing"]')?.textContent).toContain(
+      'Your pantry has 2 bag of pear.',
+    )
+    expect(page.querySelector('[data-testid="stock-note"]')?.textContent).toContain(
+      'counts pear in bag, so that unit is filled in',
+    )
+    expect(
+      (page.querySelector('input[aria-label="Unit bought of pear"]') as HTMLInputElement).value,
+    ).toBe('bag')
+  })
+
+  it('says a unit mismatch before sending, never converts, and sends only what the user settles', async () => {
+    getPantry.mockResolvedValue({ items: [PANTRY_RICE], count: 1 })
+    stockGroceryItems.mockResolvedValue({
+      list: stockedList(),
+      outcomes: [
+        { name: 'pear', stored_name: 'pear', status: 'increased', quantity_after: 5, error: null },
+      ],
+      skipped: [],
+    })
+    const page = await mount()
+    await act(async () => button(page, 'Add pear to the pantry')?.click())
+
+    await setValue(page.querySelector('input[aria-label="Unit bought of pear"]'), 'g')
+    expect(page.querySelector('[data-testid="stock-mismatch"]')?.textContent).toContain(
+      'does not convert between them',
+    )
+
+    await setValue(page.querySelector('input[aria-label="Unit bought of pear"]'), 'bag')
+    await setValue(page.querySelector('input[aria-label="Quantity bought of pear"]'), '3')
+    expect(page.querySelector('[data-testid="stock-mismatch"]')).toBeNull()
+    await act(async () => button(page, 'Add to pantry')?.click())
+
+    expect(stockGroceryItems.mock.calls[0]?.[0]).toBe(9)
+    expect(stockGroceryItems.mock.calls[0]?.[1]).toEqual([
+      { name: 'pear', quantity: 3, unit: 'bag', category: 'auto', mode: 'add' },
+    ])
+    expect(page.textContent).toContain('in your pantry')
+  })
+
+  it('choosing Replace clears the warning and sends mode replace', async () => {
+    getPantry.mockResolvedValue({ items: [PANTRY_RICE], count: 1 })
+    stockGroceryItems.mockResolvedValue({
+      list: stockedList(),
+      outcomes: [
+        { name: 'pear', stored_name: 'pear', status: 'replaced', quantity_after: 500, error: null },
+      ],
+      skipped: [],
+    })
+    const page = await mount()
+    await act(async () => button(page, 'Add pear to the pantry')?.click())
+    await setValue(page.querySelector('input[aria-label="Unit bought of pear"]'), 'g')
+    expect(page.querySelector('[data-testid="stock-mismatch"]')).not.toBeNull()
+
+    const select = page.querySelector(
+      'select[aria-label="What to do with the pantry\'s pear"]',
+    ) as HTMLSelectElement
+    const set = Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value')?.set
+    await act(async () => {
+      set?.call(select, 'replace')
+      select.dispatchEvent(new Event('change', { bubbles: true }))
+    })
+    expect(page.querySelector('[data-testid="stock-mismatch"]')).toBeNull()
+    await act(async () => button(page, 'Add to pantry')?.click())
+    expect(stockGroceryItems.mock.calls[0]?.[1][0]).toMatchObject({ unit: 'g', mode: 'replace' })
+  })
+
+  it('shows the pantry’s own refusal in the form, and leaves the line to be offered again', async () => {
+    stockGroceryItems.mockResolvedValue({
+      list: LIST,
+      outcomes: [
+        {
+          name: 'pear',
+          stored_name: null,
+          status: 'failed',
+          quantity_after: null,
+          error:
+            'Your pantry counts pear in bag and this is g. Change the unit so they match, or choose Replace.',
+        },
+      ],
+      skipped: [],
+    })
+    const page = await mount()
+    await act(async () => button(page, 'Add pear to the pantry')?.click())
+    await act(async () => button(page, 'Add to pantry')?.click())
+
+    expect(page.querySelector('[data-testid="stock-form"] [role="alert"]')?.textContent).toContain(
+      'Change the unit so they match',
+    )
+    expect(button(page, 'Add pear to the pantry')).toBeDefined()
+  })
+
+  it('a line with two measures that were never combined is not guessed at', async () => {
+    const twoMeasures: GroceryListType = {
+      ...LIST,
+      sections: [
+        {
+          section: 'produce',
+          items: [
+            {
+              ...LIST.sections[0]!.items[1]!,
+              name: 'potato',
+              quantities: [
+                { quantity: 1, unit: 'cup' },
+                { quantity: 200, unit: 'g' },
+              ],
+              quantity_text: 'potato - 200 g plus 1 cup',
+            },
+          ],
+        },
+      ],
+    }
+    getGroceryList.mockResolvedValue(twoMeasures)
+    const page = await mount()
+
+    expect(page.querySelector('[data-testid="stock-all"]')).toBeNull() // not part of "add all"
+    await act(async () => button(page, 'Add potato to the pantry')?.click())
+    expect(page.querySelector('[data-testid="stock-note"]')?.textContent).toContain('two measures')
+    expect(
+      (page.querySelector('input[aria-label="Quantity bought of potato"]') as HTMLInputElement)
+        .value,
+    ).toBe('')
+  })
+
+  it('"Add all" asks first, naming what it will add, then writes them in one go', async () => {
+    stockGroceryItems.mockResolvedValue({
+      list: stockedList(),
+      outcomes: [
+        { name: 'pear', stored_name: 'pear', status: 'added', quantity_after: 2, error: null },
+      ],
+      skipped: [],
+    })
+    const page = await mount()
+    await act(async () => button(page, 'Add 1 bought item to the pantry')?.click())
+    expect(page.querySelector('[data-testid="stock-all"]')?.textContent).toContain(
+      'Add to the pantry: 2 pears?',
+    )
+    expect(stockGroceryItems).not.toHaveBeenCalled()
+
+    await act(async () => button(page, 'Yes, add 1')?.click())
+    expect(stockGroceryItems).toHaveBeenCalledTimes(1)
+    expect(page.querySelector('[data-testid="stock-message"]')?.textContent).toBe(
+      'Added 1 item to the pantry.',
+    )
+  })
+
+  it('"Add all" reports an item the pantry refused by name and reason', async () => {
+    stockGroceryItems.mockResolvedValue({
+      list: LIST,
+      outcomes: [
+        {
+          name: 'pear',
+          stored_name: null,
+          status: 'failed',
+          quantity_after: null,
+          error: 'unit clash',
+        },
+      ],
+      skipped: [],
+    })
+    const page = await mount()
+    await act(async () => button(page, 'Add 1 bought item to the pantry')?.click())
+    await act(async () => button(page, 'Yes, add 1')?.click())
+    expect(page.querySelector('[data-testid="stock-message"]')?.textContent).toContain(
+      '1 could not be added: pear (unit clash)',
+    )
   })
 })

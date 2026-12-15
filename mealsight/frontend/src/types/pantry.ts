@@ -125,6 +125,8 @@ export interface GroceryListItem {
   quantity_text?: string | null
   /** Added or edited by hand: the user's own line, which a meal plan keeps. */
   manual?: boolean
+  /** What was bought is already in the pantry (added from this line). */
+  stocked?: boolean
   checked: boolean
 }
 
@@ -335,4 +337,15 @@ export interface ConfirmResult {
   replaced_count: number
   failed_count: number
   next_scan_id?: string
+}
+
+export interface SuggestionReason {
+  kind: 'low' | 'expired' | 'expiring'
+  text: string
+}
+
+/** A pantry item worth buying again, and why: one entry per item however many reasons it has. */
+export interface GrocerySuggestion {
+  name: string
+  reasons: SuggestionReason[]
 }

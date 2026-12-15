@@ -1,0 +1,261 @@
+"""Suggestions for the grocery list, and adding bought lines to the pantry."""
+
+from __future__ import annotations
+
+import asyncio
+from datetime import date, timedelta
+from typing import Any
+
+from mealsight.db.connection import Database
+from mealsight.pantry.amounts import LOW_FULLNESS
+from mealsight.pantry.capture import ConfirmItem, confirm_items
+from mealsight.pantry.grocery import get_grocery_list, save_plan_grocery_list, set_grocery_item_checked
+from mealsight.pantry.grocery_edit import add_grocery_item, remove_grocery_items
+from mealsight.pantry.grocery_suggest import dismiss_suggestions, grocery_suggestions, stock_grocery_items
+from mealsight.pantry.models import GroceryListItem, GroceryListSection, GroceryPlanInfo, GroceryQuantity
+from mealsight.pantry.query import get_pantry
+
+TODAY = date(2026, 12, 14)
+_SYN: dict[str, str] = {}
+
+
+async def _stock(db: Database, name: str, **kw: Any) -> None:
+    await confirm_items([ConfirmItem(name=name, **kw)], pantry_db=db, synonym_map=_SYN)
+
+
+async def _set_left(db: Database, name: str, left: float) -> None:
+    await db.execute("UPDATE pantry SET remaining_amount = ? WHERE name = ?", (left, name))
+
+
+async def _expire_in(db: Database, name: str, days: int) -> None:
+    """Makes the item expire `days` from TODAY by moving its added date (the shelf life stays as it was)."""
+    row = await db.fetch_one("SELECT estimated_shelf_days FROM pantry WHERE name = ?", (name,))
+    assert row is not None and row["estimated_shelf_days"] is not None
+    added = TODAY - timedelta(days=row["estimated_shelf_days"] - days)
+    await db.execute(
+        "UPDATE pantry SET added_date = ? WHERE name = ?", (added.isoformat() + " 00:00:00", name)
+    )
+
+
+async def _names(db: Database) -> dict[str, list[str]]:
+    found = await grocery_suggestions(pantry_db=db, today=TODAY)
+    return {s.name: [r.kind for r in s.reasons] for s in found}
+
+
+async def _jar(db: Database, name: str, size: float, left: float, unit: str = "g") -> None:
+    await _stock(db, name, quantity=1, package_amount=size, package_amount_unit=unit, category="condiment")
+    await _set_left(db, name, left)
+
+
+# ---- running low ----------------------------------------
+
+
+async def test_a_container_at_or_under_the_bars_red_level_is_suggested_and_a_fuller_one_is_not(
+    pantry_db: Database,
+) -> None:
+    await _jar(pantry_db, "cumin", 100, 100 * LOW_FULLNESS - 1)
+    await _jar(pantry_db, "paprika", 100, 100 * LOW_FULLNESS + 5)
+
+    found = await grocery_suggestions(pantry_db=pantry_db, today=TODAY)
+
+    assert [s.name for s in found] == ["cumin"]
+    assert found[0].reasons[0].text == "running low: 14% left (14 g of 100 g)"
+
+
+async def test_an_item_with_no_container_amount_is_never_called_low(pantry_db: Database) -> None:
+    await _stock(pantry_db, "egg", quantity=1, unit="count", category="protein")
+    assert "low" not in (await _names(pantry_db)).get("egg", [])
+
+
+# ---- expiring ----------------------------------------
+
+
+async def test_expired_and_expiring_items_are_suggested_with_the_reason(pantry_db: Database) -> None:
+    await _stock(pantry_db, "milk", quantity=1, unit="carton", category="dairy")
+    await _stock(pantry_db, "spinach", quantity=1, unit="bag", category="vegetable")
+    await _stock(pantry_db, "rice", quantity=1, unit="bag", category="grain")
+    await _expire_in(pantry_db, "milk", -2)
+    await _expire_in(pantry_db, "spinach", 1)
+    await _expire_in(pantry_db, "rice", 60)
+
+    found = {s.name: s.reasons[0] for s in await grocery_suggestions(pantry_db=pantry_db, today=TODAY)}
+
+    assert set(found) == {"milk", "spinach"}
+    assert found["milk"].kind == "expired" and found["milk"].text == "past its date by 2 days"
+    assert found["spinach"].kind == "expiring" and found["spinach"].text == "expires in 1 day"
+
+
+async def test_an_item_that_is_both_low_and_expiring_is_one_suggestion_with_both_reasons(
+    pantry_db: Database,
+) -> None:
+    await _jar(pantry_db, "cream", 250, 20, "ml")
+    await _expire_in(pantry_db, "cream", 1)
+
+    found = await grocery_suggestions(pantry_db=pantry_db, today=TODAY)
+
+    assert [s.name for s in found] == ["cream"]  # offered once, not once per signal
+    assert [r.kind for r in found[0].reasons] == ["low", "expiring"]
+
+
+async def test_an_item_whose_name_vision_was_unsure_of_is_not_suggested(pantry_db: Database) -> None:
+    await _stock(pantry_db, "meat likely pork", quantity=1, unit="package", category="protein")
+    await _expire_in(pantry_db, "meat likely pork", 1)
+    assert await _names(pantry_db) == {}
+
+
+# ---- not offering what is already handled ----------------------------------------
+
+
+async def test_an_item_already_on_the_list_is_not_suggested_ticked_or_not(pantry_db: Database) -> None:
+    await _jar(pantry_db, "cumin", 100, 5)
+    await _jar(pantry_db, "paprika", 100, 5)
+    first = await add_grocery_item("cumin", pantry_db=pantry_db, synonym_map=_SYN)
+    await add_grocery_item("paprika", pantry_db=pantry_db, synonym_map=_SYN)
+    await set_grocery_item_checked(first.id, "paprika", True, pantry_db=pantry_db, synonym_map=_SYN)
+
+    assert await _names(pantry_db) == {}
+
+    # Taken off the list again, it is a suggestion again.
+    await remove_grocery_items(first.id, ["cumin"], pantry_db=pantry_db, synonym_map=_SYN)
+    assert list(await _names(pantry_db)) == ["cumin"]
+
+
+async def test_a_dismissed_suggestion_stays_dismissed_while_it_still_qualifies(pantry_db: Database) -> None:
+    await _jar(pantry_db, "cumin", 100, 5)
+    assert await dismiss_suggestions(["cumin"], pantry_db=pantry_db, synonym_map=_SYN) == 1
+
+    for _ in range(3):  # however often the page asks
+        assert await _names(pantry_db) == {}
+    await _set_left(pantry_db, "cumin", 3)  # cooked with some more: still low, still declined
+    assert await _names(pantry_db) == {}
+
+
+async def test_a_dismissal_is_dropped_once_the_item_stops_qualifying_so_it_can_be_offered_again(
+    pantry_db: Database,
+) -> None:
+    await _jar(pantry_db, "cumin", 100, 5)
+    await dismiss_suggestions(["cumin"], pantry_db=pantry_db, synonym_map=_SYN)
+    assert await _names(pantry_db) == {}
+
+    await _set_left(pantry_db, "cumin", 100)  # bought a new jar
+    assert await _names(pantry_db) == {}
+    assert await pantry_db.fetch_all("SELECT name FROM grocery_dismissed") == []
+
+    await _set_left(pantry_db, "cumin", 8)  # and it runs low again, later
+    assert list(await _names(pantry_db)) == ["cumin"]
+
+
+# ---- stocking the pantry from the list ----------------------------------------
+
+
+def _line(name: str, quantity: float | None = None, unit: str | None = None) -> GroceryListItem:
+    return GroceryListItem(
+        name=name,
+        quantities=[GroceryQuantity(quantity=quantity, unit=unit)] if quantity else [],
+        needed_for=[],
+        importance="important",
+        section="pantry",
+        is_staple=False,
+        verify_note=None,
+    )
+
+
+async def _list(db: Database, *lines: GroceryListItem) -> int:
+    plan = GroceryPlanInfo(plan_id="p", start_date="2026-12-14", end_date="2026-12-18", day_count=5)
+    saved = await save_plan_grocery_list(
+        plan, [GroceryListSection(section="pantry", items=list(lines))], pantry_db=db
+    )
+    return saved.id
+
+
+async def test_a_bought_line_becomes_a_pantry_row_and_is_marked_stocked(pantry_db: Database) -> None:
+    list_id = await _list(pantry_db, _line("lentil", 500, "g"))
+
+    saved, result, skipped = await stock_grocery_items(
+        list_id, [ConfirmItem(name="lentil", quantity=500, unit="g", category="auto")], pantry_db, _SYN
+    )
+
+    assert result.added_count == 1 and skipped == []
+    row = next(i for i in await get_pantry(pantry_db=pantry_db, today=TODAY) if i.name == "lentil")
+    assert (row.quantity, row.unit) == (500, "g")
+    assert next(i for s in saved.sections for i in s.items).stocked
+
+
+async def test_what_is_bought_is_added_to_what_the_pantry_already_has(pantry_db: Database) -> None:
+    await _stock(pantry_db, "rice", quantity=2, unit="bag", category="grain")
+    list_id = await _list(pantry_db, _line("rice", 3, "bag"))
+
+    _saved, result, _skipped = await stock_grocery_items(
+        list_id, [ConfirmItem(name="rice", quantity=3, unit="bag", category="auto")], pantry_db, _SYN
+    )
+
+    assert result.increased_count == 1
+    row = next(i for i in await get_pantry(pantry_db=pantry_db, today=TODAY) if i.name == "rice")
+    assert row.quantity == 5
+
+
+async def test_a_unit_that_does_not_match_is_refused_for_that_item_alone_and_never_converted(
+    pantry_db: Database,
+) -> None:
+    await _stock(pantry_db, "rice", quantity=2, unit="bag", category="grain")
+    list_id = await _list(pantry_db, _line("rice", 500, "g"), _line("lentil", 200, "g"))
+
+    saved, result, _skipped = await stock_grocery_items(
+        list_id,
+        [
+            ConfirmItem(name="rice", quantity=500, unit="g", category="auto"),
+            ConfirmItem(name="lentil", quantity=200, unit="g", category="auto"),
+        ],
+        pantry_db,
+        _SYN,
+    )
+
+    by_name = {o.name: o for o in result.outcomes}
+    assert by_name["rice"].status == "failed" and "counts rice in bag and this is g" in (
+        by_name["rice"].error or ""
+    )
+    assert by_name["lentil"].status == "added"  # the other item was still written
+    rice = next(i for i in await get_pantry(pantry_db=pantry_db, today=TODAY) if i.name == "rice")
+    assert (rice.quantity, rice.unit) == (2, "bag")  # untouched
+    stocked = {i.name: i.stocked for s in saved.sections for i in s.items}
+    assert stocked == {"rice": False, "lentil": True}  # the refused line is still offered
+
+
+async def test_the_user_can_replace_instead_when_the_units_differ(pantry_db: Database) -> None:
+    await _stock(pantry_db, "rice", quantity=2, unit="bag", category="grain")
+    list_id = await _list(pantry_db, _line("rice", 500, "g"))
+
+    _saved, result, _skipped = await stock_grocery_items(
+        list_id,
+        [ConfirmItem(name="rice", quantity=500, unit="g", category="auto", mode="replace")],
+        pantry_db,
+        _SYN,
+    )
+
+    assert result.replaced_count == 1
+    rice = next(i for i in await get_pantry(pantry_db=pantry_db, today=TODAY) if i.name == "rice")
+    assert (rice.quantity, rice.unit) == (500, "g")
+
+
+async def test_a_line_already_stocked_is_skipped_not_added_twice(pantry_db: Database) -> None:
+    list_id = await _list(pantry_db, _line("lentil", 500, "g"))
+    item = ConfirmItem(name="lentil", quantity=500, unit="g", category="auto")
+    await stock_grocery_items(list_id, [item], pantry_db, _SYN)
+
+    _saved, result, skipped = await stock_grocery_items(list_id, [item], pantry_db, _SYN)
+
+    assert skipped == ["lentil"] and result.outcomes == []
+    row = next(i for i in await get_pantry(pantry_db=pantry_db, today=TODAY) if i.name == "lentil")
+    assert row.quantity == 500
+
+
+async def test_two_clicks_at_once_add_it_once(pantry_db: Database) -> None:
+    list_id = await _list(pantry_db, _line("lentil", 500, "g"))
+    item = ConfirmItem(name="lentil", quantity=500, unit="g", category="auto")
+
+    await asyncio.gather(*[stock_grocery_items(list_id, [item], pantry_db, _SYN) for _ in range(4)])
+
+    row = next(i for i in await get_pantry(pantry_db=pantry_db, today=TODAY) if i.name == "lentil")
+    assert row.quantity == 500
+    final = await get_grocery_list(pantry_db=pantry_db)
+    assert final is not None and final.plan is not None

@@ -12,6 +12,7 @@ from pydantic import BaseModel, Field
 
 from mealsight.api.dependencies import MCPManagerDep
 from mealsight.api.mcp_proxy import unwrap_mcp_result
+from mealsight.pantry.capture import ConfirmItem
 from mealsight.pantry.models import GroceryListItem, GroceryListSection, GroceryPlanInfo
 
 router = APIRouter(prefix="/api/grocery-list", tags=["grocery"])
@@ -139,5 +140,43 @@ async def restore_items(list_id: int, body: RestoreItemsBody, manager: MCPManage
         "pantry_manager",
         "restore_grocery_items",
         {"list_id": list_id, "items": [item.model_dump(mode="json") for item in body.items]},
+    )
+    return unwrap_mcp_result(result)
+
+
+@router.get("/suggestions")
+async def get_suggestions(manager: MCPManagerDep, timezone: str | None = None) -> dict[str, Any]:
+    """Pantry items worth buying again (nearly empty, or expired or close), minus what is on the list."""
+    result = await manager.call_tool("pantry_manager", "get_grocery_suggestions", {"timezone": timezone})
+    return unwrap_mcp_result(result)
+
+
+class DismissBody(BaseModel):
+    names: list[str] = Field(min_length=1, max_length=100)
+
+
+@router.post("/suggestions/dismiss")
+async def dismiss_suggestions(body: DismissBody, manager: MCPManagerDep) -> dict[str, Any]:
+    """ "Not now": these stay off the suggestions while they still qualify."""
+    result = await manager.call_tool("pantry_manager", "dismiss_grocery_suggestions", {"names": body.names})
+    return unwrap_mcp_result(result)
+
+
+class StockBody(BaseModel):
+    items: list[ConfirmItem] = Field(min_length=1, max_length=50)
+    timezone: str | None = None
+
+
+@router.post("/{list_id}/stock")
+async def stock_items(list_id: int, body: StockBody, manager: MCPManagerDep) -> dict[str, Any]:
+    """Adds bought lines to the pantry through the one pantry add path, and marks them stocked."""
+    result = await manager.call_tool(
+        "pantry_manager",
+        "stock_grocery_items",
+        {
+            "list_id": list_id,
+            "items": [item.model_dump() for item in body.items],
+            "timezone": body.timezone,
+        },
     )
     return unwrap_mcp_result(result)

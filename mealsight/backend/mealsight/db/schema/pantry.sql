@@ -78,6 +78,14 @@ CREATE TABLE IF NOT EXISTS grocery_lists (
     plan TEXT
 );
 
+-- Grocery suggestions the user said "not now" to. A row lasts while the pantry item still qualifies (still low, still
+-- near its expiry): once it no longer does (restocked, used up, thrown out) the row is dropped, so the NEXT time it
+-- qualifies it can be offered again. See mealsight.pantry.grocery_suggest.
+CREATE TABLE IF NOT EXISTS grocery_dismissed (
+    name TEXT PRIMARY KEY,
+    dismissed_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+);
+
 CREATE TABLE IF NOT EXISTS consumption_log (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     item_name TEXT NOT NULL,

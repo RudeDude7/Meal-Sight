@@ -929,6 +929,29 @@ Last updated: 2026-12-14 (entries 1-38).
  - Not handled: if another visitor replaces the list while an undo bar shows, undo restores into the list it was made on by name, skipping names already present.
  - Counts: backend 2306 tests, frontend 311. ruff (incl. ../scripts), mypy --strict mealsight eval clean (186 files); build ok. NOT committed.
 
+45. GROCERY LIST <-> PANTRY: TICK TO STOCK, RUNNING LOW, EXPIRING, DISMISSALS (2026-12-15)
+ - Tick-to-pantry design: ticking stays a pure shopping action and writes nothing. A ticked line offers "Add to pantry" (per item) and the basket has one "Add N bought items"
+   (behind a confirm naming them). Form is prefilled from the line, shows what the pantry holds, every field is correctable (quantity, unit, container size, Add/Replace).
+   Writes through the ONE existing add path (pantry.capture.confirm_items, mode add by default): adds to what is there, refuses mismatched units per item, reports per item.
+   Marks the line `stocked` so it is not offered twice; stock + mark run under the grocery write lock (4 concurrent stocks added once, tested).
+ - Unit mismatch: nothing is ever converted. One measure fills as written; a unitless line adopts the pantry's unit and SAYS so; a line with two measures that were never combined
+   ("200 g plus 1 cup") is not guessed at and is excluded from "Add all". Mismatch is warned before sending; if sent anyway the pantry refuses that item alone and the line stays offered.
+ - Live (temp backend, demo pantry): egg "6" no unit -> filled count, 12 -> 18; rice 500 g vs 1 bag -> warning, refused, pantry unchanged, Replace -> 500 g;
+   honey 1 jar with 340 g container -> 120/340 became 460/680, quantity 2; tofu new row.
+ - Suggestions (GET /api/grocery-list/suggestions, pantry/grocery_suggest.py): ONE list, one entry per pantry item with all its reasons. Low = container fullness <= LOW_FULLNESS 0.15
+   (the red end of the bar; server amounts.py and web packageAmount.ts share it, tested both sides). Expired/expiring = days_remaining <= settings.expiring_soon_days.
+   Excluded: anything already on the list (ticked or not), dismissed, and vision-hedged names ("meat likely pork", via analyse_vision_name; first live run offered four of them).
+ - Demo numbers: 90 rows, 7 with a container, 1 under 15% (cumin 14%); vanilla extract 15.3% just misses (seed NOT nudged). Real user pantry has 0 container rows, so "low" never fires
+   there. Count-only items get no "low" signal and none is invented. Quantity zero NOT used: emptied rows are deleted (remove.py), so a zero row never exists. A "ran out" signal would
+   need a record made at delete time (not built).
+ - Not twice: cumin made both low and expiring showed as one entry with both reasons; adding it to the list removed it.
+ - Dismissal: "Not now" per item or for all; server table grocery_dismissed (shared across visitors). A dismissal lasts while the item still qualifies and is dropped when it stops, so
+   a restocked item that runs low again is offered afresh. Live: sugar 4% dismissed, hidden over repeated asks and at 5%, dismissal dropped on restock, offered again at 7%.
+   Panel shows 4 then "Show all N".
+ - New tools get_grocery_suggestions, dismiss_grocery_suggestions, stock_grocery_items (pantry_manager now 22). New table grocery_dismissed (auto-created). New GroceryListItem.stocked.
+ - Not live-checked: batch "Add N" with a refusal (unit tested); batch ran once live with one item.
+ - Counts: backend 2320 tests, frontend 323. ruff (incl. ../scripts), mypy --strict mealsight eval clean (187 files); build ok. NOT committed.
+
 ---------------------------------------------------------------------
 5. WHAT THE RECORDED EVALUATION SCORES DESCRIBE
 ---------------------------------------------------------------------

@@ -6,6 +6,7 @@ import {
   blankAmount,
   formatAmount,
   fullnessColor,
+  LOW_FULLNESS,
   fullnessView,
 } from '@/lib/packageAmount'
 import type { PantryItem } from '@/types/pantry'
@@ -83,6 +84,13 @@ describe('fullnessView', () => {
       fullness: 700 / 900,
     })
     expect(view?.text).toBe('700 g left of 2 × 450 g')
+  })
+})
+
+describe('LOW_FULLNESS', () => {
+  it('is the red end of the bar, the same level the server offers a re-buy at', () => {
+    expect(LOW_FULLNESS).toBe(0.15)
+    expect(fullnessColor(0)).toBe('rgb(178, 58, 46)')
   })
 })
 

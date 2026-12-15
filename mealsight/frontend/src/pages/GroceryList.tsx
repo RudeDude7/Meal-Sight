@@ -1,13 +1,17 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 
 import { ApiError } from '@/api/client'
+import { getPantry } from '@/api/pantry'
 import {
   addGroceryItem,
+  dismissGrocerySuggestions,
   editGroceryItem,
   getGroceryList,
+  getGrocerySuggestions,
   removeGroceryItems,
   restoreGroceryItems,
   setItemChecked,
+  stockGroceryItems,
   type GroceryItemChanges,
 } from '@/api/grocery'
 import { PageError } from '@/components/common/PageError'
@@ -19,11 +23,19 @@ import { Stamp } from '@/components/primitives/Stamp'
 import { Ticket } from '@/components/primitives/Ticket'
 import { AddGroceryItemForm } from '@/components/grocery/AddGroceryItemForm'
 import { GroceryItemRow } from '@/components/grocery/GroceryItemRow'
+import { GrocerySuggestions } from '@/components/grocery/GrocerySuggestions'
 import { Button } from '@/components/primitives/Button'
 import { PLAN_SHARED_LINE } from '@/lib/browserProfile'
+import { stockPlanFor, toConfirmItem, type StockDraft } from '@/lib/groceryStock'
+import { groceryLineText } from '@/lib/groceryText'
 import { daysBetween, formatDay, todayIn } from '@/lib/planDates'
 import { clientTimezone } from '@/lib/timezone'
-import type { GroceryList as GroceryListType, GroceryListItem } from '@/types/pantry'
+import type {
+  GroceryList as GroceryListType,
+  GroceryListItem,
+  GrocerySuggestion,
+  PantryItem,
+} from '@/types/pantry'
 
 /** How long an Undo stays available after a removal. */
 export const UNDO_SECONDS = 15
@@ -42,6 +54,10 @@ export function GroceryList() {
   const [undo, setUndo] = useState<Undo | null>(null)
   const [confirmingClear, setConfirmingClear] = useState(false)
   const [busy, setBusy] = useState(false)
+  const [suggestions, setSuggestions] = useState<GrocerySuggestion[]>([])
+  const [pantry, setPantry] = useState<Map<string, PantryItem>>(new Map())
+  const [confirmingStock, setConfirmingStock] = useState(false)
+  const [stockMessage, setStockMessage] = useState<string | null>(null)
   const undoTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
 
   /** Shows the Undo bar for UNDO_SECONDS. Only the latest removal can be undone: a new one replaces it. */
@@ -79,6 +95,28 @@ export function GroceryList() {
     void load()
   }, [load])
 
+  // What the pantry says to buy again, and what it holds now (shown beside "Add to pantry"). Both are helpers: a failure
+  // to load either leaves the list itself working.
+  const refreshSuggestions = useCallback(async () => {
+    try {
+      setSuggestions(await getGrocerySuggestions(clientTimezone()))
+    } catch {
+      setSuggestions([])
+    }
+  }, [])
+  const refreshPantry = useCallback(async () => {
+    try {
+      const found = await getPantry()
+      setPantry(new Map(found.items.map((item) => [item.name, item])))
+    } catch {
+      setPantry(new Map())
+    }
+  }, [])
+  useEffect(() => {
+    void refreshSuggestions()
+    void refreshPantry()
+  }, [refreshSuggestions, refreshPantry])
+
   /**
    * Ticks are saved with the list on the server (so they survive a reload and a plan edit, and the meal plan page
    * can say how many are ticked). The tick shows at once and is put back if the save fails.
@@ -115,6 +153,7 @@ export function GroceryList() {
   ): Promise<void> {
     setList(await addGroceryItem(name, quantity, unit))
     setNotFound(false)
+    void refreshSuggestions()
   }
 
   async function handleEdit(item: GroceryListItem, changes: GroceryItemChanges): Promise<void> {
@@ -129,6 +168,7 @@ export function GroceryList() {
       const result = await removeGroceryItems(list.id, { itemNames: [item.name] })
       setList(result.list)
       offerUndo({ label: `Removed ${item.name}.`, items: result.removed })
+      void refreshSuggestions()
     } catch (err) {
       setTickError(err instanceof ApiError ? err.message : 'Could not remove that.')
     }
@@ -144,6 +184,7 @@ export function GroceryList() {
       setConfirmingClear(false)
       const n = result.removed.length
       offerUndo({ label: `Cleared ${n} ticked item${n === 1 ? '' : 's'}.`, items: result.removed })
+      void refreshSuggestions()
     } catch (err) {
       setTickError(err instanceof ApiError ? err.message : 'Could not clear the ticked items.')
     } finally {
@@ -156,10 +197,78 @@ export function GroceryList() {
     setBusy(true)
     try {
       setList(await restoreGroceryItems(list.id, undo.items))
+      void refreshSuggestions()
       if (undoTimer.current) clearTimeout(undoTimer.current)
       setUndo(null)
     } catch (err) {
       setTickError(err instanceof ApiError ? err.message : 'Could not undo that.')
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  async function handleSuggestionAdd(name: string): Promise<void> {
+    setBusy(true)
+    try {
+      setList(await addGroceryItem(name, null, null))
+      setNotFound(false)
+    } catch (err) {
+      setTickError(err instanceof ApiError ? err.message : 'Could not add that.')
+    } finally {
+      setBusy(false)
+      void refreshSuggestions()
+    }
+  }
+
+  async function handleDismiss(names: string[]): Promise<void> {
+    setBusy(true)
+    try {
+      await dismissGrocerySuggestions(names)
+    } catch (err) {
+      setTickError(err instanceof ApiError ? err.message : 'Could not save that.')
+    } finally {
+      setBusy(false)
+      void refreshSuggestions()
+    }
+  }
+
+  /** One ticked line into the pantry, through the pantry's own add path. Rejects with the pantry's reason if it refuses. */
+  async function handleStock(item: GroceryListItem, draft: StockDraft): Promise<void> {
+    if (!list) return
+    const result = await stockGroceryItems(list.id, [toConfirmItem(item, draft)], clientTimezone())
+    const outcome = result.outcomes[0]
+    if (outcome?.status === 'failed') throw new Error(outcome.error ?? 'The pantry refused that.')
+    setList(result.list)
+    setStockMessage(null)
+    void refreshPantry()
+    void refreshSuggestions()
+  }
+
+  /** Every ticked line that can be added as it stands, in one go (after the user has confirmed the list of them). */
+  async function handleStockAll(): Promise<void> {
+    if (!list) return
+    setBusy(true)
+    setStockMessage(null)
+    try {
+      const items = readyToStock.map((item) =>
+        toConfirmItem(item, stockPlanFor(item, pantry.get(item.name)).draft),
+      )
+      const result = await stockGroceryItems(list.id, items, clientTimezone())
+      setList(result.list)
+      setConfirmingStock(false)
+      const failed = result.outcomes.filter((o) => o.status === 'failed')
+      const done = result.outcomes.length - failed.length
+      setStockMessage(
+        `Added ${done} item${done === 1 ? '' : 's'} to the pantry.${
+          failed.length > 0
+            ? ` ${failed.length} could not be added: ${failed.map((o) => `${o.name} (${o.error})`).join('; ')}`
+            : ''
+        }`,
+      )
+      void refreshPantry()
+      void refreshSuggestions()
+    } catch (err) {
+      setTickError(err instanceof ApiError ? err.message : 'Could not add those to the pantry.')
     } finally {
       setBusy(false)
     }
@@ -192,6 +301,12 @@ export function GroceryList() {
       <section className="rounded-sm bg-paper-raised p-8">
         <h1 className="text-title text-ink-900">Grocery List</h1>
         <div className="mt-6 flex flex-col gap-6">
+          <GrocerySuggestions
+            suggestions={suggestions}
+            onAdd={(name) => void handleSuggestionAdd(name)}
+            onDismiss={(names) => void handleDismiss(names)}
+            busy={busy}
+          />
           <AddGroceryItemForm onAdd={handleAdd} />
           <EmptyState
             illustration="list-pad"
@@ -208,6 +323,10 @@ export function GroceryList() {
     .map((sec) => ({ ...sec, items: sec.items.filter((i) => !i.checked) }))
     .filter((sec) => sec.items.length > 0)
   const inBasket = list.sections.flatMap((sec) => sec.items.filter((i) => i.checked))
+  // Ticked lines that can go into the pantry as they stand: one measure or none, and not already added.
+  const readyToStock = inBasket.filter(
+    (i) => !i.stocked && !stockPlanFor(i, pantry.get(i.name)).needsInput,
+  )
 
   return (
     <section className="rounded-sm bg-paper-raised p-8">
@@ -222,7 +341,13 @@ export function GroceryList() {
 
       {undo && <UndoBar undo={undo} busy={busy} onUndo={() => void handleUndo()} />}
 
-      <div className="mt-6">
+      <div className="mt-6 flex flex-col gap-6">
+        <GrocerySuggestions
+          suggestions={suggestions}
+          onAdd={(name) => void handleSuggestionAdd(name)}
+          onDismiss={(names) => void handleDismiss(names)}
+          busy={busy}
+        />
         <AddGroceryItemForm onAdd={handleAdd} />
       </div>
 
@@ -272,10 +397,53 @@ export function GroceryList() {
                     onToggle={() => void toggleChecked(item.name)}
                     onEdit={handleEdit}
                     onRemove={(removed) => void handleRemove(removed)}
+                    onStock={handleStock}
+                    pantryItem={pantry.get(item.name)}
                   />
                 ))}
               </ul>
             </details>
+            {stockMessage && (
+              <p className="mt-2 text-label text-ink-900" role="status" data-testid="stock-message">
+                {stockMessage}
+              </p>
+            )}
+            {readyToStock.length > 0 && (
+              <div className="mt-3 flex flex-wrap items-center gap-2" data-testid="stock-all">
+                {!confirmingStock ? (
+                  <Button
+                    variant="secondary"
+                    onClick={() => setConfirmingStock(true)}
+                    disabled={busy}
+                  >
+                    Add {readyToStock.length} bought item{readyToStock.length === 1 ? '' : 's'} to
+                    the pantry
+                  </Button>
+                ) : (
+                  <>
+                    <span className="text-label text-ink-600">
+                      Add to the pantry:{' '}
+                      {readyToStock.map((i) => groceryLineText(i).toLowerCase()).join(', ')}? Items
+                      it already holds get this added to them.
+                    </span>
+                    <Button
+                      variant="secondary"
+                      onClick={() => void handleStockAll()}
+                      disabled={busy}
+                    >
+                      {busy ? 'Adding…' : `Yes, add ${readyToStock.length}`}
+                    </Button>
+                    <Button
+                      variant="ghost"
+                      onClick={() => setConfirmingStock(false)}
+                      disabled={busy}
+                    >
+                      Cancel
+                    </Button>
+                  </>
+                )}
+              </div>
+            )}
             <div className="mt-3 flex flex-wrap items-center gap-2" data-testid="clear-completed">
               {!confirmingClear ? (
                 <Button

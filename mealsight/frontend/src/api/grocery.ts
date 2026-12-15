@@ -1,5 +1,12 @@
 import { apiRequest } from '@/api/client'
-import type { GroceryList, GroceryListItem, GroceryListSection } from '@/types/pantry'
+import type {
+  ConfirmItemInput,
+  ConfirmOutcome,
+  GroceryList,
+  GroceryListItem,
+  GroceryListSection,
+  GrocerySuggestion,
+} from '@/types/pantry'
 
 /** GET /api/grocery-list */
 export async function getGroceryList(listId?: number, signal?: AbortSignal): Promise<GroceryList> {
@@ -90,5 +97,41 @@ export async function restoreGroceryItems(
   return apiRequest<GroceryList>(`/api/grocery-list/${listId}/items/restore`, {
     method: 'POST',
     body: { items },
+  })
+}
+
+/** GET /api/grocery-list/suggestions: pantry items worth buying again, minus what is on the list or dismissed. */
+export async function getGrocerySuggestions(timezone: string): Promise<GrocerySuggestion[]> {
+  const result = await apiRequest<{ suggestions: GrocerySuggestion[] }>(
+    '/api/grocery-list/suggestions',
+    { query: { timezone } },
+  )
+  return result.suggestions
+}
+
+/** POST /api/grocery-list/suggestions/dismiss: "not now". Lasts while the item still qualifies. */
+export async function dismissGrocerySuggestions(names: string[]): Promise<void> {
+  await apiRequest<{ dismissed: number }>('/api/grocery-list/suggestions/dismiss', {
+    method: 'POST',
+    body: { names },
+  })
+}
+
+export interface StockResult {
+  list: GroceryList
+  outcomes: ConfirmOutcome[]
+  /** Lines that were already added earlier. */
+  skipped: string[]
+}
+
+/** POST /api/grocery-list/{id}/stock: adds bought lines to the pantry (the one pantry add path). */
+export async function stockGroceryItems(
+  listId: number,
+  items: ConfirmItemInput[],
+  timezone: string,
+): Promise<StockResult> {
+  return apiRequest<StockResult>(`/api/grocery-list/${listId}/stock`, {
+    method: 'POST',
+    body: { items, timezone },
   })
 }

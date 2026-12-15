@@ -2,11 +2,14 @@ import { useState } from 'react'
 
 import { ApiError } from '@/api/client'
 import type { GroceryItemChanges } from '@/api/grocery'
+import { StockInPantryForm } from '@/components/grocery/StockInPantryForm'
 import { Button } from '@/components/primitives/Button'
+import { Stamp } from '@/components/primitives/Stamp'
 import { Well } from '@/components/primitives/Well'
+import type { StockDraft } from '@/lib/groceryStock'
 import { groceryLineText } from '@/lib/groceryText'
 import { formatDay } from '@/lib/planDates'
-import type { GroceryListItem } from '@/types/pantry'
+import type { GroceryListItem, PantryItem } from '@/types/pantry'
 
 interface GroceryItemRowProps {
   item: GroceryListItem
@@ -16,6 +19,10 @@ interface GroceryItemRowProps {
   onEdit?: (item: GroceryListItem, changes: GroceryItemChanges) => Promise<void>
   /** Present on the Grocery page: removes the item (the page offers an undo). */
   onRemove?: (item: GroceryListItem) => void
+  /** Present for a ticked line on the Grocery page: adds what was bought to the pantry. */
+  onStock?: (item: GroceryListItem, draft: StockDraft) => Promise<void>
+  /** What the pantry holds under this name now, shown in the add-to-pantry form. */
+  pantryItem?: PantryItem
 }
 
 const FIELD =
@@ -26,10 +33,19 @@ const FIELD =
  * small form (name, quantity, unit) with Save and Cancel, and saves only what changed. Remove is one click, with no
  * "are you sure": the page puts an Undo up instead, which is the kinder way to be able to take it back.
  */
-export function GroceryItemRow({ item, checked, onToggle, onEdit, onRemove }: GroceryItemRowProps) {
+export function GroceryItemRow({
+  item,
+  checked,
+  onToggle,
+  onEdit,
+  onRemove,
+  onStock,
+  pantryItem,
+}: GroceryItemRowProps) {
   const text = groceryLineText(item)
   const had = item.quantities[0]
   const [editing, setEditing] = useState(false)
+  const [stocking, setStocking] = useState(false)
   const [nameDraft, setNameDraft] = useState(item.name)
   const [quantityDraft, setQuantityDraft] = useState('')
   const [unitDraft, setUnitDraft] = useState('')
@@ -170,9 +186,35 @@ export function GroceryItemRow({ item, checked, onToggle, onEdit, onRemove }: Gr
           <p className="text-label text-signal-info">{item.verify_note}</p>
         )}
         {item.covered_note && <p className="text-label text-signal-info">{item.covered_note}</p>}
+        {checked && item.stocked && (
+          <div className="mt-1">
+            <Stamp signal="positive">in your pantry</Stamp>
+          </div>
+        )}
+        {stocking && onStock && (
+          <StockInPantryForm
+            item={item}
+            pantry={pantryItem}
+            onCancel={() => setStocking(false)}
+            onSubmit={async (draft) => {
+              await onStock(item, draft)
+              setStocking(false)
+            }}
+          />
+        )}
       </div>
-      {(onEdit || onRemove) && (
+      {(onEdit || onRemove || (onStock && checked && !item.stocked)) && (
         <div className="flex shrink-0 items-center">
+          {onStock && checked && !item.stocked && (
+            <Button
+              variant="secondary"
+              onClick={() => setStocking((open) => !open)}
+              aria-expanded={stocking}
+              aria-label={`Add ${item.name} to the pantry`}
+            >
+              Add to pantry
+            </Button>
+          )}
           {onEdit && (
             <Button variant="ghost" onClick={startEditing} aria-label={`Edit ${item.name}`}>
               Edit

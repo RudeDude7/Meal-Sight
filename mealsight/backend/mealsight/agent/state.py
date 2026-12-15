@@ -87,6 +87,9 @@ class MealSightState(TypedDict):
     top_recommendation: NotRequired[dict[str, Any]]
     scaled_recipe: NotRequired[dict[str, Any]]
     grocery_list: NotRequired[dict[str, Any]]
+    # Set by generate_output on the no-cookable path: the closest recipe, the one grocery_list is for. It is
+    # what a user keeps when they decide to shop for it.
+    closest_recipe: NotRequired[dict[str, Any]]
     nutrition_info: NotRequired[dict[str, Any]]
 
     # Set by generate_output (node 9) ONLY on the cookable path, and

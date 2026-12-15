@@ -251,6 +251,9 @@ class GroceryListItem(BaseModel):
     manual: bool = False
     # The user added what they bought to the pantry from this line (so it is not offered again).
     stocked: bool = False
+    # Put on the list by keeping a recommendation: it stays through plan changes until that recommendation
+    # is cooked or dropped (see mealsight.pantry.grocery_kept).
+    for_kept: bool = False
 
 
 class GroceryListSection(BaseModel):
@@ -413,3 +416,18 @@ class GrocerySuggestion(BaseModel):
 
     name: str
     reasons: list[SuggestionReason]
+
+
+class KeptRecommendation(BaseModel):
+    """The recommendation the user is working toward: which recipe, for how many, and the shopping
+    that came with it."""
+
+    model_config = ConfigDict(frozen=True)
+
+    session_id: str = Field(max_length=64)
+    recipe_id: str = Field(max_length=64)
+    recipe_name: str = Field(max_length=200)
+    servings: int | None = Field(default=None, ge=1, le=100)
+    # The grocery lines it contributed (canonical names): what "N of M ingredients in your pantry" counts.
+    item_names: list[str] = Field(default_factory=list, max_length=100)
+    kept_at: datetime | None = None

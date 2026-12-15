@@ -952,6 +952,38 @@ Last updated: 2026-12-14 (entries 1-38).
  - Not live-checked: batch "Add N" with a refusal (unit tested); batch ran once live with one item.
  - Counts: backend 2320 tests, frontend 323. ruff (incl. ../scripts), mypy --strict mealsight eval clean (187 files); build ok. NOT committed.
 
+46. KEEP A RECOMMENDATION, COOK WHEN THE PANTRY HAS IT (2026-12-15)
+ - Pattern mirrored from the plan: one at a time, a second asks before replacing, nothing dropped silently, the grocery list is where the shopping lives.
+ - Server: single-row table kept_recommendation (shared like the list), GroceryListItem.for_kept, pantry/grocery_kept.py (keep_recommendation / drop_kept / finish_kept, all under the
+   grocery write lock), 4 pantry_manager tools (now 26), router /api/kept (GET status, POST keep, /drop, /finish). Keep with nothing to buy = invalid.
+ - OWNERSHIP DECISION: they coexist. A confirmed plan keeps owning the list and is NOT changed; the recommendation's missing items join the active list tagged for_kept, and carry_forward
+   carries for_kept lines through plan edits and plan replacement exactly like manual lines. Without a plan they join the active list (so a later recommendation no longer wipes them).
+   Keeping while a plan is confirmed asks first, saying the plan is not changed; keeping a second asks naming the first and its progress ("Replace it and keep this");
+   replacing removes the first's UNBOUGHT items (not ticked, not stocked); bought ones stay and lose the tag. Both questions can appear together.
+ - Cookable recommendations CAN be kept when they still have things to buy (both real runs this session were cookable with 2 optional items missing). No-cookable runs previously carried
+   no recipe id: generate_output now adds closest_recipe {recipe_id, name, match_score} to the result (state field + _RESULT_FIELDS). That path is unit-tested only; never got a real
+   no-cookable run live.
+ - Progress is the PANTRY, not ticks: GET /api/kept re-matches the recipe against usable pantry names with the local matcher (match_ingredients, no model call): measured 14 ms.
+   have = kept item names no longer in missing_now; ready = matcher can_cook; newly_missing = missing now but not when kept; critical_missing reported. A substituted ingredient counts as
+   resolved (the matcher's own rule: deleting chicken did nothing until the substitute chickpea was gone too).
+ - Card (KeptCard, Home and Grocery page): stamp working toward / ready to cook (needs can_cook AND nothing still needed) / recipe removed; FillBar + "2 of 4 ingredients now in your
+   pantry" + "Still needed: ..."; Cook (existing CookThis) whenever can_cook, with "You can cook it now without X, or shop for them first" if items are outstanding. Cook idempotency key is
+   recommend:{session_id}, the same as the recommendation's own Cook, so cooking from either place is one cook. Cooking finishes the commitment (lines stay, untagged).
+   Home hides the card's Cook and recipe toggle when the kept run's own cookable result is on screen. Grocery lines show "for your kept recipe".
+ - Stocking routes verified live: potato starch from the grocery list (1 of 2) and sake by the Pantry manual add (2 of 2): same result.
+ - Staleness, all shown, none silent: pantry changed -> "it now also needs chicken" + "Add to my list" and Cook disappears until stocked; recipe removed -> stamp, message, no Cook;
+   9 days -> "kept 9 days ago ... stays here until you cook it or drop it" (no auto-expiry, no renew); drop is deliberate (confirm, unbought lines leave, note says how many).
+   Drop's "unbought" rule is about the LIST: sake added to the pantry by hand but never ticked on the list was removed on drop.
+ - Known leftover: after cooking from the Grocery page Home's old result still shows a Cook form; the shared key makes a click a replay, not a second cook.
+ - Counts: backend 2337 tests, frontend 343. ruff (incl. ../scripts), mypy --strict mealsight eval clean (189 files); build ok. NOT committed.
+
+47. CI LINT FAILURE: INLINE import() TYPE (2026-12-15)
+ - GroceryList.test.tsx line 359 used `as unknown as import('@/types/pantry').PantryItem` (forbidden by @typescript-eslint/consistent-type-imports). Fixed to a top-level
+   `import type { ..., PantryItem }` and `as unknown as PantryItem`. No other inline import() type annotations exist in src.
+ - Why local passed and CI failed: commit abfdf85 contained the bad line; the fix landed AFTER that commit (still uncommitted). The earlier "lint clean" report was MY mistake: I piped
+   lint through `tail -1`, got a blank line and read it as success, never checking the exit code. CI runs the same `eslint . --max-warnings 0`. Verified: committed copy exits 1, working tree 0.
+ - Lesson: check lint by exit code (run unpiped), after the last edit, before committing.
+
 ---------------------------------------------------------------------
 5. WHAT THE RECORDED EVALUATION SCORES DESCRIBE
 ---------------------------------------------------------------------

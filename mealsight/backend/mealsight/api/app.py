@@ -52,6 +52,7 @@ from mealsight.api.routers import (
     history,
     insights,
     interactions,
+    kept,
     meal_plan,
     pantry,
     profile,
@@ -177,6 +178,7 @@ def create_app(*, lifespan_override: Callable[[FastAPI], Any] | None = None) -> 
     app.include_router(interactions.router)
     app.include_router(profile.router)
     app.include_router(grocery.router)
+    app.include_router(kept.router)
     app.include_router(waste.router)
     app.include_router(meal_plan.router)
     app.include_router(insights.router)

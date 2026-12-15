@@ -127,6 +127,8 @@ export interface GroceryListItem {
   manual?: boolean
   /** What was bought is already in the pantry (added from this line). */
   stocked?: boolean
+  /** Put on the list by keeping a recommendation: it stays through plan changes until that is cooked or dropped. */
+  for_kept?: boolean
   checked: boolean
 }
 

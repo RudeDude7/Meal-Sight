@@ -7,7 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { ApiError } from '@/api/client'
 
 import { GroceryList } from '@/pages/GroceryList'
-import type { GroceryList as GroceryListType } from '@/types/pantry'
+import type { GroceryList as GroceryListType, PantryItem } from '@/types/pantry'
 
 ;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
 
@@ -356,7 +356,7 @@ const PANTRY_RICE = {
   quantity: 2,
   unit: 'bag',
   category: 'fruit',
-} as unknown as import('@/types/pantry').PantryItem
+} as unknown as PantryItem
 
 describe('suggestions from the pantry', () => {
   const SUGGESTIONS = [

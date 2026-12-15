@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 
 import { ApiError } from '@/api/client'
+import { finishKept } from '@/api/kept'
 import { getPantry } from '@/api/pantry'
 import {
   addGroceryItem,
@@ -24,12 +25,16 @@ import { Ticket } from '@/components/primitives/Ticket'
 import { AddGroceryItemForm } from '@/components/grocery/AddGroceryItemForm'
 import { GroceryItemRow } from '@/components/grocery/GroceryItemRow'
 import { GrocerySuggestions } from '@/components/grocery/GrocerySuggestions'
+import { KeptCard } from '@/components/kept/KeptCard'
+import { CookThis } from '@/components/recommend/result/CookThis'
 import { Button } from '@/components/primitives/Button'
 import { PLAN_SHARED_LINE } from '@/lib/browserProfile'
 import { stockPlanFor, toConfirmItem, type StockDraft } from '@/lib/groceryStock'
 import { groceryLineText } from '@/lib/groceryText'
+import { useKept } from '@/lib/useKept'
 import { daysBetween, formatDay, todayIn } from '@/lib/planDates'
 import { clientTimezone } from '@/lib/timezone'
+import type { CookResponse } from '@/types/cook'
 import type {
   GroceryList as GroceryListType,
   GroceryListItem,
@@ -58,6 +63,9 @@ export function GroceryList() {
   const [pantry, setPantry] = useState<Map<string, PantryItem>>(new Map())
   const [confirmingStock, setConfirmingStock] = useState(false)
   const [stockMessage, setStockMessage] = useState<string | null>(null)
+  const kept = useKept()
+  const [keptCooked, setKeptCooked] = useState<CookResponse | null>(null)
+  const [keptDropNote, setKeptDropNote] = useState<string | null>(null)
   const undoTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
 
   /** Shows the Undo bar for UNDO_SECONDS. Only the latest removal can be undone: a new one replaces it. */
@@ -242,6 +250,7 @@ export function GroceryList() {
     setStockMessage(null)
     void refreshPantry()
     void refreshSuggestions()
+    void kept.refresh()
   }
 
   /** Every ticked line that can be added as it stands, in one go (after the user has confirmed the list of them). */
@@ -267,6 +276,7 @@ export function GroceryList() {
       )
       void refreshPantry()
       void refreshSuggestions()
+      void kept.refresh()
     } catch (err) {
       setTickError(err instanceof ApiError ? err.message : 'Could not add those to the pantry.')
     } finally {
@@ -301,6 +311,45 @@ export function GroceryList() {
       <section className="rounded-sm bg-paper-raised p-8">
         <h1 className="text-title text-ink-900">Grocery List</h1>
         <div className="mt-6 flex flex-col gap-6">
+          {kept.status?.kept && (
+            <div>
+              <KeptCard
+                status={kept.status}
+                showCook
+                showRecipeToggle
+                onChanged={() => {
+                  void kept.refresh()
+                  void load()
+                }}
+                onDropped={(removed) => {
+                  setKeptDropNote(
+                    `Dropped. ${removed.length} item${removed.length === 1 ? '' : 's'} nothing had been bought for left this list.`,
+                  )
+                  void kept.refresh()
+                  void load()
+                }}
+                onCooked={(receipt) => {
+                  setKeptCooked(receipt)
+                  void finishKept().finally(() => {
+                    void kept.refresh()
+                    void load()
+                  })
+                }}
+              />
+            </div>
+          )}
+          {keptCooked && kept.status?.kept == null && (
+            <div>
+              <Ticket padding="compact">
+                <CookThis recipeId="" defaultServings={1} cuisine={null} cooked={keptCooked} />
+              </Ticket>
+            </div>
+          )}
+          {keptDropNote && (
+            <p className="mt-4 text-label text-steel-400" data-testid="kept-drop-note">
+              {keptDropNote}
+            </p>
+          )}
           <GrocerySuggestions
             suggestions={suggestions}
             onAdd={(name) => void handleSuggestionAdd(name)}
@@ -333,6 +382,46 @@ export function GroceryList() {
       <h1 className="text-title text-ink-900">Grocery List</h1>
 
       {list.plan && <PlanHeader plan={list.plan} />}
+      {kept.status?.kept && (
+        <div className="mt-6">
+          <KeptCard
+            status={kept.status}
+            showCook
+            showRecipeToggle
+            onChanged={() => {
+              void kept.refresh()
+              void load()
+            }}
+            onDropped={(removed) => {
+              setKeptDropNote(
+                `Dropped. ${removed.length} item${removed.length === 1 ? '' : 's'} nothing had been bought for left this list.`,
+              )
+              void kept.refresh()
+              void load()
+            }}
+            onCooked={(receipt) => {
+              setKeptCooked(receipt)
+              void finishKept().finally(() => {
+                void kept.refresh()
+                void load()
+              })
+            }}
+          />
+        </div>
+      )}
+      {keptCooked && kept.status?.kept == null && (
+        <div className="mt-6">
+          <Ticket padding="compact">
+            <CookThis recipeId="" defaultServings={1} cuisine={null} cooked={keptCooked} />
+          </Ticket>
+        </div>
+      )}
+      {keptDropNote && (
+        <p className="mt-4 text-label text-steel-400" data-testid="kept-drop-note">
+          {keptDropNote}
+        </p>
+      )}
+
       {tickError && (
         <p role="alert" className="mt-4 text-label text-signal-negative">
           {tickError}

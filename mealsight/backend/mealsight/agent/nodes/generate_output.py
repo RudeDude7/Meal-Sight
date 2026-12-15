@@ -345,6 +345,7 @@ async def _build_unavailable_response(
 ) -> dict[str, Any]:
     messages: list[str] = []
     grocery_list: dict[str, Any] | None = None
+    closest_recipe: dict[str, Any] | None = None
     try:
         matched_recipes = state.get("matched_recipes") or []
         if matched_recipes:
@@ -357,6 +358,11 @@ async def _build_unavailable_response(
             )
             if grocery_list:
                 messages.append(f"[{NODE_NAME}] Built a grocery list for the closest option.")
+                closest_recipe = {
+                    "recipe_id": str(closest.get("recipe_id", "")),
+                    "name": closest.get("name", "closest option"),
+                    "match_score": closest.get("match_score"),
+                }
     except Exception:
         logger.error("generate_output_unavailable_path_failed", exc_info=True)
 
@@ -366,6 +372,8 @@ async def _build_unavailable_response(
     update: dict[str, Any] = {"final_response": final_response, "stream_messages": messages}
     if grocery_list:
         update["grocery_list"] = grocery_list
+    if closest_recipe:
+        update["closest_recipe"] = closest_recipe
     return update
 
 

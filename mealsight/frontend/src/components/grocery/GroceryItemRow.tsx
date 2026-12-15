@@ -168,7 +168,11 @@ export function GroceryItemRow({
             {text}
           </span>
           <span className="text-label text-steel-400">
-            {item.manual ? 'added by you' : item.importance}
+            {item.manual
+              ? 'added by you'
+              : item.for_kept
+                ? 'for your kept recipe'
+                : item.importance}
           </span>
         </div>
         {item.needed_on && item.needed_on.length > 0 ? (

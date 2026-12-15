@@ -86,6 +86,18 @@ CREATE TABLE IF NOT EXISTS grocery_dismissed (
     dismissed_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
 );
 
+-- The recommendation the user is working toward: at most one row (id 1), shared like the grocery list it feeds.
+-- See mealsight.pantry.grocery_kept.
+CREATE TABLE IF NOT EXISTS kept_recommendation (
+    id INTEGER PRIMARY KEY CHECK (id = 1),
+    session_id TEXT NOT NULL,
+    recipe_id TEXT NOT NULL,
+    recipe_name TEXT NOT NULL,
+    servings INTEGER,
+    kept_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    item_names TEXT NOT NULL
+);
+
 CREATE TABLE IF NOT EXISTS consumption_log (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     item_name TEXT NOT NULL,

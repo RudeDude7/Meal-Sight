@@ -51,6 +51,10 @@ from mealsight.pantry.grocery_edit import add_grocery_item as _add_grocery_item
 from mealsight.pantry.grocery_edit import edit_grocery_item as _edit_grocery_item
 from mealsight.pantry.grocery_edit import remove_grocery_items as _remove_grocery_items
 from mealsight.pantry.grocery_edit import restore_grocery_items as _restore_grocery_items
+from mealsight.pantry.grocery_kept import drop_kept as _drop_kept
+from mealsight.pantry.grocery_kept import finish_kept as _finish_kept
+from mealsight.pantry.grocery_kept import get_kept as _get_kept
+from mealsight.pantry.grocery_kept import keep_recommendation as _keep_recommendation
 from mealsight.pantry.grocery_suggest import dismiss_suggestions as _dismiss_suggestions
 from mealsight.pantry.grocery_suggest import grocery_suggestions as _grocery_suggestions
 from mealsight.pantry.grocery_suggest import stock_grocery_items as _stock_grocery_items
@@ -59,6 +63,7 @@ from mealsight.pantry.models import (
     GroceryListItem,
     GroceryListSection,
     GroceryPlanInfo,
+    KeptRecommendation,
     PantryItemInput,
     RecipeMissingIngredients,
     RemovalItemInput,
@@ -524,6 +529,61 @@ async def stock_grocery_items(
         return _grocery_edit_error(exc)
     except Exception:
         logger.error("stock_grocery_items_failed", exc_info=True, list_id=list_id)
+        return internal_error()
+
+
+@mcp.tool
+async def keep_recommendation(
+    info: KeptRecommendation, sections: list[GroceryListSection], replace: bool = False
+) -> dict[str, Any]:
+    """Keeps a recommendation: records it as the one the user is working toward and adds its missing items
+    (sections, the recommendation's own grocery list) to the active grocery list, tagged for_kept. A confirmed
+    meal plan keeps owning the list; the items join it. Another kept recommendation is a conflict unless
+    replace is true (its unbought items then leave the list). Returns {"kept", "list"}."""
+    try:
+        saved, kept = await _keep_recommendation(info, sections, replace, pantry_db=get_pantry_db())
+        return {"kept": kept.model_dump(mode="json"), "list": grocery_list_to_dict(saved)}
+    except PantryEditError as exc:
+        return _grocery_edit_error(exc)
+    except Exception:
+        logger.error("keep_recommendation_failed", exc_info=True)
+        return internal_error()
+
+
+@mcp.tool
+async def get_kept_recommendation() -> dict[str, Any]:
+    """The recommendation being worked toward, or {"kept": null}."""
+    try:
+        kept = await _get_kept(get_pantry_db())
+        return {"kept": kept.model_dump(mode="json") if kept else None}
+    except Exception:
+        logger.error("get_kept_recommendation_failed", exc_info=True)
+        return internal_error()
+
+
+@mcp.tool
+async def drop_kept_recommendation(remove_unbought: bool = True) -> dict[str, Any]:
+    """Drops the kept recommendation on purpose. Its items nothing was bought for leave the list (returned as
+    "removed"); bought ones stay. Returns {"list", "removed"}."""
+    try:
+        saved, gone = await _drop_kept(remove_unbought, pantry_db=get_pantry_db())
+        return {
+            "list": grocery_list_to_dict(saved) if saved else None,
+            "removed": [i.model_dump(mode="json") for i in gone],
+        }
+    except Exception:
+        logger.error("drop_kept_recommendation_failed", exc_info=True)
+        return internal_error()
+
+
+@mcp.tool
+async def finish_kept_recommendation() -> dict[str, Any]:
+    """The kept recipe was cooked: the commitment is done. Its lines stay on the list, no longer its own."""
+    try:
+        saved = await _finish_kept(pantry_db=get_pantry_db())
+        return {"list": grocery_list_to_dict(saved) if saved else None}
+    except Exception:
+        logger.error("finish_kept_recommendation_failed", exc_info=True)
         return internal_error()
 
 

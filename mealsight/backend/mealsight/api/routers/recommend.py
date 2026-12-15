@@ -67,6 +67,7 @@ _RESULT_FIELDS = (
     "top_recommendation",
     "scaled_recipe",
     "grocery_list",
+    "closest_recipe",
     "nutrition_info",
     "processing_trace",
     "stream_messages",

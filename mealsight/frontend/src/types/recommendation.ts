@@ -151,6 +151,8 @@ export interface RecommendationResult {
   top_recommendation?: TopRecommendation
   scaled_recipe?: ScaledRecipe
   grocery_list?: GroceryList
+  /** Only on a run that found nothing cookable: the closest recipe, the one the grocery list is for. */
+  closest_recipe?: { recipe_id: string; name: string; match_score?: number | null }
   nutrition_info?: NutritionResult
   processing_trace?: ProcessingTraceEntry[]
   stream_messages?: string[]

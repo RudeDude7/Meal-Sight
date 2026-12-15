@@ -414,11 +414,12 @@ def carry_forward(
 ) -> list[GroceryListSection]:
     """The new generated list, with what the user did to the old one kept.
 
-    A line the user added or edited by hand (manual) comes across with its tick. If the new list also needs
+    A line the user added or edited by hand (manual), or that keeping a recommendation put there, comes across
+    with its tick. If the new list also needs
     that ingredient, the user's line wins and takes the generated line's reasons (needed_for, needed_on); two
     lines for one name would break ticking by name. A generated line the user removed (`dismissed`) stays off.
     """
-    mine = {i.name: i for section in old or () for i in section.items if i.manual}
+    mine = {i.name: i for section in old or () for i in section.items if i.manual or i.for_kept}
     items: list[GroceryListItem] = []
     for section in new:
         for item in section.items:

@@ -5,6 +5,10 @@ import { getPantry } from '@/api/pantry'
 import { getRecipe } from '@/api/recipes'
 import { postRecommend } from '@/api/recommend'
 import { ApiError } from '@/api/client'
+import { finishKept } from '@/api/kept'
+import { CookThis } from '@/components/recommend/result/CookThis'
+import { KeepRecommendation } from '@/components/kept/KeepRecommendation'
+import { KeptCard } from '@/components/kept/KeptCard'
 import { Button } from '@/components/primitives/Button'
 import { DemoNotice } from '@/components/recommend/DemoNotice'
 import { Onboarding } from '@/components/onboarding/Onboarding'
@@ -15,6 +19,8 @@ import { RecommendationResultView } from '@/components/recommend/result/Recommen
 import { TextInput } from '@/components/recommend/TextInput'
 import { VoiceInput } from '@/components/recommend/VoiceInput'
 import { useWebSocket } from '@/hooks/useWebSocket'
+import { keepRequestFor } from '@/lib/kept'
+import { useKept } from '@/lib/useKept'
 import { useBackendStatus } from '@/lib/backendStatusContext'
 import { profileToRequestField } from '@/lib/browserProfile'
 import { useBrowserProfile } from '@/lib/browserProfileContext'
@@ -88,6 +94,10 @@ export function Home() {
     recipeGone: boolean
   } | null>(null)
   const runRef = useRef<StoredRun | null>(restored)
+  // The recommendation being worked toward (shared on the server), which may or may not be the one on screen.
+  const kept = useKept()
+  const [keptCooked, setKeptCooked] = useState<CookResponse | null>(null)
+  const [dropNote, setDropNote] = useState<string | null>(null)
 
   const ws = useWebSocket(appState !== 'idle' && live ? sessionId : null)
   const backend = useBackendStatus()
@@ -253,8 +263,43 @@ export function Home() {
     return <Onboarding />
   }
 
+  const isKeptRun = kept.status?.kept?.session_id === sessionId && sessionId !== null
+  const keepOffer =
+    appState === 'complete' && result && sessionId && !isKeptRun
+      ? keepRequestFor(result, sessionId)
+      : null
+
   return (
     <div className="flex flex-col gap-6">
+      {kept.status?.kept && (
+        <KeptCard
+          status={kept.status}
+          // The recommendation on screen has its own Cook and its own recipe when it is the kept one.
+          showCook={!(isKeptRun && appState === 'complete' && recommendationAvailable)}
+          showRecipeToggle={!(isKeptRun && appState === 'complete')}
+          onChanged={() => void kept.refresh()}
+          onDropped={(removed) => {
+            setDropNote(
+              `Dropped. ${removed.length} item${removed.length === 1 ? '' : 's'} nothing had been bought for left your grocery list.`,
+            )
+            void kept.refresh()
+          }}
+          onCooked={(receipt) => {
+            setKeptCooked(receipt)
+            void finishKept().finally(() => void kept.refresh())
+          }}
+        />
+      )}
+      {keptCooked && kept.status?.kept == null && (
+        <Ticket padding="compact">
+          <CookThis recipeId="" defaultServings={1} cuisine={null} cooked={keptCooked} />
+        </Ticket>
+      )}
+      {dropNote && (
+        <p className="text-label text-steel-400" data-testid="kept-drop-note">
+          {dropNote}
+        </p>
+      )}
       {showInputs && (
         <section className="rounded-sm bg-paper-raised p-6">
           <h1 className="text-title text-ink-900">What's for dinner?</h1>
@@ -370,6 +415,20 @@ export function Home() {
             </div>
           )}
 
+          {keepOffer && !recheck?.recipeGone && sessionId && (
+            <div className="mt-4">
+              <KeepRecommendation
+                result={result as NonNullable<typeof result>}
+                sessionId={sessionId}
+                current={kept.status}
+                onKept={() => {
+                  setDropNote(null)
+                  void kept.refresh()
+                }}
+              />
+            </div>
+          )}
+
           {appState === 'complete' && result && !recheck?.recipeGone && (
             <div className="mt-4">
               <RecommendationResultView
@@ -379,6 +438,8 @@ export function Home() {
                 onCooked={(response) => {
                   setCookedReceipt(response)
                   if (runRef.current) remember({ ...runRef.current, cooked: response })
+                  // Cooking the kept recipe fulfils the commitment.
+                  if (isKeptRun) void finishKept().finally(() => void kept.refresh())
                 }}
               />
             </div>

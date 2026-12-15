@@ -246,6 +246,9 @@ class GroceryListItem(BaseModel):
     # mealsight.pantry.quantity_display. `quantities` stays the exact totals; this is only how they read.
     # None for a line with no stated amount, and for a list saved before this field existed.
     quantity_text: str | None = None
+    # True for a line the user added or edited by hand. Such a line is theirs: it survives a plan replacing
+    # the list (see mealsight.pantry.grocery.carry_forward), and the plan never overwrites it.
+    manual: bool = False
 
 
 class GroceryListSection(BaseModel):
@@ -266,6 +269,9 @@ class GroceryPlanInfo(BaseModel):
     end_date: str
     day_count: int
     recipes: list[str] = Field(default_factory=list)
+    # Lines the plan needs that the user removed from the list: they stay off it when the plan is edited, and
+    # come back only if the user restores or re-adds them. Set by the list, never sent by the plan page.
+    dismissed: list[str] = Field(default_factory=list)
 
 
 class GroceryList(BaseModel):

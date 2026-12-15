@@ -47,8 +47,13 @@ from mealsight.pantry import save_plan_grocery_list as _save_plan_grocery_list
 from mealsight.pantry import set_grocery_item_checked as _set_grocery_item_checked
 from mealsight.pantry import update_pantry as _update_pantry
 from mealsight.pantry.expiry import ExpiryInputError, resolve_timezone, today_in
+from mealsight.pantry.grocery_edit import add_grocery_item as _add_grocery_item
+from mealsight.pantry.grocery_edit import edit_grocery_item as _edit_grocery_item
+from mealsight.pantry.grocery_edit import remove_grocery_items as _remove_grocery_items
+from mealsight.pantry.grocery_edit import restore_grocery_items as _restore_grocery_items
 from mealsight.pantry.models import (
     FreshnessFilter,
+    GroceryListItem,
     GroceryListSection,
     GroceryPlanInfo,
     PantryItemInput,
@@ -386,6 +391,81 @@ async def set_grocery_item_checked(list_id: int, item_name: str, checked: bool =
         return grocery_list_to_dict(result)
     except Exception:
         logger.error("set_grocery_item_checked_failed", exc_info=True, list_id=list_id)
+        return internal_error()
+
+
+def _grocery_edit_error(exc: PantryEditError) -> dict[str, Any]:
+    if exc.code == "not_found":
+        return not_found_error("grocery_item", exc.parameter or "item")
+    if exc.code == "conflict":
+        return conflict_error(exc.message)
+    return validation_error(exc.parameter or "item", exc.message)
+
+
+@mcp.tool
+async def add_grocery_item(
+    name: str, quantity: float | None = None, unit: str | None = None
+) -> dict[str, Any]:
+    """Adds one item by hand to the active grocery list (starting a list if there is none). The store section
+    is worked out from the name the way the pantry works out an item's category; quantity and unit are
+    optional. A name already on the list is a conflict. The item is marked manual: a meal plan replacing or
+    editing the list keeps it. Returns the whole list, same shape as get_grocery_list."""
+    try:
+        return grocery_list_to_dict(await _add_grocery_item(name, quantity, unit, pantry_db=get_pantry_db()))
+    except PantryEditError as exc:
+        return _grocery_edit_error(exc)
+    except Exception:
+        logger.error("add_grocery_item_failed", exc_info=True)
+        return internal_error()
+
+
+@mcp.tool
+async def edit_grocery_item(list_id: int, item_name: str, changes: dict[str, Any]) -> dict[str, Any]:
+    """Changes one item on a grocery list. changes may hold name, quantity and/or unit; a key present with
+    null clears that field. The item becomes manual (a plan will not overwrite it) and moves to the right
+    section if a rename changes it. Returns the whole list."""
+    try:
+        result = await _edit_grocery_item(list_id, item_name, changes, pantry_db=get_pantry_db())
+        return grocery_list_to_dict(result)
+    except PantryEditError as exc:
+        return _grocery_edit_error(exc)
+    except Exception:
+        logger.error("edit_grocery_item_failed", exc_info=True, list_id=list_id)
+        return internal_error()
+
+
+@mcp.tool
+async def remove_grocery_items(
+    list_id: int, item_names: list[str] | None = None, checked_only: bool = False
+) -> dict[str, Any]:
+    """Removes the named items from a grocery list, or every ticked item with checked_only. Returns
+    {"list": the whole list, "removed": the items exactly as they were}: pass "removed" to
+    restore_grocery_items to undo."""
+    try:
+        saved, gone = await _remove_grocery_items(
+            list_id, item_names, checked_only, pantry_db=get_pantry_db()
+        )
+        return {
+            "list": grocery_list_to_dict(saved),
+            "removed": [item.model_dump(mode="json") for item in gone],
+        }
+    except PantryEditError as exc:
+        return _grocery_edit_error(exc)
+    except Exception:
+        logger.error("remove_grocery_items_failed", exc_info=True, list_id=list_id)
+        return internal_error()
+
+
+@mcp.tool
+async def restore_grocery_items(list_id: int, items: list[GroceryListItem]) -> dict[str, Any]:
+    """Puts removed items back on a grocery list, with their tick and section as they were (the undo of
+    remove_grocery_items). An item already back on the list is left alone. Returns the whole list."""
+    try:
+        return grocery_list_to_dict(await _restore_grocery_items(list_id, items, pantry_db=get_pantry_db()))
+    except PantryEditError as exc:
+        return _grocery_edit_error(exc)
+    except Exception:
+        logger.error("restore_grocery_items_failed", exc_info=True, list_id=list_id)
         return internal_error()
 
 

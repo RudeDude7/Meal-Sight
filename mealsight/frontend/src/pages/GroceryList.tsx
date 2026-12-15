@@ -1,7 +1,15 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 
 import { ApiError } from '@/api/client'
-import { getGroceryList, setItemChecked } from '@/api/grocery'
+import {
+  addGroceryItem,
+  editGroceryItem,
+  getGroceryList,
+  removeGroceryItems,
+  restoreGroceryItems,
+  setItemChecked,
+  type GroceryItemChanges,
+} from '@/api/grocery'
 import { PageError } from '@/components/common/PageError'
 import { PageLoading } from '@/components/common/PageLoading'
 import { Link } from 'react-router-dom'
@@ -9,11 +17,21 @@ import { Link } from 'react-router-dom'
 import { EmptyState } from '@/components/primitives/EmptyState'
 import { Stamp } from '@/components/primitives/Stamp'
 import { Ticket } from '@/components/primitives/Ticket'
+import { AddGroceryItemForm } from '@/components/grocery/AddGroceryItemForm'
 import { GroceryItemRow } from '@/components/grocery/GroceryItemRow'
+import { Button } from '@/components/primitives/Button'
 import { PLAN_SHARED_LINE } from '@/lib/browserProfile'
 import { daysBetween, formatDay, todayIn } from '@/lib/planDates'
 import { clientTimezone } from '@/lib/timezone'
-import type { GroceryList as GroceryListType } from '@/types/pantry'
+import type { GroceryList as GroceryListType, GroceryListItem } from '@/types/pantry'
+
+/** How long an Undo stays available after a removal. */
+export const UNDO_SECONDS = 15
+
+interface Undo {
+  label: string
+  items: GroceryListItem[]
+}
 
 export function GroceryList() {
   const [list, setList] = useState<GroceryListType | null>(null)
@@ -21,6 +39,23 @@ export function GroceryList() {
   const [error, setError] = useState<string | null>(null)
   const [loading, setLoading] = useState(true)
   const [tickError, setTickError] = useState<string | null>(null)
+  const [undo, setUndo] = useState<Undo | null>(null)
+  const [confirmingClear, setConfirmingClear] = useState(false)
+  const [busy, setBusy] = useState(false)
+  const undoTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
+
+  /** Shows the Undo bar for UNDO_SECONDS. Only the latest removal can be undone: a new one replaces it. */
+  function offerUndo(next: Undo): void {
+    if (undoTimer.current) clearTimeout(undoTimer.current)
+    setUndo(next)
+    undoTimer.current = setTimeout(() => setUndo(null), UNDO_SECONDS * 1000)
+  }
+  useEffect(
+    () => () => {
+      if (undoTimer.current) clearTimeout(undoTimer.current)
+    },
+    [],
+  )
 
   const load = useCallback(async () => {
     setLoading(true)
@@ -73,6 +108,63 @@ export function GroceryList() {
     }
   }
 
+  async function handleAdd(
+    name: string,
+    quantity: number | null,
+    unit: string | null,
+  ): Promise<void> {
+    setList(await addGroceryItem(name, quantity, unit))
+    setNotFound(false)
+  }
+
+  async function handleEdit(item: GroceryListItem, changes: GroceryItemChanges): Promise<void> {
+    if (!list) return
+    setList(await editGroceryItem(list.id, item.name, changes))
+  }
+
+  async function handleRemove(item: GroceryListItem): Promise<void> {
+    if (!list) return
+    setTickError(null)
+    try {
+      const result = await removeGroceryItems(list.id, { itemNames: [item.name] })
+      setList(result.list)
+      offerUndo({ label: `Removed ${item.name}.`, items: result.removed })
+    } catch (err) {
+      setTickError(err instanceof ApiError ? err.message : 'Could not remove that.')
+    }
+  }
+
+  async function handleClearCompleted(): Promise<void> {
+    if (!list) return
+    setBusy(true)
+    setTickError(null)
+    try {
+      const result = await removeGroceryItems(list.id, { checkedOnly: true })
+      setList(result.list)
+      setConfirmingClear(false)
+      const n = result.removed.length
+      offerUndo({ label: `Cleared ${n} ticked item${n === 1 ? '' : 's'}.`, items: result.removed })
+    } catch (err) {
+      setTickError(err instanceof ApiError ? err.message : 'Could not clear the ticked items.')
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  async function handleUndo(): Promise<void> {
+    if (!list || !undo) return
+    setBusy(true)
+    try {
+      setList(await restoreGroceryItems(list.id, undo.items))
+      if (undoTimer.current) clearTimeout(undoTimer.current)
+      setUndo(null)
+    } catch (err) {
+      setTickError(err instanceof ApiError ? err.message : 'Could not undo that.')
+    } finally {
+      setBusy(false)
+    }
+  }
+
   if (loading && list === null && !notFound) {
     return (
       <section className="rounded-sm bg-paper-raised p-8">
@@ -99,15 +191,23 @@ export function GroceryList() {
     return (
       <section className="rounded-sm bg-paper-raised p-8">
         <h1 className="text-title text-ink-900">Grocery List</h1>
-        <div className="mt-6">
+        <div className="mt-6 flex flex-col gap-6">
+          <AddGroceryItemForm onAdd={handleAdd} />
           <EmptyState
             illustration="list-pad"
-            message="Nothing on your grocery list yet — a list is generated automatically when a recommendation finds ingredients you're missing."
+            message="Nothing on your grocery list yet. Add what you need above, or a recommendation or meal plan will fill it in."
           />
         </div>
+        {undo && <UndoBar undo={undo} busy={busy} onUndo={() => void handleUndo()} />}
       </section>
     )
   }
+
+  // Ticked items leave the main list for the basket group, so the list shortens as the shopping gets done.
+  const toBuy = list.sections
+    .map((sec) => ({ ...sec, items: sec.items.filter((i) => !i.checked) }))
+    .filter((sec) => sec.items.length > 0)
+  const inBasket = list.sections.flatMap((sec) => sec.items.filter((i) => i.checked))
 
   return (
     <section className="rounded-sm bg-paper-raised p-8">
@@ -120,13 +220,26 @@ export function GroceryList() {
         </p>
       )}
 
+      {undo && <UndoBar undo={undo} busy={busy} onUndo={() => void handleUndo()} />}
+
+      <div className="mt-6">
+        <AddGroceryItemForm onAdd={handleAdd} />
+      </div>
+
       <div className="mt-6 flex flex-col gap-6">
         {list.sections.length === 0 && (
           <p className="text-body-lg text-ink-600">
-            Nothing to buy: your pantry covers every planned day.
+            {list.plan
+              ? 'Nothing to buy: your pantry covers every planned day.'
+              : 'Nothing on the list.'}
           </p>
         )}
-        {list.sections.map((section) => (
+        {list.sections.length > 0 && toBuy.length === 0 && (
+          <p className="text-body-lg text-ink-600" data-testid="all-in-basket">
+            Everything is in the basket.
+          </p>
+        )}
+        {toBuy.map((section) => (
           <Ticket key={section.section}>
             <h2 className="text-heading capitalize text-ink-900">{section.section}</h2>
             <ul className="mt-2 flex flex-col divide-y divide-ink-900/10">
@@ -134,15 +247,85 @@ export function GroceryList() {
                 <GroceryItemRow
                   key={item.name}
                   item={item}
-                  checked={item.checked}
+                  checked={false}
                   onToggle={() => void toggleChecked(item.name)}
+                  onEdit={handleEdit}
+                  onRemove={(removed) => void handleRemove(removed)}
                 />
               ))}
             </ul>
           </Ticket>
         ))}
+
+        {inBasket.length > 0 && (
+          <Ticket padding="compact">
+            <details data-testid="in-basket">
+              <summary className="cursor-pointer text-heading text-ink-900">
+                In the basket ({inBasket.length})
+              </summary>
+              <ul className="mt-2 flex flex-col divide-y divide-ink-900/10">
+                {inBasket.map((item) => (
+                  <GroceryItemRow
+                    key={item.name}
+                    item={item}
+                    checked
+                    onToggle={() => void toggleChecked(item.name)}
+                    onEdit={handleEdit}
+                    onRemove={(removed) => void handleRemove(removed)}
+                  />
+                ))}
+              </ul>
+            </details>
+            <div className="mt-3 flex flex-wrap items-center gap-2" data-testid="clear-completed">
+              {!confirmingClear ? (
+                <Button
+                  variant="secondary"
+                  onClick={() => setConfirmingClear(true)}
+                  disabled={busy}
+                >
+                  Clear completed ({inBasket.length})
+                </Button>
+              ) : (
+                <>
+                  <span className="text-label text-ink-600">
+                    Remove the {inBasket.length} ticked item{inBasket.length === 1 ? '' : 's'} from
+                    the list?
+                  </span>
+                  <Button
+                    variant="secondary"
+                    className="border-signal-negative text-signal-negative hover:bg-signal-negative/10"
+                    onClick={() => void handleClearCompleted()}
+                    disabled={busy}
+                  >
+                    {busy ? 'Removing…' : `Yes, remove ${inBasket.length}`}
+                  </Button>
+                  <Button variant="ghost" onClick={() => setConfirmingClear(false)} disabled={busy}>
+                    Cancel
+                  </Button>
+                </>
+              )}
+            </div>
+          </Ticket>
+        )}
       </div>
     </section>
+  )
+}
+
+/** The way back from a removal: just under the title, so it is on screen where the removal happened. */
+function UndoBar({ undo, busy, onUndo }: { undo: Undo; busy: boolean; onUndo: () => void }) {
+  return (
+    <div className="sticky top-16 z-10 mt-4" role="status" data-testid="undo-bar">
+      <Ticket padding="compact">
+        <div className="flex flex-wrap items-center gap-3">
+          <p className="text-body-lg text-ink-900">{undo.label}</p>
+          <Button variant="secondary" onClick={onUndo} disabled={busy}>
+            Undo
+          </Button>
+          <span className="text-label text-steel-400">Available for {UNDO_SECONDS} seconds.</span>
+        </div>
+      </Ticket>
+    </div>
   )
 }
 

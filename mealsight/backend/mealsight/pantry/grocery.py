@@ -12,7 +12,8 @@ from __future__ import annotations
 
 import asyncio
 import json
-from collections.abc import Mapping, Sequence
+import weakref
+from collections.abc import Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 
@@ -214,16 +215,18 @@ async def create_grocery_list(
     if not persist:
         return GroceryList(id=0, status="plan", created_at=datetime.now(UTC), sections=sections)
 
-    items_json = json.dumps([section.model_dump(mode="json") for section in sections])
     # A confirmed meal plan's list is THE grocery list until another plan replaces it: a recommendation's
     # list is kept (status 'recommendation') but does not take its place on the Grocery page.
-    active = await pantry_db.fetch_one(
-        "SELECT plan FROM grocery_lists WHERE status = 'active' ORDER BY id DESC LIMIT 1"
-    )
-    status = "recommendation" if active is not None and active["plan"] else "active"
-    list_id = await pantry_db.execute(
-        "INSERT INTO grocery_lists (status, items) VALUES (?, ?)", (status, items_json)
-    )
+    async with list_write_lock():
+        active = await get_grocery_list(pantry_db=pantry_db)
+        replacing_plan = active is not None and active.plan is not None
+        if not replacing_plan and active is not None:
+            # What the user typed in by hand is not lost to the next recommendation.
+            sections = carry_forward(active.sections, sections)
+        list_id = await pantry_db.execute(
+            "INSERT INTO grocery_lists (status, items) VALUES (?, ?)",
+            ("recommendation" if replacing_plan else "active", _items_json(sections)),
+        )
     row = await pantry_db.fetch_one(
         "SELECT id, status, created_at FROM grocery_lists WHERE id = ?", (list_id,)
     )
@@ -272,7 +275,17 @@ async def get_grocery_list(
 # A tick (or a plan edit) reads the list's JSON, changes it and writes it back. Two at once, as when a user
 # ticks two items quickly, would each read the same list and the second write would undo the first, so they
 # take turns.
-_LIST_WRITE_LOCK = asyncio.Lock()
+_LOCKS: weakref.WeakKeyDictionary[asyncio.AbstractEventLoop, asyncio.Lock] = weakref.WeakKeyDictionary()
+
+
+def list_write_lock() -> asyncio.Lock:
+    """The one lock every write to a grocery list takes. One per event loop (the server has exactly one; a
+    test suite makes a loop per test, and a lock that had waited in one loop cannot be used in another)."""
+    loop = asyncio.get_running_loop()
+    lock = _LOCKS.get(loop)
+    if lock is None:
+        lock = _LOCKS[loop] = asyncio.Lock()
+    return lock
 
 
 async def set_grocery_item_checked(
@@ -285,7 +298,7 @@ async def set_grocery_item_checked(
     """Marks one item on one grocery list checked (or unchecked). Returns
     the updated list, or None if list_id doesn't exist. An item_name not
     actually on the list is a no-op — the list is returned unchanged."""
-    async with _LIST_WRITE_LOCK:
+    async with list_write_lock():
         return await _set_checked(list_id, item_name, checked, pantry_db, synonym_map)
 
 
@@ -341,7 +354,7 @@ async def save_plan_grocery_list(
     Any other active list (another plan, or a recommendation's) is marked 'replaced' and kept, not deleted;
     the new list starts with `checked_names` ticked (what the user had ticked on the plan before confirming).
     """
-    async with _LIST_WRITE_LOCK:
+    async with list_write_lock():
         return await _save_plan_list(plan, sections, checked_names, pantry_db)
 
 
@@ -352,31 +365,80 @@ async def _save_plan_list(
     pantry_db: Database | None,
 ) -> GroceryList:
     pantry_db = pantry_db or get_pantry_db()
-    plan_json = plan.model_dump_json()
     current = await get_grocery_list(pantry_db=pantry_db)
 
     if current is not None and current.plan is not None and current.plan.plan_id == plan.plan_id:
+        # The same plan edited: the user's own lines, ticks and removals all carry over.
+        dismissed = current.plan.dismissed
+        plan = plan.model_copy(update={"dismissed": dismissed})
         ticked = {item.name for section in current.sections for item in section.items if item.checked}
-        merged = _with_checked(sections, ticked)
+        merged = _with_checked(carry_forward(current.sections, sections, dismissed), ticked)
         await pantry_db.execute(
             "UPDATE grocery_lists SET items = ?, plan = ? WHERE id = ?",
-            (_items_json(merged), plan_json, current.id),
+            (_items_json(merged), plan.model_dump_json(), current.id),
         )
         saved = await get_grocery_list(list_id=current.id, pantry_db=pantry_db)
         if saved is None:
             raise RuntimeError(f"grocery_lists row {current.id} vanished immediately after update")
         return saved
 
-    merged = _with_checked(sections, set(checked_names))
+    # Another plan, or a recommendation's list, is replaced: the lines the user typed in by hand come across.
+    merged = _with_checked(carry_forward(current.sections if current else None, sections), set(checked_names))
     await pantry_db.execute("UPDATE grocery_lists SET status = 'replaced' WHERE status = 'active'")
     list_id = await pantry_db.execute(
         "INSERT INTO grocery_lists (status, items, plan) VALUES ('active', ?, ?)",
-        (_items_json(merged), plan_json),
+        (_items_json(merged), plan.model_copy(update={"dismissed": []}).model_dump_json()),
     )
     saved = await get_grocery_list(list_id=list_id, pantry_db=pantry_db)
     if saved is None:
         raise RuntimeError(f"grocery_lists row {list_id} vanished immediately after insert")
     return saved
+
+
+def sort_sections(items: Iterable[GroceryListItem]) -> list[GroceryListSection]:
+    """Items in the fixed store-aisle order, each section sorted by name; empty sections are left out."""
+    by_section: dict[GrocerySection, list[GroceryListItem]] = {}
+    for item in items:
+        by_section.setdefault(item.section, []).append(item)
+    return [
+        GroceryListSection(section=section, items=sorted(by_section[section], key=lambda i: i.name))
+        for section in SECTION_ORDER
+        if section in by_section
+    ]
+
+
+def carry_forward(
+    old: Sequence[GroceryListSection] | None,
+    new: Sequence[GroceryListSection],
+    dismissed: Collection[str] = (),
+) -> list[GroceryListSection]:
+    """The new generated list, with what the user did to the old one kept.
+
+    A line the user added or edited by hand (manual) comes across with its tick. If the new list also needs
+    that ingredient, the user's line wins and takes the generated line's reasons (needed_for, needed_on); two
+    lines for one name would break ticking by name. A generated line the user removed (`dismissed`) stays off.
+    """
+    mine = {i.name: i for section in old or () for i in section.items if i.manual}
+    items: list[GroceryListItem] = []
+    for section in new:
+        for item in section.items:
+            if item.name in dismissed:
+                continue
+            kept = mine.pop(item.name, None)
+            if kept is None:
+                items.append(item)
+            else:
+                items.append(
+                    kept.model_copy(
+                        update={
+                            "needed_for": item.needed_for,
+                            "needed_on": item.needed_on,
+                            "importance": item.importance,
+                        }
+                    )
+                )
+    items.extend(mine.values())
+    return sort_sections(items)
 
 
 def _with_checked(sections: Sequence[GroceryListSection], ticked: set[str]) -> list[GroceryListSection]:

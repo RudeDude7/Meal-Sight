@@ -123,6 +123,8 @@ export interface GroceryListItem {
   needed_on?: string[]
   /** The quantities as a person says them ("2 potatoes"); absent on a list saved before it existed. */
   quantity_text?: string | null
+  /** Added or edited by hand: the user's own line, which a meal plan keeps. */
+  manual?: boolean
   checked: boolean
 }
 
@@ -138,6 +140,8 @@ export interface GroceryPlanInfo {
   end_date: string
   day_count: number
   recipes: string[]
+  /** Plan lines the user removed; they stay off the list when the plan is edited. */
+  dismissed?: string[]
 }
 
 /** A full grocery list, as returned by GET /api/grocery-list. */

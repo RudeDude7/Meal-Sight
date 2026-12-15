@@ -12,7 +12,7 @@ from pydantic import BaseModel, Field
 
 from mealsight.api.dependencies import MCPManagerDep
 from mealsight.api.mcp_proxy import unwrap_mcp_result
-from mealsight.pantry.models import GroceryListSection, GroceryPlanInfo
+from mealsight.pantry.models import GroceryListItem, GroceryListSection, GroceryPlanInfo
 
 router = APIRouter(prefix="/api/grocery-list", tags=["grocery"])
 
@@ -70,5 +70,74 @@ async def check_grocery_item(list_id: int, body: CheckBody, manager: MCPManagerD
         "pantry_manager",
         "set_grocery_item_checked",
         {"list_id": list_id, "item_name": body.item_name, "checked": body.checked},
+    )
+    return unwrap_mcp_result(result)
+
+
+class AddItemBody(BaseModel):
+    name: str = Field(min_length=1, max_length=200)
+    quantity: float | None = Field(default=None, gt=0, le=100000)
+    unit: str | None = Field(default=None, max_length=40)
+
+
+@router.post("/items")
+async def add_item(body: AddItemBody, manager: MCPManagerDep) -> dict[str, Any]:
+    """Adds one item by hand to the active list; its store section is worked out from the name."""
+    result = await manager.call_tool(
+        "pantry_manager",
+        "add_grocery_item",
+        {"name": body.name, "quantity": body.quantity, "unit": body.unit},
+    )
+    return unwrap_mcp_result(result)
+
+
+class EditItemBody(BaseModel):
+    item_name: str = Field(min_length=1, max_length=200)
+    # Only the fields sent are changed; an explicit null clears that field.
+    name: str | None = Field(default=None, min_length=1, max_length=200)
+    quantity: float | None = Field(default=None, gt=0, le=100000)
+    unit: str | None = Field(default=None, max_length=40)
+
+
+@router.patch("/{list_id}/items")
+async def edit_item(list_id: int, body: EditItemBody, manager: MCPManagerDep) -> dict[str, Any]:
+    """Renames an item or changes its quantity or unit (it then counts as the user's own line)."""
+    changes = body.model_dump(include=body.model_fields_set - {"item_name"})
+    result = await manager.call_tool(
+        "pantry_manager",
+        "edit_grocery_item",
+        {"list_id": list_id, "item_name": body.item_name, "changes": changes},
+    )
+    return unwrap_mcp_result(result)
+
+
+class RemoveItemsBody(BaseModel):
+    item_names: list[str] | None = Field(default=None, max_length=300)
+    # Every ticked item ("clear completed").
+    checked_only: bool = False
+
+
+@router.post("/{list_id}/items/remove")
+async def remove_items(list_id: int, body: RemoveItemsBody, manager: MCPManagerDep) -> dict[str, Any]:
+    """Removes items, or every ticked one. The response carries what was removed, for an undo."""
+    result = await manager.call_tool(
+        "pantry_manager",
+        "remove_grocery_items",
+        {"list_id": list_id, "item_names": body.item_names, "checked_only": body.checked_only},
+    )
+    return unwrap_mcp_result(result)
+
+
+class RestoreItemsBody(BaseModel):
+    items: list[GroceryListItem] = Field(max_length=300)
+
+
+@router.post("/{list_id}/items/restore")
+async def restore_items(list_id: int, body: RestoreItemsBody, manager: MCPManagerDep) -> dict[str, Any]:
+    """Puts removed items back (the undo of a remove)."""
+    result = await manager.call_tool(
+        "pantry_manager",
+        "restore_grocery_items",
+        {"list_id": list_id, "items": [item.model_dump(mode="json") for item in body.items]},
     )
     return unwrap_mcp_result(result)

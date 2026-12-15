@@ -908,6 +908,27 @@ Last updated: 2026-12-14 (entries 1-38).
    and the Profile/plan-settings/add-form/photo-review persistence; the first two have unit tests, the rest have none beyond existing capture tests (sessionStorage cleared).
  - Counts: backend 2287 tests, frontend 301. ruff (incl. ../scripts), mypy --strict mealsight eval clean (185 files); build ok. NOT committed.
 
+44. GROCERY LIST BASICS: ADD, BASKET, EDIT, REMOVE, UNDO, CLEAR COMPLETED (2026-12-15)
+ - Before: the page only showed a generated list and ticked it (GET, PUT /plan, POST /{id}/check). No add, edit or delete existed anywhere.
+ - Manual add: POST /api/grocery-list/items -> pantry_manager add_grocery_item. Section from the same resolve_category the pantry uses (milk dairy, carrot produce, chicken
+   breast protein, rice/bread pantry, cumin spices; bread is "pantry" because the resolver maps grain there, not "bakery"). Quantity/unit optional; wording via describe_quantities.
+   Starts a list when none exists. Same canonical name twice = 409 "already on your list". Cap 300 items per list.
+ - Manual vs generated: GroceryListItem.manual; UI says "added by you". Editing a generated line makes it manual (the user's wording wins over the plan's).
+   When a plan replaces the list, manual lines carry over with ticks (carry_forward). If the plan also needs the name, the manual line wins and takes the plan's needed_for/needed_on.
+   A generated plan line the user removes is kept in GroceryPlanInfo.dismissed so editing the plan does not bring it back; undo or re-adding clears it.
+   A recommendation replacing a non-plan list also carries manual lines.
+ - Checked items: collapsed "In the basket (N)" group at the bottom of the page (not per section); ticked lines leave their sections, so the list shortens.
+ - Edit: same inline pattern as PantryItemRow (Edit -> Well with item/quantity/unit, Save/Cancel, only changed fields sent; null clears; rename can move the aisle).
+   PATCH /{id}/items -> edit_grocery_item. Remove is one click, NO confirm: undo replaces the confirm.
+ - Undo: sticky bar under the title, 15 s (UNDO_SECONDS), only the latest removal (a newer one replaces it), restores items with their tick and section (POST /{id}/items/restore).
+   Covers single removals and clear completed. Clear completed = remove_grocery_items(checked_only) behind an inline confirm naming the count ("Remove the 3 ticked items?").
+ - Write serialization: EVERY action reads the list JSON, changes it and writes it back, so all take one lock with ticks and the plan sync. Proof: the same concurrent mix
+   (adds, tick, edit, remove) with the lock disabled lost an update 3 of 3 runs; with it all land. Live: 8 adds + 4 ticks + an edit in parallel all landed.
+   Gotcha: a module-level asyncio.Lock breaks across pytest event loops once it has waited in one (full suite failed); now one lock per running loop (list_write_lock()).
+ - New MCP tools: add_grocery_item, edit_grocery_item, remove_grocery_items, restore_grocery_items (pantry_manager now has 19). New module pantry/grocery_edit.py.
+ - Not handled: if another visitor replaces the list while an undo bar shows, undo restores into the list it was made on by name, skipping names already present.
+ - Counts: backend 2306 tests, frontend 311. ruff (incl. ../scripts), mypy --strict mealsight eval clean (186 files); build ok. NOT committed.
+
 ---------------------------------------------------------------------
 5. WHAT THE RECORDED EVALUATION SCORES DESCRIBE
 ---------------------------------------------------------------------

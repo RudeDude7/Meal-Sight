@@ -1,3 +1,9 @@
+import { useState } from 'react'
+
+import { ApiError } from '@/api/client'
+import type { GroceryItemChanges } from '@/api/grocery'
+import { Button } from '@/components/primitives/Button'
+import { Well } from '@/components/primitives/Well'
 import { groceryLineText } from '@/lib/groceryText'
 import { formatDay } from '@/lib/planDates'
 import type { GroceryListItem } from '@/types/pantry'
@@ -6,10 +12,125 @@ interface GroceryItemRowProps {
   item: GroceryListItem
   checked: boolean
   onToggle: () => void
+  /** Present on the Grocery page: saves a rename or a new quantity or unit. Absent where the list is read-only. */
+  onEdit?: (item: GroceryListItem, changes: GroceryItemChanges) => Promise<void>
+  /** Present on the Grocery page: removes the item (the page offers an undo). */
+  onRemove?: (item: GroceryListItem) => void
 }
 
-export function GroceryItemRow({ item, checked, onToggle }: GroceryItemRowProps) {
+const FIELD =
+  'rounded-sm border border-ink-900/10 bg-paper-raised px-3 py-2 text-body-lg text-ink-900'
+
+/**
+ * One list line. On the Grocery page it also edits in place, the way a pantry row does: Edit turns the row into a
+ * small form (name, quantity, unit) with Save and Cancel, and saves only what changed. Remove is one click, with no
+ * "are you sure": the page puts an Undo up instead, which is the kinder way to be able to take it back.
+ */
+export function GroceryItemRow({ item, checked, onToggle, onEdit, onRemove }: GroceryItemRowProps) {
   const text = groceryLineText(item)
+  const had = item.quantities[0]
+  const [editing, setEditing] = useState(false)
+  const [nameDraft, setNameDraft] = useState(item.name)
+  const [quantityDraft, setQuantityDraft] = useState('')
+  const [unitDraft, setUnitDraft] = useState('')
+  const [saving, setSaving] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+
+  function startEditing(): void {
+    setNameDraft(item.name)
+    setQuantityDraft(had?.quantity != null ? String(had.quantity) : '')
+    setUnitDraft(had?.unit ?? '')
+    setError(null)
+    setEditing(true)
+  }
+
+  async function handleSave(): Promise<void> {
+    if (!onEdit) return
+    const changes: GroceryItemChanges = {}
+    if (nameDraft.trim() === '') {
+      setError('Give the item a name.')
+      return
+    }
+    if (nameDraft.trim().toLowerCase() !== item.name) changes.name = nameDraft.trim()
+    const quantity = quantityDraft.trim() === '' ? null : Number(quantityDraft)
+    if (quantity !== null && (Number.isNaN(quantity) || quantity <= 0)) {
+      setError('The quantity must be more than 0. Leave it blank if you don’t know it.')
+      return
+    }
+    if (quantity !== (had?.quantity ?? null)) changes.quantity = quantity
+    if ((unitDraft.trim() || null) !== (had?.unit ?? null)) changes.unit = unitDraft.trim() || null
+    if (Object.keys(changes).length === 0) {
+      setEditing(false)
+      return
+    }
+    setSaving(true)
+    setError(null)
+    try {
+      await onEdit(item, changes)
+      setEditing(false)
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : 'Could not save this change.')
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  if (editing) {
+    return (
+      <li className="py-2">
+        <Well className="flex flex-col gap-3 p-4">
+          <div className="flex flex-wrap items-end gap-3">
+            <label className="flex flex-col gap-1">
+              <span className="text-label text-ink-600">Item</span>
+              <input
+                type="text"
+                value={nameDraft}
+                onChange={(event) => setNameDraft(event.target.value)}
+                disabled={saving}
+                className={`${FIELD} w-56`}
+                aria-label={`Name for ${item.name}`}
+              />
+            </label>
+            <label className="flex flex-col gap-1">
+              <span className="text-label text-ink-600">Quantity</span>
+              <input
+                type="number"
+                min={0}
+                step="any"
+                value={quantityDraft}
+                onChange={(event) => setQuantityDraft(event.target.value)}
+                placeholder="none"
+                disabled={saving}
+                className={`${FIELD} w-24 font-mono`}
+                aria-label={`Quantity for ${item.name}`}
+              />
+            </label>
+            <label className="flex flex-col gap-1">
+              <span className="text-label text-ink-600">Unit</span>
+              <input
+                type="text"
+                value={unitDraft}
+                onChange={(event) => setUnitDraft(event.target.value)}
+                placeholder="optional"
+                disabled={saving}
+                className={`${FIELD} w-24`}
+                aria-label={`Unit for ${item.name}`}
+              />
+            </label>
+            <div className="flex items-center gap-2">
+              <Button variant="secondary" onClick={() => void handleSave()} disabled={saving}>
+                {saving ? 'Saving…' : 'Save'}
+              </Button>
+              <Button variant="ghost" onClick={() => setEditing(false)} disabled={saving}>
+                Cancel
+              </Button>
+            </div>
+          </div>
+          {error && <p className="text-label text-signal-negative">{error}</p>}
+        </Well>
+      </li>
+    )
+  }
 
   return (
     <li className="flex items-start gap-3 py-2">
@@ -30,7 +151,9 @@ export function GroceryItemRow({ item, checked, onToggle }: GroceryItemRowProps)
           >
             {text}
           </span>
-          <span className="text-label text-steel-400">{item.importance}</span>
+          <span className="text-label text-steel-400">
+            {item.manual ? 'added by you' : item.importance}
+          </span>
         </div>
         {item.needed_on && item.needed_on.length > 0 ? (
           <p className="text-label text-steel-400" data-testid="needed-on">
@@ -48,6 +171,25 @@ export function GroceryItemRow({ item, checked, onToggle }: GroceryItemRowProps)
         )}
         {item.covered_note && <p className="text-label text-signal-info">{item.covered_note}</p>}
       </div>
+      {(onEdit || onRemove) && (
+        <div className="flex shrink-0 items-center">
+          {onEdit && (
+            <Button variant="ghost" onClick={startEditing} aria-label={`Edit ${item.name}`}>
+              Edit
+            </Button>
+          )}
+          {onRemove && (
+            <Button
+              variant="ghost"
+              className="text-signal-negative hover:text-signal-negative"
+              onClick={() => onRemove(item)}
+              aria-label={`Remove ${item.name}`}
+            >
+              Remove
+            </Button>
+          )}
+        </div>
+      )}
     </li>
   )
 }

@@ -13,6 +13,7 @@ import {
   sanitizeStoredPlan,
   saveStoredPlan,
   swapSpecs,
+  planReadiness,
 } from '@/lib/planState'
 import { settingsFromProfile } from '@/lib/planSettings'
 import { EMPTY_PROFILE } from '@/lib/browserProfile'
@@ -318,5 +319,62 @@ describe('storage of cooked days and ticks', () => {
     }
     localStorage.setItem(PLAN_STORAGE_KEY, JSON.stringify(bad))
     expect(Object.keys(loadStoredPlan()?.cooked ?? {})).toEqual(['2'])
+  })
+})
+
+describe('planReadiness', () => {
+  const day = (i: number, state: string, canCook = true): Record<string, unknown> => ({
+    state,
+    day_index: i,
+    date: `2026-12-${15 + i}`,
+    locked: false,
+    can_cook: canCook,
+    recipe_id: `r${i}`,
+    recipe_name: `Recipe ${i}`,
+  })
+  const planOf = (days: Record<string, unknown>[], readiness?: unknown): MealPlanResult =>
+    ({ days, readiness }) as unknown as MealPlanResult
+
+  it('is read off the days: planned days, the ones the pantry can cook, and the ones that need shopping', () => {
+    const plan = planOf([
+      day(0, 'planned'),
+      day(1, 'planned', false),
+      day(2, 'off'),
+      day(3, 'done'),
+      day(4, 'planned'),
+    ])
+    expect(planReadiness(plan)).toEqual({
+      planned_days: 3,
+      cookable_days: 2,
+      needs_shopping_days: [1],
+    })
+  })
+
+  it('follows a change to the days even when the stored block still describes the old plan', () => {
+    const old = { planned_days: 5, cookable_days: 5, needs_shopping_days: [] }
+    const grown = planOf([day(0, 'planned'), day(1, 'planned', false)], old)
+    expect(planReadiness(grown)).toMatchObject({
+      planned_days: 2,
+      cookable_days: 1,
+      needs_shopping_days: [1],
+    })
+  })
+
+  it('passes on the server’s "fewest things to buy" only while it describes the days that need shopping now', () => {
+    const unlock = { steps: [], recipes: 1, cookable_before: 0, cookable_after: 1, complete: true }
+    const same = planOf([day(0, 'planned'), day(1, 'planned', false)], {
+      planned_days: 2,
+      cookable_days: 1,
+      needs_shopping_days: [1],
+      unlock,
+    })
+    expect(planReadiness(same).unlock).toEqual(unlock)
+    const differs = planOf([day(0, 'planned', false), day(1, 'planned')], {
+      planned_days: 2,
+      cookable_days: 1,
+      needs_shopping_days: [1],
+      unlock,
+    })
+    expect(planReadiness(differs).unlock).toBeUndefined()
   })
 })

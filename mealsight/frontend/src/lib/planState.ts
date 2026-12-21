@@ -1,6 +1,6 @@
 import { addDays, daysBetween, formatDay, isIsoDate } from '@/lib/planDates'
 import type { PlanSettings } from '@/lib/planSettings'
-import type { MealPlanDay, MealPlanResult, PlanDaySpec } from '@/types/mealPlan'
+import type { MealPlanDay, MealPlanResult, PlanDaySpec, Readiness } from '@/types/mealPlan'
 import type { GroceryList } from '@/types/pantry'
 
 /** The plan being worked on and not yet confirmed (a draft). */
@@ -311,6 +311,29 @@ export function affectedDays(
 }
 
 // ---- partial plans: choosing the smaller version ---------------------------------------------------------
+
+/**
+ * How much of the plan the pantry can cook, read off the days themselves every time it is needed. It is never stored
+ * or carried over from an earlier answer, so it cannot disagree with the days on screen: a day swapped, removed,
+ * added, cooked or turned into leftovers changes it at once, before any server answer arrives. The server's own
+ * "fewest things to buy" (unlock) describes a particular set of shopping days, so it is passed on only while that
+ * set is still the set on screen.
+ */
+export function planReadiness(plan: MealPlanResult): Readiness {
+  const planned = plan.days.filter((d) => d.state === 'planned')
+  const needs = planned.filter((d) => !d.can_cook).map((d) => d.day_index)
+  const server = plan.readiness
+  const sameShopping =
+    server !== undefined &&
+    server.needs_shopping_days.length === needs.length &&
+    server.needs_shopping_days.every((i, n) => i === needs[n])
+  return {
+    planned_days: planned.length,
+    cookable_days: planned.length - needs.length,
+    needs_shopping_days: needs,
+    ...(sameShopping && server.unlock ? { unlock: server.unlock } : {}),
+  }
+}
 
 /** The days that could not be cooked from the pantry as it is, plus the ones nothing could fill. */
 export function shoppingDays(plan: MealPlanResult): number[] {

@@ -181,7 +181,6 @@ export function MealPlan() {
   const [checking, setChecking] = useState(false)
   const [afterCook, setAfterCook] = useState<{
     date: string
-    fresh: MealPlanResult
     affected: AffectedDay[]
     seconds: number
     daysChecked: number
@@ -303,6 +302,28 @@ export function MealPlan() {
     }
   }
 
+  /**
+   * The ONE way a plan on screen changes. Every mutation (a swap, a pick, a re-roll, a removal, a day added back,
+   * leftovers, "plan only the days I can cook", a cook) asks the server to evaluate the plan's days and adopts its
+   * whole answer here. Nothing derived from the recipe set (the shopping list, what is shared between days, the
+   * weekly nutrition, how much the pantry can cook) is ever edited or carried over locally, so none of it can be
+   * left describing the plan as it was. `released` days stop being locked; `lock` pins a day the user chose.
+   */
+  function adopt(
+    result: MealPlanResult,
+    change: { released?: number[]; lock?: number } = {},
+  ): void {
+    const lockable = new Set(lockableIndices(result))
+    setPlan(result)
+    setAffectedNotes({})
+    setLocks((current) => {
+      const kept = current.filter((i) => lockable.has(i) && !(change.released ?? []).includes(i))
+      return change.lock !== undefined && !kept.includes(change.lock)
+        ? [...kept, change.lock]
+        : kept
+    })
+  }
+
   /** Re-plans with some days settled. On failure the plan on screen is left exactly as it was. */
   async function replan(next: Action, specs: PlanDaySpec[], exclude: string[]): Promise<void> {
     if (!plan) return
@@ -319,14 +340,10 @@ export function MealPlan() {
     try {
       // A swap or re-roll that cannot be done fails and leaves the plan alone: it must not punch a hole in it.
       const result = await request(specs, exclude, plan.days.length, false)
-      const stillLockable = new Set(lockableIndices(result))
-      const released = next.kind === 'regenerate' || next.kind === 'pick' ? [] : [next.index]
-      setPlan(result)
-      setAffectedNotes({})
-      setLocks((current) => {
-        const kept = current.filter((i) => stillLockable.has(i) && !released.includes(i))
-        // A recipe the user chose by hand is locked, so a later re-roll does not undo the choice.
-        return next.kind === 'pick' && !kept.includes(next.index) ? [...kept, next.index] : kept
+      // A recipe the user chose by hand is locked, so a later re-roll does not undo the choice.
+      adopt(result, {
+        released: next.kind === 'regenerate' || next.kind === 'pick' ? [] : [next.index],
+        lock: next.kind === 'pick' ? next.index : undefined,
       })
     } catch (err) {
       if (err instanceof ApiError && err.code === 'plan_unsatisfiable') {
@@ -348,9 +365,10 @@ export function MealPlan() {
   }
 
   /**
-   * A planned day was cooked through the existing /api/cook. The day becomes a cooked one at once; then the LATER days
-   * are re-evaluated against the pantry as the cook left it, and the user is told which ones changed. Nothing else
-   * is rearranged: that is offered, not done.
+   * A planned day was cooked through the existing /api/cook. The day shows as cooked at once; then the whole plan is
+   * evaluated again, with every recipe kept, against the pantry as the cook left it, and that answer is adopted like
+   * any other (so the shopping list, readiness and nutrition no longer count the cooked day). The user is told which
+   * later days it changed. No recipe is ever swapped for them: re-planning those days is offered, not done.
    */
   async function handleCooked(
     index: number,
@@ -374,9 +392,9 @@ export function MealPlan() {
       const fresh = await request(specsFor(marked), undefined, marked.days.length)
       const affected = affectedDays(marked, fresh, index, locks)
       const later = marked.days.filter((d) => d.state === 'planned' && d.day_index > index).length
+      adopt(fresh)
       setAfterCook({
         date: cookedDate,
-        fresh,
         affected,
         seconds: (performance.now() - started) / 1000,
         daysChecked: later,
@@ -393,7 +411,7 @@ export function MealPlan() {
       )
     } catch {
       setError(
-        'That meal was logged and your pantry updated, but the later days could not be re-checked just now.',
+        'That meal was logged and your pantry updated, but the plan could not be re-checked just now, so its shopping list and later days may be out of date.',
       )
     } finally {
       setChecking(false)
@@ -656,7 +674,7 @@ export function MealPlan() {
                   <Button
                     variant="secondary"
                     onClick={() => {
-                      setPlan(drift.fresh)
+                      adopt(drift.fresh)
                       setDrift(null)
                     }}
                   >
@@ -686,11 +704,6 @@ export function MealPlan() {
                 seconds={afterCook.seconds}
                 daysChecked={afterCook.daysChecked}
                 busy={busy}
-                onUpdateList={() => {
-                  setPlan(afterCook.fresh)
-                  setAfterCook(null)
-                  setAffectedNotes({})
-                }}
                 onReplan={replanAffected}
                 onDismiss={() => setAfterCook(null)}
               />

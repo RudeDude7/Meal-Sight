@@ -612,16 +612,18 @@ describe('cooking a planned day', () => {
     expect(button('Re-plan the affected day')).toBeUndefined()
   })
 
-  it('Update the shopping list keeps every recipe and takes the fresh numbers', async () => {
+  it('the fresh numbers are adopted at once, with every recipe kept: there is no list to refresh by hand', async () => {
     await withPlan()
     const fresh = afterCook({ 3: ['egg'] })
     createMealPlan.mockResolvedValueOnce({ ...fresh, total_distinct_ingredients: 9 })
+
     await cookDay(1)
 
-    await click(button('Update the shopping list'))
-
-    expect(document.querySelector('[data-testid="after-cook"]')).toBeNull()
+    expect(button('Update the shopping list')).toBeUndefined()
     expect(document.querySelector('[data-testid="plan-range"]')?.textContent).toContain('9')
+    expect(document.querySelector('[data-testid="after-cook"]')?.textContent).toContain(
+      'The shopping list is up to date.',
+    )
     expect(dayEl(3).textContent).toContain('Recipe r3')
   })
 
@@ -663,7 +665,7 @@ describe('cooking a planned day', () => {
     expect(dayEl(3).textContent).toContain('Recipe r3')
   })
 
-  it('when only locked days broke there is nothing to re-plan, only the list to update', async () => {
+  it('when only locked days broke there is nothing to re-plan', async () => {
     await withPlan()
     await click(button('Lock', dayEl(3)))
     createMealPlan.mockResolvedValueOnce(afterCook({ 3: ['egg'] }))
@@ -671,7 +673,7 @@ describe('cooking a planned day', () => {
     await cookDay(1)
 
     expect(button('Re-plan the affected day')).toBeUndefined()
-    expect(button('Update the shopping list')).toBeDefined()
+    expect(button('Leave the plan as it is')).toBeDefined()
   })
 
   it('a cooked day survives a reload, remembering which server meal it became', async () => {
@@ -757,6 +759,13 @@ const withGrocery = (extra: Partial<GroceryList>): GroceryList => ({
 })
 
 describe('confirming a plan', () => {
+  // The fixture plan is dated Dec 15-19 2026: pin the clock so it is not "past" whenever this suite runs.
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    vi.setSystemTime(new Date('2026-12-14T12:00:00Z'))
+  })
+  afterEach(() => vi.useRealTimers())
+
   async function draft(): Promise<HTMLElement> {
     createMealPlan.mockResolvedValueOnce(FIRST)
     const page = await mount()
@@ -933,5 +942,101 @@ describe('confirming a plan', () => {
     } finally {
       vi.useRealTimers()
     }
+  })
+})
+
+describe('one path: nothing derived from the recipes is left describing the old plan', () => {
+  const needsShopping = (indices: number[]): MealPlanResult['days'] =>
+    FIRST.days.map((d) =>
+      indices.includes(d.day_index)
+        ? ({ ...d, can_cook: false } as MealPlanResult['days'][number])
+        : d,
+    )
+
+  it('the "plan only the days I can cook" option follows the days on screen, not a stored count', async () => {
+    createMealPlan.mockResolvedValueOnce(
+      planOf(needsShopping([4]), {
+        readiness: { planned_days: 5, cookable_days: 4, needs_shopping_days: [4] },
+      }),
+    )
+    const page = await mount()
+    await click(button('Generate plan', page))
+    expect(page.querySelector('[data-testid="shopping-note"]')?.textContent).toContain(
+      '4 of 5 days',
+    )
+
+    // Plan only the days I can cook: the shopping day goes off and the option goes with it.
+    createMealPlan.mockResolvedValueOnce(
+      planOf(
+        FIRST.days.map((d) =>
+          d.day_index === 4
+            ? ({ state: 'off', day_index: 4, date: d.date, locked: false } as const)
+            : d,
+        ),
+        { readiness: { planned_days: 4, cookable_days: 4, needs_shopping_days: [] } },
+      ),
+    )
+    await click(button('Plan only the 4 days I can cook', page))
+    expect(page.querySelector('[data-testid="shopping-note"]')).toBeNull()
+
+    // Add a meal back into that slot, and it is a day that needs shopping: the option is back.
+    createMealPlan.mockResolvedValueOnce(
+      planOf(needsShopping([4]), {
+        readiness: { planned_days: 5, cookable_days: 4, needs_shopping_days: [4] },
+      }),
+    )
+    await click(button('Add a meal back', page))
+    expect(page.querySelector('[data-testid="shopping-note"]')?.textContent).toContain(
+      '4 of 5 days',
+    )
+    expect(button('Plan only the 4 days I can cook', page)).toBeDefined()
+  })
+
+  it('does not trust a readiness block that disagrees with the days (a stored or stale one)', async () => {
+    // The block says everything is cookable; one day on screen is not.
+    createMealPlan.mockResolvedValueOnce(
+      planOf(needsShopping([2]), {
+        readiness: { planned_days: 5, cookable_days: 5, needs_shopping_days: [] },
+      }),
+    )
+    const page = await mount()
+    await click(button('Generate plan', page))
+    expect(page.querySelector('[data-testid="shopping-note"]')?.textContent).toContain(
+      '4 of 5 days',
+    )
+  })
+
+  it('cooking a day updates how many days the pantry can cook, before the server has answered', async () => {
+    createMealPlan.mockResolvedValueOnce(
+      planOf(needsShopping([3]), {
+        readiness: { planned_days: 5, cookable_days: 4, needs_shopping_days: [3] },
+      }),
+    )
+    const page = await mount()
+    await click(button('Generate plan', page))
+    expect(page.querySelector('[data-testid="shopping-note"]')?.textContent).toContain(
+      '4 of 5 days',
+    )
+
+    let release: (plan: MealPlanResult) => void = () => undefined
+    createMealPlan.mockReturnValueOnce(
+      new Promise<MealPlanResult>((resolve) => (release = resolve)),
+    )
+    await click(button('Cook', dayEl(0)))
+    await click(button('Cook This', dayEl(0)))
+
+    // Day 0 is cooked and the answer has not arrived: the note already counts four planned days, not five.
+    expect(page.querySelector('[data-testid="shopping-note"]')?.textContent).toContain(
+      '3 of 4 days',
+    )
+    await act(async () =>
+      release(
+        planOf(
+          needsShopping([3]).map((d) =>
+            d.day_index === 0 ? { ...d, state: 'done' } : d,
+          ) as MealPlanResult['days'],
+        ),
+      ),
+    )
   })
 })

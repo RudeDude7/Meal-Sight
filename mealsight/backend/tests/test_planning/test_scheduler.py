@@ -440,3 +440,29 @@ def test_a_complete_schedule_has_nothing_unfilled_even_when_partial_is_allowed()
 def test_partial_with_no_candidates_at_all_fills_nothing() -> None:
     result = build_schedule([], 3, 3, enable_overlap_bonus=False, allow_partial=True)
     assert result.days == [] and result.unfilled == [0, 1, 2]
+
+
+def test_a_locked_day_steers_the_open_days_toward_sharing_its_shopping() -> None:
+    """Locking keeps more than the card: what the locked day has to buy counts as already committed, so an
+    open day that shares it is rewarded (the overlap bonus), exactly as for a day the scheduler chose."""
+    locked = _candidate(
+        "locked", cuisine="thai", match_score=0.5, can_cook=False, missing_ingredient_names=["saffron"]
+    )
+    shares = _candidate(
+        "shares", cuisine="greek", match_score=0.5, can_cook=False, missing_ingredient_names=["saffron"]
+    )
+    stronger = _candidate(
+        "stronger", cuisine="mexican", match_score=0.6, can_cook=False, missing_ingredient_names=["mace"]
+    )
+
+    steered = build_schedule([shares, stronger], days=2, max_same_protein_per_week=99, fixed={0: locked})
+    # Same locked day, but with nothing to buy: nothing to share, so the better match wins.
+    unsteered = build_schedule(
+        [shares, stronger],
+        days=2,
+        max_same_protein_per_week=99,
+        fixed={0: locked.model_copy(update={"missing_ingredient_names": []})},
+    )
+
+    assert [d.recipe_id for d in steered.days][1] == "shares"
+    assert [d.recipe_id for d in unsteered.days][1] == "stronger"

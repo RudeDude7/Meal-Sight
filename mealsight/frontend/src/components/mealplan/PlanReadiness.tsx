@@ -1,6 +1,7 @@
 import { Button } from '@/components/primitives/Button'
 import { Stamp } from '@/components/primitives/Stamp'
 import { Ticket } from '@/components/primitives/Ticket'
+import { planReadiness } from '@/lib/planState'
 import type { MealPlanResult, Relaxation } from '@/types/mealPlan'
 
 interface PlanReadinessProps {
@@ -22,13 +23,14 @@ const plural = (n: number, word: string): string => `${n} ${word}${n === 1 ? '' 
  */
 export function PlanReadiness({ plan, busy, onRelax, onCookableOnly }: PlanReadinessProps) {
   const unfilled = plan.unfilled_days ?? []
-  const readiness = plan.readiness
+  // Read off the days on screen, not from a stored count: see planReadiness.
+  const readiness = planReadiness(plan)
   const relaxations = plan.relaxations ?? []
-  const shortOnPantry = readiness !== undefined && readiness.cookable_days < readiness.planned_days
+  const shortOnPantry = readiness.cookable_days < readiness.planned_days
   if (unfilled.length === 0 && !shortOnPantry) return null
 
   const requested = plan.days.filter((d) => d.state !== 'off').length
-  const unlock = readiness?.unlock
+  const unlock = readiness.unlock
   const buy = unlock?.steps ?? []
 
   return (
@@ -69,7 +71,7 @@ export function PlanReadiness({ plan, busy, onRelax, onCookableOnly }: PlanReadi
           </div>
         )}
 
-        {shortOnPantry && readiness && (
+        {shortOnPantry && (
           <div data-testid="shopping-note">
             <p className="text-body-lg text-ink-900">
               <strong>{readiness.cookable_days}</strong> of{' '}

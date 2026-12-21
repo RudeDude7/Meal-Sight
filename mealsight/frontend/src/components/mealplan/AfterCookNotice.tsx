@@ -12,8 +12,6 @@ interface AfterCookNoticeProps {
   seconds: number
   daysChecked: number
   busy: boolean
-  /** Keep every recipe as planned and refresh what each needs to buy against the pantry as it is now. */
-  onUpdateList: () => void
   /** Re-choose the affected days the user has not locked. */
   onReplan: () => void
   onDismiss: () => void
@@ -29,7 +27,8 @@ const what = (day: AffectedDay): string => {
 /**
  * Shown right after a planned day is cooked. Cooking uses ingredients later days were counting on; the plan checks
  * the later days against the pantry as it now is and says which ones changed. It never rearranges itself: the user
- * chooses whether to just refresh the shopping list, re-plan the affected days, or leave the plan alone. A locked
+ * chooses whether to re-plan the affected days or leave them. The shopping list and the rest are already brought up to
+ * date (every recipe kept) before this appears, so there is nothing to refresh by hand. A locked
  * day is listed as affected but is never touched by a re-plan, since the lock was deliberate.
  */
 export function AfterCookNotice({
@@ -38,7 +37,6 @@ export function AfterCookNotice({
   seconds,
   daysChecked,
   busy,
-  onUpdateList,
   onReplan,
   onDismiss,
 }: AfterCookNoticeProps) {
@@ -53,7 +51,8 @@ export function AfterCookNotice({
           <p className="text-body-lg text-ink-900">
             {affected.length === 0
               ? `Cooking ${formatDay(cookedDate)} doesn't change any day after it.`
-              : `Cooking ${formatDay(cookedDate)} changed ${affected.length} later ${affected.length === 1 ? 'day' : 'days'}.`}
+              : `Cooking ${formatDay(cookedDate)} changed ${affected.length} later ${affected.length === 1 ? 'day' : 'days'}.`}{' '}
+            The shopping list is up to date.
           </p>
           <span className="text-label text-steel-400" data-testid="after-cook-timing">
             Checked {daysChecked} {daysChecked === 1 ? 'day' : 'days'} against your pantry in{' '}
@@ -78,9 +77,6 @@ export function AfterCookNotice({
         )}
 
         <div className="flex flex-wrap items-center gap-2">
-          <Button variant="secondary" onClick={onUpdateList} disabled={busy}>
-            Update the shopping list
-          </Button>
           {replannable.length > 0 && (
             <Button variant="secondary" onClick={onReplan} disabled={busy}>
               {replannable.length === 1

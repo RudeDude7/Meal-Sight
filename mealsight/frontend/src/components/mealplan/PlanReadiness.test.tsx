@@ -17,17 +17,27 @@ function render(node: React.ReactNode): HTMLElement {
 }
 afterEach(() => hosts.splice(0).forEach((h) => h.remove()))
 
-const off = { state: 'off', locked: false } as const
+/**
+ * A plan whose days say what its readiness says. The component reads the days (never a stored count), so the
+ * fixture has to be made of them: `needs_shopping_days` are planned days the pantry cannot cook, every other
+ * planned day can be cooked, and the rest of the five are days off.
+ */
 function plan(extra: Partial<MealPlanResult>): MealPlanResult {
-  return {
-    days: [off, off, off, off, off].map((d, i) => ({
-      ...d,
-      day_index: i,
-      date: `2026-12-${15 + i}`,
-    })),
-    total_distinct_ingredients: 27,
-    ...extra,
-  } as unknown as MealPlanResult
+  const readiness = extra.readiness
+  const shopping = new Set(readiness?.needs_shopping_days ?? [])
+  const planned = readiness?.planned_days ?? 0
+  const days = [0, 1, 2, 3, 4].map((i) =>
+    i < planned
+      ? {
+          state: 'planned',
+          locked: false,
+          day_index: i,
+          date: `2026-12-${15 + i}`,
+          can_cook: !shopping.has(i),
+        }
+      : { state: 'off', locked: false, day_index: i, date: `2026-12-${15 + i}` },
+  )
+  return { days, total_distinct_ingredients: 27, ...extra } as unknown as MealPlanResult
 }
 
 const handlers = { onRelax: vi.fn(), onCookableOnly: vi.fn() }

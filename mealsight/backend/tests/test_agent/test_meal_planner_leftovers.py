@@ -48,9 +48,7 @@ async def test_the_source_day_cooks_for_both_days_and_the_leftover_day_cooks_not
     assert result["nutrition_summary"]["eating_days"] == 3
 
 
-async def test_the_shopping_list_buys_for_the_doubled_cook_and_the_leftover_day_is_not_filled() -> (
-    None
-):
+async def test_the_shopping_list_buys_for_the_doubled_cook_and_the_leftover_day_is_not_filled() -> None:
     manager = _manager({f"r{i}": ["saffron"] for i in range(6)})
     result = await _plan(manager, [OPEN, _left(0), OPEN])
 

@@ -160,9 +160,7 @@ async def _run_possession() -> None:
             result = (await analyze_text_input(probe["text"])).model_dump()
             on_hand = [{_stem(w) for w in _norm(v).split()} for v in result["ingredients_on_hand"]]
             missing = [
-                h
-                for h in probe["have"]
-                if not any({_stem(w) for w in h.split()} <= got for got in on_hand)
+                h for h in probe["have"] if not any({_stem(w) for w in h.split()} <= got for got in on_hand)
             ]
             leaked = [n for n in probe["not_have"] if any(_stem(n) in got for got in on_hand)]
             total += 1

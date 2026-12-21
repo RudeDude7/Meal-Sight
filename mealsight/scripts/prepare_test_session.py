@@ -104,9 +104,7 @@ class Proc:
 
 def _app_processes() -> list[Proc]:
     """uvicorn processes serving this app, and the MCP subprocesses, never this script itself."""
-    out = subprocess.run(
-        ["ps", "-axo", "pid=,command="], capture_output=True, text=True, check=True
-    ).stdout
+    out = subprocess.run(["ps", "-axo", "pid=,command="], capture_output=True, text=True, check=True).stdout
     found: list[Proc] = []
     for line in out.splitlines():
         match = re.match(r"\s*(\d+)\s+(.*)", line)
@@ -326,38 +324,55 @@ def evaluate(state: State) -> list[Check]:
     return [
         Check("recipe corpus seeded", corpus > 0, f"{corpus} recipes", "everything", hard=True),
         Check(
-            "databases reachable", reachable, "all 3 open" if reachable else "; ".join(state.problems),
-            "everything", hard=True,
+            "databases reachable",
+            reachable,
+            "all 3 open" if reachable else "; ".join(state.problems),
+            "everything",
+            hard=True,
         ),
         Check("pantry has rows", len(state.pantry) > 0, f"{len(state.pantry)} rows", "Pantry, matching"),
         Check("an expired item", expired >= 1, f"{expired} expired", "Session 4: Throw out"),
         Check(
-            f"an item expiring within {EXPIRING_WITHIN_DAYS} days", expiring >= 1, f"{expiring} expiring",
+            f"an item expiring within {EXPIRING_WITHIN_DAYS} days",
+            expiring >= 1,
+            f"{expiring} expiring",
             "expiring badge, grocery expiring suggestions",
         ),
         Check(
-            f"an item unseen {STALE_AFTER_DAYS}+ days", stale >= 1, f"{stale} stale",
+            f"an item unseen {STALE_AFTER_DAYS}+ days",
+            stale >= 1,
+            f"{stale} stale",
             "stale ('unsure if still have') badge",
         ),
         Check(
-            f"{MIN_CONTAINER_ROWS}+ rows with a container amount", len(containers) >= MIN_CONTAINER_ROWS,
-            f"{len(containers)} rows", "fullness bars",
+            f"{MIN_CONTAINER_ROWS}+ rows with a container amount",
+            len(containers) >= MIN_CONTAINER_ROWS,
+            f"{len(containers)} rows",
+            "fullness bars",
         ),
         Check(
-            f"a container under {LOW_FULLNESS:.0%} full", low >= 1, f"{low} rows",
+            f"a container under {LOW_FULLNESS:.0%} full",
+            low >= 1,
+            f"{low} rows",
             "running-low grocery suggestions",
         ),
         Check("a vision-garbled name ('likely')", garbled >= 1, f"{garbled} rows", "rename path"),
         Check(
-            "an unrated logged meal", state.meals_unrated >= 1, f"{state.meals_unrated} unrated",
+            "an unrated logged meal",
+            state.meals_unrated >= 1,
+            f"{state.meals_unrated} unrated",
             "Session 7: rating",
         ),
         Check(
-            f"{MIN_LOGGED_MEALS}+ logged meals", state.meals_total >= MIN_LOGGED_MEALS,
-            f"{state.meals_total} meals", "taste insights threshold",
+            f"{MIN_LOGGED_MEALS}+ logged meals",
+            state.meals_total >= MIN_LOGGED_MEALS,
+            f"{state.meals_total} meals",
+            "taste insights threshold",
         ),
         Check(
-            "a grocery list row", state.grocery_lists >= 1, f"{state.grocery_lists} rows",
+            "a grocery list row",
+            state.grocery_lists >= 1,
+            f"{state.grocery_lists} rows",
             "Grocery List page (row count is reported; one is needed to view a list)",
         ),
     ]
@@ -414,18 +429,30 @@ def top_up(state: State, checks: list[Check]) -> list[str]:
 
     if has("an expired item"):
         pantry_row(
-            "expired milk", "no expired item (Session 4: Throw out)", category="dairy", unit="carton",
-            estimated_shelf_days=7, added_date=_stamp(now - timedelta(days=20)),
+            "expired milk",
+            "no expired item (Session 4: Throw out)",
+            category="dairy",
+            unit="carton",
+            estimated_shelf_days=7,
+            added_date=_stamp(now - timedelta(days=20)),
         )
     if has("an item expiring within"):
         pantry_row(
-            "expiring spinach", "nothing expiring within 3 days", category="vegetable", unit="bag",
-            estimated_shelf_days=5, added_date=_stamp(now - timedelta(days=3)),
+            "expiring spinach",
+            "nothing expiring within 3 days",
+            category="vegetable",
+            unit="bag",
+            estimated_shelf_days=5,
+            added_date=_stamp(now - timedelta(days=3)),
         )
     if has("an item unseen"):
         pantry_row(
-            "stale rice", "nothing unseen for 14+ days", category="grain", unit="bag",
-            estimated_shelf_days=365, added_date=_stamp(now - timedelta(days=20)),
+            "stale rice",
+            "nothing unseen for 14+ days",
+            category="grain",
+            unit="bag",
+            estimated_shelf_days=365,
+            added_date=_stamp(now - timedelta(days=20)),
             last_seen_date=_stamp(now - timedelta(days=20)),
         )
     containers_needed = 0
@@ -439,13 +466,21 @@ def top_up(state: State, checks: list[Check]) -> list[str]:
         pantry_row(
             f"jar {index + 1}" + (" (nearly empty)" if is_low else ""),
             "fewer than 3 container rows" if not is_low else "no container under 15% full",
-            category="condiment", unit="jar", package_amount=400.0, package_unit="g",
-            remaining_amount=40.0 if is_low else 300.0, estimated_shelf_days=365,
+            category="condiment",
+            unit="jar",
+            package_amount=400.0,
+            package_unit="g",
+            remaining_amount=40.0 if is_low else 300.0,
+            estimated_shelf_days=365,
         )
     if has("a vision-garbled name"):
         pantry_row(
-            "chicken likely thigh", "no vision-garbled name (rename path)", category="protein",
-            unit="package", vision_text="chicken likely thigh", vision_uncertain=1,
+            "chicken likely thigh",
+            "no vision-garbled name (rename path)",
+            category="protein",
+            unit="package",
+            vision_text="chicken likely thigh",
+            vision_uncertain=1,
         )
 
     meals: list[tuple[str, str | None, str]] = []
@@ -461,9 +496,16 @@ def top_up(state: State, checks: list[Check]) -> list[str]:
             done.append(f"pantry: {name}: {why}")
         if has("a grocery list row"):
             line = {
-                "name": f"{TEST_PREFIX}milk", "quantities": [], "needed_for": [], "importance": "important",
-                "section": "dairy", "is_staple": False, "verify_note": None, "checked": False,
-                "quantity_text": None, "manual": True,
+                "name": f"{TEST_PREFIX}milk",
+                "quantities": [],
+                "needed_for": [],
+                "importance": "important",
+                "section": "dairy",
+                "is_staple": False,
+                "verify_note": None,
+                "checked": False,
+                "quantity_text": None,
+                "manual": True,
             }
             items = json.dumps([{"section": "dairy", "items": [line]}])
             conn.execute("INSERT INTO grocery_lists (status, items) VALUES ('active', ?)", (items,))
@@ -524,8 +566,7 @@ def check_providers() -> list[str]:
             note = verdict.group(1) if verdict else ""
             limited = "requests/minute" in note
             lines.append(
-                f"{provider}: answers (HTTP {answer.group(1)})"
-                + (f". Warning: {note}" if limited else "")
+                f"{provider}: answers (HTTP {answer.group(1)})" + (f". Warning: {note}" if limited else "")
             )
             if limited:
                 logger.warning("%s", note)
@@ -616,7 +657,8 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     mode.add_argument("--reset", action="store_true", help="reset the pantry to the demo state (default)")
     mode.add_argument("--check-only", action="store_true", help="inspect only; do not reset")
     parser.add_argument(
-        "--top-up", action="store_true",
+        "--top-up",
+        action="store_true",
         help="insert the minimum 'TEST ' rows needed for FAILING preconditions",
     )
     return parser.parse_args(argv)

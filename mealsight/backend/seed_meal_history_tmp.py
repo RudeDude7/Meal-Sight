@@ -30,9 +30,7 @@ async def main() -> None:
         await log_meal(recipe_id, name, "Italian", "dinner", today - timedelta(days=days_ago), rating=rating)
 
     # Mexican, rated highly, not cooked in over 3 weeks.
-    await log_meal(
-        "52826", "Braised Beef Chilli", "Mexican", "dinner", today - timedelta(days=25), rating=5
-    )
+    await log_meal("52826", "Braised Beef Chilli", "Mexican", "dinner", today - timedelta(days=25), rating=5)
 
     print("Seeded 7 real, demo meal_history rows via the real log_meal function.")
 

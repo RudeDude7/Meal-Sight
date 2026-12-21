@@ -761,21 +761,21 @@ async def forget_pantry_alias(vision_key: str) -> dict[str, Any]:
 @mcp.tool
 async def confirm_pantry_items(items: list[ConfirmItem], timezone: str | None = None) -> dict[str, Any]:
     """Writes groceries the user has reviewed and confirmed, each independently, and reports each one's
-    outcome.
+        outcome.
 
-This is the confirmed counterpart of update_pantry. update_pantry merges whatever a photo showed,
-    unreviewed (the Home page). This tool is for items a person has just checked and corrected: each
-    item carries name, quantity, unit, category and optional expiry fields, and "mode": "add" (the
-    default: the quantity is ADDED to what is already in the pantry, because what was just bought
-    comes on top of what is there) or "replace" (the quantity is SET to exactly this, for correcting
-    a count). Expiry is either "expiry_date" (the date printed on the pack) or "manufactured_date"
-    with "duration_value" and "duration_unit".
+    This is the confirmed counterpart of update_pantry. update_pantry merges whatever a photo showed,
+        unreviewed (the Home page). This tool is for items a person has just checked and corrected: each
+        item carries name, quantity, unit, category and optional expiry fields, and "mode": "add" (the
+        default: the quantity is ADDED to what is already in the pantry, because what was just bought
+        comes on top of what is there) or "replace" (the quantity is SET to exactly this, for correcting
+        a count). Expiry is either "expiry_date" (the date printed on the pack) or "manufactured_date"
+        with "duration_value" and "duration_unit".
 
-Returns {"outcomes": [{"name", "stored_name", "status": "added"|"increased"|"replaced"|"failed",
-    "quantity_after", "error"}...], "added_count", "increased_count", "replaced_count",
-    "failed_count"}. An item that cannot be written (for example a unit that conflicts with the one
-    stored) fails alone and says why; the others are still written. Returns a structured
-    validation_error for an unusable timezone or more than 100 items.
+    Returns {"outcomes": [{"name", "stored_name", "status": "added"|"increased"|"replaced"|"failed",
+        "quantity_after", "error"}...], "added_count", "increased_count", "replaced_count",
+        "failed_count"}. An item that cannot be written (for example a unit that conflicts with the one
+        stored) fails alone and says why; the others are still written. Returns a structured
+        validation_error for an unusable timezone or more than 100 items.
     """
     try:
         db = get_pantry_db()

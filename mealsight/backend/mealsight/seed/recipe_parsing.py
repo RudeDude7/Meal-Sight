@@ -256,7 +256,7 @@ def split_long_step(text: str, max_words: int = LONG_STEP_WORDS) -> list[str]:
     if len(text.split()) <= max_words:
         return [text]
     merged: list[str] = []
-    for sentence in (_SECTION_NUMBER_RE.sub('', s) for s in _sentences(text)):
+    for sentence in (_SECTION_NUMBER_RE.sub("", s) for s in _sentences(text)):
         is_aside = sentence.startswith("(")
         is_fragment = len(sentence.split()) <= FRAGMENT_WORDS
         if merged and (is_aside or is_fragment):

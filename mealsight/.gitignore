@@ -14,3 +14,6 @@ dist/
 build/
 *.egg-info/
 .cache/
+
+# Backups written by scripts/prepare_test_session.py and scripts/seed_plan_demo.py
+scripts/_test_backups/

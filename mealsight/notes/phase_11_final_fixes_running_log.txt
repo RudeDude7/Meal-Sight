@@ -1020,6 +1020,32 @@ Last updated: 2026-12-14 (entries 1-38).
  - grocery_lists: 656 rows = 1 active (12 items) + 655 'replaced' versions never pruned. The page reads only the active one.
  - Commits pushed 2026-12-21: format, plan recompute, seed script + gitignore, vscode settings. Everything from entries 49 onward is NOT committed.
 
+51. WATER: FROM A DISPLAY TAG TO THE MATCHER (2026-12-21)
+ - Brief said water was already optional. Measured: it is an `important` line in 39 of 250 recipes (34 "Water", 2 "cold water", 1 "boiling water"), counted missing, counted in the gap rule.
+ - Step 1 (presentation): matching/assumed_available.py ASSUMED_AVAILABLE = {water, tap water, boiling water, ice, ice water, ice cube}; is_assumed_available() uses normalize_ingredient.
+   Computed `assumed_available` tag on GroceryListItem, ScaledIngredient, UnlockStep (one function). Frontend lib/assumedAvailable.ts is the one reader: Grocery page, plan list (print is that
+   component), copy-as-text, recommendation Missing list and its embedded list, no-cookable list, keep payload, plan "if you buy" sentence. Hiding alone left "can't cook yet" with nothing to buy.
+ - Step 2 (matcher): match_recipe treats an assumed line as matched. The normaliser folds "bottled water" into "water" (drops "bottled"), so is_assumed_available guards that word first;
+   sparkling/mineral/spring/soda/rose/coconut water stay distinct and remain purchases. A manual grocery line is never tagged. The recipe still LISTS water.
+ - Measured (80-row live pantry, 250 recipes): cookable 6 -> 13, score sum 51.4654 -> 54.4103, hash eea1b6f80cf623d2 -> 48b7cc676e439ad8. Became cookable (7): Chocolate Avocado Mousse,
+   Jamaican Beef Patties, Red Peas Soup, Chicken Congee, Corba, Pizza Express Margherita, Feteer Meshaltet. 32 scores rose, none fell. Explorer and unlock no longer name water.
+ - Mistake: I started a test server with PANTRY_DB_PATH at the user's REAL pantry; the permission classifier blocked it before it ran. Always use a scratch copy.
+ - KNOWN_ISSUES #4 and #11 resolved; #10 (cross-day quantity) marked resolved. Eval baselines are STALE until the single end-of-work run. Commits fb36df6, 981a290 (pushed).
+
+52. FRESHNESS BONUS SCALES BY URGENCY AND COUNT (2026-12-22)
+ - Old: flat FRESHNESS_BONUS_WEIGHT 0.15 for ANY expiring item. It also paid for food already past its shelf life: expiring_items include negative days_remaining, and only items more than
+   expired_grace_days (2) past are split out as waste, so an item 1-2 days expired earned the full 0.15. 28 recipes on the live pantry were paid only for expired food. A six-day item never
+   scored: the window is expiring_soon_days = 3 and flag_expiring never flags beyond it.
+ - New agent/freshness.py: urgency 0 for expired, 1 for today/tomorrow, straight line to 1/W on day W (W = settings.expiring_soon_days, the system's own window), 0 beyond. Bonus =
+   0.15 x (1 - exp(-sum of urgencies)): ceiling 0.15, one urgent item ~63% of it, three ~95%, never above. Each pantry item counted once via the existing canonical + specificity rule.
+   Constructed: 6 days (outside window) 0.0000; 1 tomorrow 0.0948; 3 tomorrow 0.1425; expired 0.0000; 2 days left 0.0730; 3 days 0.0425; 10 items 0.1500.
+ - match_rank now keeps `expiring_uses` and `freshness_bonus` per recipe; `uses_expiring_ingredient` means "earned credit". Reasoning defect found and fixed: reasoning_facts.expiring_used_by used an
+   exact-name rule different from the scorer's. It now reads the scorer's own expiring_uses; an expired item used is listed under "Check before cooking ... earns no freshness credit".
+ - Measured: matching unchanged (13 / 54.4103 / 48b7cc676e439ad8 on the same measurement; the recommender's waste filter reads 13 / 54.3103 / 2e1eb40439301c9a as one more item aged past the
+   cutoff). Top cookable with no constraints: Pizza Express Margherita (0.6614, uses only basil) -> Spaghetti Bolognese (0.6176, mushroom + red tomato + tomato, all tomorrow).
+ - NOT changed: planning/scheduler.py has its own freshness rule. eval/dimension4 reads uses_expiring_ingredient, so its baseline shifts on the next run. Tests: backend 2406, frontend 358.
+   Not committed at time of writing.
+
 ---------------------------------------------------------------------
 5. WHAT THE RECORDED EVALUATION SCORES DESCRIBE
 ---------------------------------------------------------------------

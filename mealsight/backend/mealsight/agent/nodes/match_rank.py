@@ -49,6 +49,7 @@ from typing import Any
 from langgraph.runtime import Runtime
 
 from mealsight.agent.context import AgentContext
+from mealsight.agent.freshness import expiring_uses, freshness_bonus
 from mealsight.agent.reasoning_facts import _recipe_ingredient_names
 from mealsight.agent.state import MealSightState
 from mealsight.matching.avoid import dish_hits as avoid_dish_hits
@@ -57,7 +58,6 @@ from mealsight.matching.cuisine import lookup_cuisine_score
 from mealsight.matching.diet import split_restrictions, violated_ingredient_restrictions
 from mealsight.matching.normalize import normalize_ingredient
 from mealsight.matching.protein import is_general_protein_request, names_include_protein
-from mealsight.matching.specificity import compare_specificity
 from mealsight.pantry.expiring import usable_pantry_names
 from mealsight.utils.logging import get_logger
 
@@ -87,7 +87,6 @@ INGREDIENT_MATCH_WEIGHT = 0.6
 # Flat bonus (not scaled by anything) when the recipe uses an
 # ingredient that's about to expire — using it up is worth rewarding
 # regardless of how strong the overall match is.
-FRESHNESS_BONUS_WEIGHT = 0.15
 # Softer, learned signal from the user's own cuisine history.
 CUISINE_PREFERENCE_WEIGHT = 0.15
 # Subtracted: how repetitive check_repetition says this recipe would be.
@@ -168,7 +167,7 @@ def recipe_rating_adjustment(score: float | None) -> float:
 
 def _composite_score(
     match_score: float,
-    uses_expiring_ingredient: bool,
+    freshness_bonus: float,
     cuisine_score: float,
     repetition_score: float,
     has_critical_missing: bool,
@@ -182,8 +181,7 @@ def _composite_score(
         score += DEFAULT_TIME_FIT_WEIGHT
     if protein_lift:
         score += PROTEIN_PREFERENCE_WEIGHT
-    if uses_expiring_ingredient:
-        score += FRESHNESS_BONUS_WEIGHT
+    score += freshness_bonus
     score += CUISINE_PREFERENCE_WEIGHT * cuisine_score
     score -= REPETITION_PENALTY_WEIGHT * repetition_score
     if has_critical_missing:
@@ -238,23 +236,6 @@ def _cuisine_score(recipe_cuisine: str | None, cuisine_preferences: dict[str, An
     # Matched by cuisine family, not by exact key: profile scores keep the capitalization the meal was
     # logged with ("Italian"), and a lower-cased lookup silently scored every cuisine neutral.
     return lookup_cuisine_score(cuisine_preferences, recipe_cuisine, NEUTRAL_CUISINE_SCORE)
-
-
-def _uses_expiring_ingredient(matched_items: list[Any], expiring_names: set[str]) -> bool:
-    """Whether a matched recipe line is satisfied by an expiring pantry item. Both sides are compared in
-    canonical form, and a pantry item that is a more specific cut or variety of the line counts (an expiring
-    "chicken thigh" is what a recipe line "chicken" is cooked with). The matcher reports the RECIPE's
-    canonical name, so comparing it with the raw pantry name missed every specificity match."""
-    expiring = {normalize_ingredient(n) for n in expiring_names if n}
-    for item in matched_items:
-        name = item.get("name") if isinstance(item, dict) else None
-        if not isinstance(name, str):
-            continue
-        line = normalize_ingredient(name)
-        for pantry in expiring:
-            if line == pantry or compare_specificity(line, pantry) == "full":
-                return True
-    return False
 
 
 async def _match_ingredients(
@@ -315,9 +296,7 @@ async def match_rank(state: MealSightState, runtime: Runtime[AgentContext]) -> d
 
     unified = state.get("unified_request")
     ingredient_names, pantry_normalized = _pantry_and_unverified_names(state)
-    expiring_names = {
-        item.get("name", "").lower() for item in (state.get("expiring_items") or []) if item.get("name")
-    }
+    expiring_items = [i for i in (state.get("expiring_items") or []) if i.get("name")]
     user_profile = state.get("user_profile") or {}
     cuisine_preferences = user_profile.get("cuisine_preferences") or {}
     recipe_ratings: dict[str, Any] = user_profile.get("recipe_ratings") or {}
@@ -373,7 +352,8 @@ async def match_rank(state: MealSightState, runtime: Runtime[AgentContext]) -> d
             match_score = float(match_data.get("match_score", 0.0))
             matched_items = match_data.get("matched_items") or []
             critical_missing = match_data.get("critical_missing") or []
-            uses_expiring = _uses_expiring_ingredient(matched_items, expiring_names)
+            expiring_use_list = expiring_uses(matched_items, expiring_items)
+            freshness = freshness_bonus(expiring_use_list)
             cuisine_score = _cuisine_score(recipe.get("cuisine"), cuisine_preferences)
             scored.append(
                 {
@@ -387,7 +367,10 @@ async def match_rank(state: MealSightState, runtime: Runtime[AgentContext]) -> d
                     "missing_items": match_data.get("missing_items"),
                     "critical_missing": critical_missing,
                     "match_summary": match_data.get("summary"),
-                    "uses_expiring_ingredient": uses_expiring,
+                    # True only when the recipe earned freshness credit: an item that has expired earns none.
+                    "uses_expiring_ingredient": freshness > 0,
+                    "expiring_uses": expiring_use_list,
+                    "freshness_bonus": freshness,
                     "cuisine_score": cuisine_score,
                     "rating_adjustment": recipe_rating_adjustment(
                         float(recipe_ratings[recipe_id]) if recipe_id in recipe_ratings else None
@@ -439,7 +422,7 @@ async def match_rank(state: MealSightState, runtime: Runtime[AgentContext]) -> d
             )
             entry["composite_score"] = _composite_score(
                 match_score,
-                uses_expiring,
+                freshness,
                 cuisine_score,
                 0.0,
                 bool(critical_missing),
@@ -502,7 +485,7 @@ async def match_rank(state: MealSightState, runtime: Runtime[AgentContext]) -> d
             entry["repetition_recommendation"] = rep_data.get("recommendation")
             entry["composite_score"] = _composite_score(
                 entry["match_score"],
-                entry["uses_expiring_ingredient"],
+                entry["freshness_bonus"],
                 entry["cuisine_score"],
                 repetition_score,
                 bool(entry["critical_missing"]),

@@ -76,16 +76,36 @@ def names_with_importance(items: Any) -> list[str]:
     return parts
 
 
+def _expiry_label(use: dict[str, Any]) -> str:
+    expiry = describe_expiry(use.get("days_remaining"))
+    return f"{use['name']} ({expiry})" if expiry else str(use["name"])
+
+
 def expiring_used_by(recipe: dict[str, Any], expiring_by_name: dict[str, Any]) -> list[str]:
-    """The recipe's own ingredients that are also on the expiring list, each
-    with its expiry in words. Same exact-name rule match_rank uses to set
-    uses_expiring_ingredient, so the flag and this list can never disagree."""
+    """The expiring items the recipe uses that EARNED freshness credit, each with its expiry in words.
+
+    Read from the recipe's own `expiring_uses`, the list match_rank scored the bonus from
+    (agent/freshness.py), so a recipe is never described as using up expiring food without having been
+    credited for it, and an item that has already expired (no credit) is not listed here. Only a recipe
+    that carries no such list (one that did not pass through match_rank) falls back to comparing names."""
+    if "expiring_uses" in recipe:
+        return [_expiry_label(u) for u in recipe["expiring_uses"] if u.get("urgency", 0) > 0]
     used: list[str] = []
     for name in item_names(recipe.get("matched_items")):
         if name.lower() in expiring_by_name:
             expiry = describe_expiry(expiring_by_name[name.lower()])
             used.append(f"{name} ({expiry})" if expiry else name)
     return used
+
+
+def expired_used_by(recipe: dict[str, Any]) -> list[str]:
+    """Items the recipe uses that are past their shelf life but not yet waste. They earn no freshness
+    credit, and the cook is told to check them."""
+    return [
+        _expiry_label(u)
+        for u in recipe.get("expiring_uses") or []
+        if u.get("urgency", 0) <= 0 and (u.get("days_remaining") or 0) < 0
+    ]
 
 
 def cook_time_fact(cook_time: Any, max_cook_time: int | None, usual: int | None = None) -> str:
@@ -186,6 +206,13 @@ def freshness_dimension(
         sentences.append(
             "Nothing in your pantry is close to expiring, so freshness did not influence this choice."
         )
+    # An item past its shelf life earns no credit, however recently: say so, and say to check it first.
+    expired = expired_used_by(recipe)
+    if expired:
+        sentences.append(
+            f"Check before cooking: this recipe uses {', '.join(expired)}, past its estimated shelf "
+            "life, which earns no freshness credit."
+        )
     # An item far past its shelf life is waste, not a freshness win, but if
     # the recipe depends on one the cook must be told to check it first.
     stale = [
@@ -198,7 +225,11 @@ def freshness_dimension(
             f"Check before cooking: your pantry lists {', '.join(stale)}, well past their estimated "
             "shelf life; discard anything that has spoiled."
         )
-    return {"applies": applies or bool(stale), "reasoning": " ".join(sentences), "source": SOURCE_DATA}
+    return {
+        "applies": applies or bool(stale) or bool(expired),
+        "reasoning": " ".join(sentences),
+        "source": SOURCE_DATA,
+    }
 
 
 def nutrition_dimension(recipe: dict[str, Any]) -> dict[str, Any]:

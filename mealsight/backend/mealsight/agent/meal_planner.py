@@ -45,6 +45,7 @@ from mealsight.matching.avoid import ingredient_hits as avoid_ingredient_hits
 from mealsight.matching.cuisine import lookup_cuisine_score
 from mealsight.matching.diet import split_restrictions, violated_ingredient_restrictions
 from mealsight.matching.normalize import normalize_ingredient
+from mealsight.pantry.depletion import DayRunsOut, PantryLedger, RunsOut
 from mealsight.pantry.expiring import split_usable_and_waste, usable_pantry_names
 from mealsight.pantry.expiry import resolve_timezone, today_in
 from mealsight.pantry.sufficiency import check_sufficiency
@@ -421,10 +422,11 @@ async def _enrich_day(
     servings: int,
     date_text: str | None = None,
     pantry_rows: list[dict[str, Any]] | None = None,
-) -> tuple[dict[str, Any], dict[str, Any] | None, dict[str, Any] | None]:
+    ledger: PantryLedger | None = None,
+) -> tuple[dict[str, Any], dict[str, Any] | None, dict[str, Any] | None, DayRunsOut]:
     """Returns (missing_by_recipe entry for create_grocery_list,
-    nutrition data or None). Scales each missing ingredient's own
-    quantity from the recipe's real base servings to the plan's target
+    nutrition data or None, sufficiency or None, what runs out on this day).
+    Scales each missing ingredient's own quantity from the recipe's real base servings to the plan's target
     servings — a plain float scale, not scaled display-string
     round-tripping (scale_recipe's own quantity_display is formatted
     for a human to read, not for create_grocery_list's numeric field)."""
@@ -500,13 +502,41 @@ async def _enrich_day(
             servings_base=recipe_result.data.get("servings_base"),
         ).model_dump(mode="json")
 
+    # What EARLIER days have already taken from the same rows (the display above checks this day against the
+    # whole pantry). The day draws only if it is cookable, so the days that are can be cooked together.
+    runs_out = DayRunsOut(now=[], when_cooked=[])
+    if ledger is not None and recipe_result.success and isinstance(recipe_result.data, dict):
+        runs_out = ledger.day(
+            day.day_index,
+            recipe_result.data.get("ingredients") or [],
+            [
+                {"name": name, "recipe_name": day.matched_recipe_names.get(name)}
+                for name in day.matched_ingredient_names
+            ],
+            servings=servings,
+            servings_base=recipe_result.data.get("servings_base"),
+            cookable=day.can_cook,
+        )
+        # What runs out once every day is cooked is bought for, so the shopping list and the readiness note
+        # agree. (Counting only the days cookable today would leave out a day waiting on a purchase.)
+        for gone in runs_out.when_cooked:
+            missing_ingredients.append(
+                {
+                    "name": gone.name,
+                    "quantity": gone.short_by,
+                    "unit": gone.unit,
+                    "importance": "important",
+                    "covered_note": None,
+                }
+            )
+
     grocery_entry = {
         "recipe_id": day.recipe_id,
         "recipe_name": day.name,
         "missing_ingredients": missing_ingredients,
         "day": date_text,
     }
-    return grocery_entry, nutrition_data, sufficiency
+    return grocery_entry, nutrition_data, sufficiency, runs_out
 
 
 async def _locked_candidate(
@@ -574,6 +604,10 @@ def _done_day(index: int, date_text: str, candidate: PlanCandidate, servings: in
         "cuisine": candidate.cuisine,
         "servings": servings,
     }
+
+
+def _runs_out_json(run: RunsOut) -> dict[str, Any]:
+    return {**run.model_dump(mode="json"), "short_by": run.short_by}
 
 
 def _overlap(planned: list[dict[str, Any]], assignments: list[Any]) -> dict[str, Any]:
@@ -937,7 +971,9 @@ async def generate_meal_plan(
         missing_by_recipe = []
         nutrition_by_day: dict[int, dict[str, Any] | None] = {}
         by_index: dict[int, dict[str, Any]] = {}
-        for day in schedule.days:
+        ledger = PantryLedger(pantry_rows) if pantry_rows else None
+        presence_cookable = {d.day_index: d.can_cook for d in schedule.days}
+        for day in sorted(schedule.days, key=lambda d: d.day_index):
             date_text = (start + timedelta(days=day.day_index)).isoformat()
             day_servings = cook_servings(day.day_index)
             if day.day_index in done_known:
@@ -957,8 +993,8 @@ async def generate_meal_plan(
                     else None
                 )
                 continue
-            grocery_entry, nutrition_data, sufficiency = await _enrich_day(
-                active_manager, day, day_servings, date_text, pantry_rows
+            grocery_entry, nutrition_data, sufficiency, runs_out = await _enrich_day(
+                active_manager, day, day_servings, date_text, pantry_rows, ledger
             )
             missing_by_recipe.append(grocery_entry)
             nutrition_by_day[day.day_index] = nutrition_data
@@ -978,7 +1014,10 @@ async def generate_meal_plan(
                     for i in leftover_plan.sources.get(day.day_index, [])
                 ],
                 "match_score": day.match_score,
-                "can_cook": day.can_cook,
+                # Cookable from the pantry AND with what the days before it leave (pantry.depletion).
+                "can_cook": day.can_cook and not runs_out.now,
+                "runs_out": [_runs_out_json(r) for r in runs_out.now],
+                "runs_out_when_cooked": [_runs_out_json(r) for r in runs_out.when_cooked],
                 "uses_expiring_ingredient_names": day.uses_expiring_ingredient_names,
                 "expiring_uses": [
                     {"name": name, "expires_on": (today + timedelta(days=left)).isoformat()}
@@ -1091,7 +1130,9 @@ async def generate_meal_plan(
                 grocery_list = grocery_result.data
 
         overlap = _overlap(planned, schedule.days)
-        all_missing = set(overlap["buy_names"])
+        all_missing = set(overlap["buy_names"]) | {
+            normalize_ingredient(r["name"]) for d in planned for r in d.get("runs_out_when_cooked", [])
+        }
 
         # Days that could be cooked from the pantry as it is, and the recipes that could not, which the API
         # layer hands to the what-if explorer to find the fewest things to buy.
@@ -1130,7 +1171,10 @@ async def generate_meal_plan(
                 "needs_shopping_days": [d["day_index"] for d in needs_shopping],
             },
             "readiness_context": {
-                "recipe_ids": [d["recipe_id"] for d in needs_shopping][:30],
+                # Only days short of an ingredient: a day that merely runs out is not unlocked by one.
+                "recipe_ids": [
+                    d["recipe_id"] for d in needs_shopping if not presence_cookable[d["day_index"]]
+                ][:30],
                 "pantry_names": pantry_names,
                 "dietary_restrictions": merged_restrictions,
                 "avoid_terms": avoid_ingredients,

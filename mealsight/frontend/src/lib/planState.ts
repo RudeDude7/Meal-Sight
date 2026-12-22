@@ -1,6 +1,6 @@
 import { addDays, daysBetween, formatDay, isIsoDate } from '@/lib/planDates'
 import type { PlanSettings } from '@/lib/planSettings'
-import type { MealPlanDay, MealPlanResult, PlanDaySpec, Readiness } from '@/types/mealPlan'
+import type { MealPlanDay, MealPlanResult, PlanDaySpec, Readiness, RunsOut } from '@/types/mealPlan'
 import type { GroceryList } from '@/types/pantry'
 
 /** The plan being worked on and not yet confirmed (a draft). */
@@ -333,6 +333,35 @@ export function planReadiness(plan: MealPlanResult): Readiness {
     needs_shopping_days: needs,
     ...(sameShopping && server.unlock ? { unlock: server.unlock } : {}),
   }
+}
+
+const amount = (n: number, unit: string | null): string =>
+  `${Number.isInteger(n) ? n : Number(n.toFixed(1))}${unit ? ` ${unit}` : ''}`
+
+/**
+ * What runs out across the plan once every day is cooked (a day waiting on a purchase takes its share too, so
+ * this is what to buy, not only what is short today), in the voice of the shortfall note: the ingredient, the day, how much it
+ * needs and what the earlier days left ("Eggs runs out on Tue Dec 15: it needs 2 and 0 are left after Mon
+ * Dec 14."). One sentence per day, in day order.
+ */
+export function runsOutNotes(plan: MealPlanResult): { name: string; sentence: string }[] {
+  const dates = new Map(plan.days.map((d) => [d.day_index, d.date]))
+  return plan.days.flatMap((d) =>
+    d.state !== 'planned'
+      ? []
+      : (d.runs_out_when_cooked ?? d.runs_out ?? []).map((r: RunsOut) => {
+          const after = r.used_by
+            .map((i) => dates.get(i))
+            .filter((x): x is string => x !== undefined)
+          return {
+            name: r.name,
+            sentence:
+              `${r.name} runs out on ${formatDay(d.date)}: it needs ${amount(r.need, r.unit)} and ` +
+              `${amount(r.left, r.unit)} ${r.left === 1 && !r.unit ? 'is' : 'are'} left` +
+              (after.length > 0 ? ` after ${after.map(formatDay).join(' and ')}.` : '.'),
+          }
+        }),
+  )
 }
 
 /** The days that could not be cooked from the pantry as it is, plus the ones nothing could fill. */

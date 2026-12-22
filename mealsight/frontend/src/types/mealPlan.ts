@@ -50,6 +50,18 @@ export interface ExpiringUse {
   expires_on: string
 }
 
+/** A line the pantry covers at the start of the plan that the days before this one have already used up. */
+export interface RunsOut {
+  name: string
+  need: number
+  /** What is left after the earlier days. */
+  left: number
+  short_by: number
+  unit: string | null
+  /** The earlier days (indexes) that took from the same pantry row. */
+  used_by: number[]
+}
+
 export interface PlannedDay extends PlanDayBase {
   state: 'planned'
   /** True when the server was told to keep this recipe (a lock, or a day left alone while another changed). */
@@ -60,7 +72,12 @@ export interface PlannedDay extends PlanDayBase {
   protein_type: string | null
   servings: number
   match_score: number
+  /** Cookable from the pantry AND with what the days before it leave (false when something runs out). */
   can_cook: boolean
+  /** What earlier days have used up that this one needs; empty when nothing does. */
+  runs_out?: RunsOut[]
+  /** What runs out once every day is cooked, the days waiting on a purchase included: what to buy for the whole plan. */
+  runs_out_when_cooked?: RunsOut[]
   uses_expiring_ingredient_names: string[]
   expiring_uses: ExpiringUse[]
   missing_ingredient_names: string[]

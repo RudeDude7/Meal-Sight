@@ -333,8 +333,8 @@ CORRECTIONS: dict[str, dict[str, object]] = {
 }
 
 FRESHNESS_CASES: list[FreshnessCase] = [
-    replace(c, **CORRECTIONS.get(c.case_id, {}))
-    for c in _AS_WRITTEN  # type: ignore[arg-type]
+    replace(c, **CORRECTIONS.get(c.case_id, {}))  # type: ignore[arg-type]
+    for c in _AS_WRITTEN
 ]
 
 assert len(FRESHNESS_CASES) == 15

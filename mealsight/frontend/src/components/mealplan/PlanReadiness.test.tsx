@@ -150,4 +150,72 @@ describe('PlanReadiness', () => {
     )
     expect(host.textContent).toContain('No single change to your settings would fill the rest')
   })
+
+  it('names what runs out, and on which day, in the shortfall note', () => {
+    const base = plan({
+      readiness: { planned_days: 3, cookable_days: 1, needs_shopping_days: [1, 2] },
+    })
+    const days = base.days.map((d) =>
+      d.day_index === 1 || d.day_index === 2
+        ? {
+            ...d,
+            runs_out: [{ name: 'Eggs', need: 2, left: 0, short_by: 2, unit: null, used_by: [0] }],
+          }
+        : d,
+    ) as MealPlanResult['days']
+    const host = render(<PlanReadiness plan={{ ...base, days }} busy={false} {...handlers} />)
+    const note = host.querySelector('[data-testid="runs-out"]')?.textContent ?? ''
+    expect(note).toContain(
+      'Eggs runs out on Wed Dec 16: it needs 2 and 0 are left after Tue Dec 15.',
+    )
+    expect(note).toContain('Eggs runs out on Thu Dec 17')
+    // Nothing short of an ingredient, so buying eggs is the whole of it.
+    expect(host.querySelector('[data-testid="shopping-note"]')?.textContent).toContain(
+      'All 3 if you buy 1 thing: Eggs.',
+    )
+  })
+
+  it('says nothing about running out when nothing does', () => {
+    const host = render(
+      <PlanReadiness
+        plan={plan({ readiness: { planned_days: 3, cookable_days: 2, needs_shopping_days: [2] } })}
+        busy={false}
+        {...handlers}
+      />,
+    )
+    expect(host.querySelector('[data-testid="runs-out"]')).toBeNull()
+  })
+
+  it('buys what a day waiting on a purchase will take, though today every other day can be cooked', () => {
+    // Day 0 waits on saffron and will take the eggs; day 1 can be cooked today but will not have any.
+    const base = plan({
+      readiness: { planned_days: 2, cookable_days: 1, needs_shopping_days: [0] },
+    })
+    const eggs = { name: 'Eggs', need: 2, left: 0, short_by: 2, unit: null, used_by: [0] }
+    const days = base.days.map((d) =>
+      d.day_index === 1 ? { ...d, runs_out: [], runs_out_when_cooked: [eggs] } : d,
+    ) as MealPlanResult['days']
+    const unlock = {
+      steps: [{ name: 'saffron' }],
+      complete: true,
+      cookable_after: 1,
+      recipes: 1,
+    } as unknown as NonNullable<MealPlanResult['readiness']>['unlock']
+    const host = render(
+      <PlanReadiness
+        plan={{
+          ...base,
+          days,
+          readiness: { planned_days: 2, cookable_days: 1, needs_shopping_days: [0], unlock },
+        }}
+        busy={false}
+        {...handlers}
+      />,
+    )
+    const note = host.querySelector('[data-testid="shopping-note"]')?.textContent ?? ''
+    expect(note).toContain('All 2 if you buy 2 things: saffron, Eggs.')
+    expect(host.querySelector('[data-testid="runs-out"]')?.textContent).toContain(
+      'Eggs runs out on Wed Dec 16',
+    )
+  })
 })

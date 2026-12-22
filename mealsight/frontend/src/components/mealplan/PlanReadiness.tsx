@@ -1,7 +1,7 @@
 import { Button } from '@/components/primitives/Button'
 import { Stamp } from '@/components/primitives/Stamp'
 import { Ticket } from '@/components/primitives/Ticket'
-import { planReadiness } from '@/lib/planState'
+import { planReadiness, runsOutNotes } from '@/lib/planState'
 import type { MealPlanResult, Relaxation } from '@/types/mealPlan'
 
 interface PlanReadinessProps {
@@ -31,7 +31,17 @@ export function PlanReadiness({ plan, busy, onRelax, onCookableOnly }: PlanReadi
 
   const requested = plan.days.filter((d) => d.state !== 'off').length
   const unlock = readiness.unlock
-  const buy = unlock?.steps ?? []
+  const runsOut = runsOutNotes(plan)
+  // The fewest things to buy: what the days short of an ingredient need, plus whatever else runs out.
+  const buyNames = [
+    ...new Set([...(unlock?.steps ?? []).map((b) => b.name), ...runsOut.map((r) => r.name)]),
+  ]
+  // Days that only run out (the pantry has every ingredient at the start) are not unlocked by an ingredient.
+  const runsOutDays = new Set(
+    plan.days.filter((d) => (d.runs_out ?? []).length > 0).map((d) => d.day_index),
+  )
+  const shortOfIngredients = readiness.needs_shopping_days.some((i) => !runsOutDays.has(i))
+  const allFixable = shortOfIngredients ? unlock?.complete === true : true
 
   return (
     <Ticket padding="compact">
@@ -77,24 +87,32 @@ export function PlanReadiness({ plan, busy, onRelax, onCookableOnly }: PlanReadi
               <strong>{readiness.cookable_days}</strong> of{' '}
               <strong>{plural(readiness.planned_days, 'day')}</strong> can be cooked from what you
               have.
-              {buy.length > 0 && unlock?.complete && (
+              {buyNames.length > 0 && allFixable && (
                 <>
                   {' '}
                   All {readiness.planned_days} if you buy{' '}
-                  <strong>{plural(buy.length, 'thing')}</strong>:{' '}
-                  {buy.map((b) => b.name).join(', ')}. (The full shopping list below has{' '}
-                  {plan.total_distinct_ingredients}; these are the fewest that make every day
-                  cookable.)
+                  <strong>{plural(buyNames.length, 'thing')}</strong>: {buyNames.join(', ')}. (The
+                  full shopping list below has {plan.total_distinct_ingredients}; these are the
+                  fewest that make every day cookable.)
                 </>
               )}
-              {buy.length > 0 && unlock && !unlock.complete && (
+              {unlock && !unlock.complete && shortOfIngredients && (
                 <>
                   {' '}
-                  Buying {buy.map((b) => b.name).join(', ')} would make {unlock.cookable_after} of{' '}
-                  {unlock.recipes} cookable; the rest need more.
+                  Buying {unlock.steps.map((b) => b.name).join(', ')} would make{' '}
+                  {unlock.cookable_after} of {unlock.recipes} cookable; the rest need more.
                 </>
               )}
             </p>
+            {runsOut.length > 0 && (
+              <ul className="mt-1 flex flex-col gap-1" data-testid="runs-out">
+                {runsOut.map((r) => (
+                  <li key={r.sentence} className="text-label text-steel-400">
+                    {r.sentence}
+                  </li>
+                ))}
+              </ul>
+            )}
             <div className="mt-2 flex flex-wrap items-center gap-3">
               {readiness.cookable_days > 0 && (
                 <Button variant="secondary" onClick={onCookableOnly} disabled={busy}>

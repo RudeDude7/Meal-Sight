@@ -6,7 +6,10 @@ planner (the "plan only the days I can cook" option, the missing-items list, wha
 does to them) have nothing to show. This removes the chicken and other meat, the eggs and dairy, and the
 common vegetables, which leaves about five of seven days cookable and a shopping list for the rest.
 
-It only deletes pantry rows, and it never writes the database behind a running app's back:
+It also trims the limes from 3 to 1. The demo plan uses a lime on two different days, so the second of them
+runs out: the plan names what runs out and on which day.
+
+It only deletes pantry rows and trims that one quantity, and it never writes the database behind the app:
   - app running (answers on --api): the rows are deleted through the app's own API, no restart needed.
     The rows removed are saved to a JSON file first.
   - app stopped: the database is backed up (copies verified by SHA-256) and the rows deleted directly.
@@ -59,6 +62,10 @@ RULES = (
 )
 
 
+# The one row whose quantity is trimmed (name, new quantity): two days of the demo plan each use one.
+TIGHT = ("lime", 1)
+
+
 def goes(name: str) -> bool:
     """The same rule as RULES, for rows read through the API."""
     lowered = name.lower()
@@ -91,11 +98,26 @@ def app_answers(api: str) -> bool:
     return True
 
 
+def tighten_through_api(api: str, items: list[dict[str, object]]) -> None:
+    """Trims TIGHT's quantity through the app, and says what it was."""
+    name, quantity = TIGHT
+    row = next((r for r in items if str(r["name"]).lower() == name), None)
+    if row is None:
+        print(f"no '{name}' row in the pantry: the running-out example is not set up.")
+        return
+    before = row["quantity"]
+    if before == quantity:
+        return
+    api_call(api, "PATCH", f"/api/pantry/{row['id']}", {"quantity": quantity})
+    print(f"trimmed {name}: {before} -> {quantity} (put it back with the pantry page, or --reset)")
+
+
 def seed_through_api(api: str) -> int:
     """Deletes the matching rows through the running app (the only writer of its own database)."""
     items = api_call(api, "GET", "/api/pantry")["items"]
     assert isinstance(items, list)
     doomed = [row for row in items if goes(str(row["name"]))]
+    tighten_through_api(api, items)
     if not doomed:
         print("nothing to remove: the pantry already has none of those rows.")
         return 0
@@ -178,6 +200,7 @@ def main() -> int:
             names = [r[0] for r in conn.execute(select)]
             conn.execute(delete)
             print(f"removed {len(names):2d}: {', '.join(names) or '(none)'}")
+        conn.execute("UPDATE pantry SET quantity = 1 WHERE name = 'lime' AND quantity > 1")
         after = conn.execute("SELECT COUNT(*) FROM pantry").fetchone()[0]
     print(f"\npantry rows: {before} -> {after}")
     print("A 7-day plan should now have about 5 cookable days and a shopping list for the rest.")

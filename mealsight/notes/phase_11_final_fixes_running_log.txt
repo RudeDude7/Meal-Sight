@@ -984,6 +984,42 @@ Last updated: 2026-12-14 (entries 1-38).
    lint through `tail -1`, got a blank line and read it as success, never checking the exit code. CI runs the same `eslint . --max-warnings 0`. Verified: committed copy exits 1, working tree 0.
  - Lesson: check lint by exit code (run unpiped), after the last edit, before committing.
 
+48. PLAN MUTATIONS: ONE RECOMPUTE-AND-ADOPT PATH (2026-12-20)
+ - Reported bugs: (1) missing-items checklist stale after swap then re-roll; (2) "plan only the N days I can cook" not returning after re-adding a meal. Hypothesis: derived state computed once
+   at generation. Tested, only partly true. POST /api/meal-plan already rebuilds grocery list, readiness, overlap and weekly nutrition on EVERY mutation; the page adopts the whole result.
+   Swap, re-roll, remove, add-back, cookable-only, leftover and lock all matched a fresh re-evaluation. Neither bug reproduced in the UI or the API.
+ - The one stale path was COOKING: markCooked updated the page locally and offered an "update list" button. Fixed: a single adopt() in MealPlan.tsx (setPlan, clear notes, lock pruning) is
+   now the only way a server result becomes page state (replan, cook, drift button). planReadiness(plan) in planState.ts derives readiness from the days on screen, so PlanReadiness cannot
+   show a stored count. The post-cook refresh is automatic; the button is gone and the notice says "The shopping list is up to date."
+ - Lock DOES feed overlap: locked days are pre-committed in the scheduler (committed_missing |= locked.missing_ingredient_names), so open days get OVERLAP_BONUS_WEIGHT (0.2 x shared
+   fraction) for sharing with them. Live demo inconclusive; a scheduler unit test shows the shared-ingredient recipe beats a stronger one only when the locked day holds the shared item.
+ - Possible explanation for bug 2: the scheduler re-adds the best candidate; if individually cookable no option shows. That led to entry 49.
+ - Expiry in recommendations IS a ranking term: match_rank FRESHNESS_BONUS_WEIGHT = 0.15, a flat bonus for using an expiring item (others: match 0.6, cuisine 0.15, repetition 0.10,
+   dislike 0.40, like 0.10, critical-missing 1.0), and reason.py also reports it. Nothing added.
+ - Tests: consistency harness over 8 mutations, backend test_meal_plan_recompute.py. Date-fragile MealPlan tests pinned with fake timers.
+
+49. DEPLETION ACROSS DAYS, TWO LEDGER PASSES (2026-12-21)
+ - Finding: neither the scheduler nor readiness tracked quantity across days. can_cook is presence-based, computed per recipe against the whole pantry before days are chosen; readiness
+   counted those flags; sufficiency ("have 1 of 3") is display-only and also checked each day against the full pantry. Plans could be genuinely infeasible (2 eggs, 3 days needing 2).
+ - pantry/depletion.py PantryLedger, using sufficiency's arithmetic (the cook's scaling, whole-item rounding, unit/density conversion). A line that cannot be checked is never said to run out.
+   A line short even against the whole pantry (no earlier day involved) stays the old display signal and does NOT block can_cook.
+ - TWO balances, because two questions are asked. NOW: only cookable days draw -> can_cook, readiness, day.runs_out. WHEN COOKED: every day draws -> shopping list, distinct count,
+   day.runs_out_when_cooked, the "All N if you buy X" claim. Found by the user: day 0 needs saffron + 2 eggs, day 1 needs 2 eggs, pantry 2 eggs; a single cookable-only pass called day 1 fine
+   and said "all 2 if you buy saffron", which was false once day 0 is cooked. After: list buys Eggs x2, count 2, cookable-now still 1 of 2.
+ - Readiness note names it: "Eggs runs out on Wed Dec 16: it needs 2 and 0 are left after Tue Dec 15." Unlock (explorer) still covers only days short of an ingredient (readiness_context).
+ - Demo pantry: only about 1-2 lines per recipe are checkable (rows like "1 head", "1 jar" have no amount), so depletion changed nothing as seeded (4 of 7 before and after). seed_plan_demo.py
+   now also trims lime 3 -> 1 (two days use a lime), giving 3 of 7 with Lime running out on day 5. Applied to the user's real pantry (app stopped, backup in scripts/_test_backups).
+ - Honest limit: depletion is only as good as the pantry's recorded amounts.
+ - Tests: backend 2358, frontend 352. Not committed.
+
+50. HOUSEKEEPING (2026-12-20/21)
+ - .gitignore: scripts/_test_backups/ ignored. ruff format run across the repo (7 files, committed alone). It moved a `# type: ignore` in eval/cases4.py to the wrong line and broke
+   mypy --strict; moved back (uncommitted). .vscode/settings.json sets ruff as formatter.
+ - seed_plan_demo.py skips vision-hedged names ("likely", "look like"); it had removed "meat likely pork", failing the 'likely' precondition (fixed in the script, not restored in the pantry).
+ - prepare_test_session --check-only: 11 of 12 preconditions hold; TEST stale rice and three jars exist; there is NO "TEST expired milk" (the plain milk row was removed by the seed).
+ - grocery_lists: 656 rows = 1 active (12 items) + 655 'replaced' versions never pruned. The page reads only the active one.
+ - Commits pushed 2026-12-21: format, plan recompute, seed script + gitignore, vscode settings. Everything from entries 49 onward is NOT committed.
+
 ---------------------------------------------------------------------
 5. WHAT THE RECORDED EVALUATION SCORES DESCRIBE
 ---------------------------------------------------------------------

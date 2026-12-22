@@ -32,7 +32,7 @@ import math
 from collections.abc import Mapping, Sequence
 from typing import Any, Literal
 
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, Field
 
 from mealsight.matching.normalize import normalize_ingredient
 from mealsight.matching.specificity import find_full_specificity_match
@@ -56,6 +56,10 @@ class LineCheck(BaseModel):
     unit: str | None = None
     # status "short": "Eggs: have 1 of 3". status "not_checked": why, in a few words.
     note: str | None = None
+    # Which pantry row and which of its figures the check read; for the running balance across a plan
+    # (pantry.depletion), not part of what the page is sent.
+    row: str | None = Field(default=None, exclude=True)
+    basis: Literal["package", "quantity"] | None = Field(default=None, exclude=True)
 
 
 class Sufficiency(BaseModel):
@@ -68,6 +72,8 @@ class Sufficiency(BaseModel):
     not_checked_count: int
     short: list[LineCheck]
     not_checked: list[LineCheck]
+    # Every line that could be checked (sufficient or short), in recipe order; not sent to the page.
+    checked: list[LineCheck] = Field(default_factory=list, exclude=True)
 
 
 def scale_factor(servings: int, servings_base: int | float | None) -> float:
@@ -135,6 +141,8 @@ def _check_one(
             have=have,
             unit=package_unit,
             note=f"{display}: {note}" if note else None,
+            row=str(row.get("name")),
+            basis="package",
         )
 
     held = row.get("quantity")
@@ -158,6 +166,8 @@ def _check_one(
         have=have,
         unit=shown_unit,
         note=f"{display}: {_have_of(have, needed, shown_unit)}" if short else None,
+        row=str(row.get("name")),
+        basis="quantity",
     )
 
 
@@ -188,6 +198,7 @@ def check_sufficiency(
     short: list[LineCheck] = []
     not_checked: list[LineCheck] = []
     checked = 0
+    checked_lines: list[LineCheck] = []
     for item in matched_items:
         canonical = str(item.get("name") or "")
         raw_name = str(item.get("recipe_name") or "")
@@ -212,6 +223,7 @@ def check_sufficiency(
             not_checked.append(result)
         else:
             checked += 1
+            checked_lines.append(result)
             if result.status == "short":
                 short.append(result)
     return Sufficiency(
@@ -220,4 +232,5 @@ def check_sufficiency(
         not_checked_count=len(not_checked),
         short=short,
         not_checked=not_checked,
+        checked=checked_lines,
     )

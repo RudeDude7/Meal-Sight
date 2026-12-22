@@ -1,4 +1,5 @@
 import { Stamp } from '@/components/primitives/Stamp'
+import { shoppableSections } from '@/lib/assumedAvailable'
 import { Ticket } from '@/components/primitives/Ticket'
 import { WhatIfExplorer } from '@/components/recommend/result/WhatIfExplorer'
 import type { RecommendationResult } from '@/types/recommendation'
@@ -36,7 +37,7 @@ export function NoCookableResult({ result }: NoCookableResultProps) {
           <div>
             <h3 className="text-heading text-ink-900">What it would take</h3>
             <div className="mt-2 flex flex-col gap-4">
-              {result.grocery_list.sections.map((section) => (
+              {shoppableSections(result.grocery_list.sections).map((section) => (
                 <div key={section.section}>
                   <p className="text-label font-medium uppercase text-steel-400">
                     {section.section}

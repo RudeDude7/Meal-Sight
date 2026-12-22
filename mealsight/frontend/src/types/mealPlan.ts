@@ -156,6 +156,8 @@ export interface Relaxation {
 export interface UnlockStep {
   name: string
   importance: string
+  /** Water or ice: not something to buy (see lib/assumedAvailable). */
+  assumed_available?: boolean
   /** The recipes this purchase makes cookable that were not already, given the earlier steps. */
   unlocks: string[]
 }

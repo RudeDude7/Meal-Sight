@@ -21,6 +21,7 @@ from typing import Any
 
 from mealsight.config.settings import settings
 from mealsight.db.connection import Database
+from mealsight.matching.assumed_available import is_assumed_available
 from mealsight.matching.models import (
     Importance,
     MatchedItem,
@@ -199,7 +200,8 @@ def match_recipe(
     for ingredient in recipe_ingredients:
         canonical = resolve_canonical(normalize_ingredient(ingredient.name), synonym_map)
 
-        if canonical in available_canonical:
+        # Water and ice are assumed on hand (assumed_available.py): matched whatever the pantry holds.
+        if canonical in available_canonical or is_assumed_available(ingredient.name):
             matched_items.append(
                 MatchedItem(name=canonical, importance=ingredient.importance, recipe_name=ingredient.name)
             )

@@ -1,4 +1,5 @@
 import { addDays, daysBetween, formatDay, isIsoDate } from '@/lib/planDates'
+import { shoppableSections } from '@/lib/assumedAvailable'
 import type { PlanSettings } from '@/lib/planSettings'
 import type { MealPlanDay, MealPlanResult, PlanDaySpec, Readiness, RunsOut } from '@/types/mealPlan'
 import type { GroceryList } from '@/types/pantry'
@@ -503,8 +504,9 @@ export function planListSignature(plan: MealPlanResult): string {
 
 /** What the replace prompt says is already on the Grocery list, in a sentence. */
 export function describeActiveList(list: GroceryList): string {
-  const items = list.sections.reduce((n, s) => n + s.items.length, 0)
-  const ticked = list.sections.reduce((n, s) => n + s.items.filter((i) => i.checked).length, 0)
+  const sections = shoppableSections(list.sections)
+  const items = sections.reduce((n, s) => n + s.items.length, 0)
+  const ticked = sections.reduce((n, s) => n + s.items.filter((i) => i.checked).length, 0)
   const lines = `${items} item${items === 1 ? '' : 's'}${ticked > 0 ? `, ${ticked} ticked off` : ''}`
   if (!list.plan) return `the current Grocery list, made by a recommendation (${lines})`
   const shown = list.plan.recipes.slice(0, 3).join(', ')

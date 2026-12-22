@@ -5,8 +5,9 @@ from __future__ import annotations
 from datetime import date, datetime
 from typing import Literal
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, computed_field
 
+from mealsight.matching.assumed_available import is_assumed_available
 from mealsight.matching.models import Importance
 
 FreshnessFilter = Literal["expiring_soon", "fresh", "all"]
@@ -254,6 +255,13 @@ class GroceryListItem(BaseModel):
     # Put on the list by keeping a recommendation: it stays through plan changes until that recommendation
     # is cooked or dropped (see mealsight.pantry.grocery_kept).
     for_kept: bool = False
+
+    @computed_field  # type: ignore[prop-decorator]
+    @property
+    def assumed_available(self) -> bool:
+        """Water and ice: kept in the data, not shown as something to buy (matching.assumed_available).
+        A line the user typed themselves is theirs and is never tagged."""
+        return not self.manual and is_assumed_available(self.name)
 
 
 class GroceryListSection(BaseModel):

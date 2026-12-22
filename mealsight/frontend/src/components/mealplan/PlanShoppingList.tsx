@@ -1,4 +1,5 @@
 import { GroceryItemRow } from '@/components/grocery/GroceryItemRow'
+import { shoppableSections } from '@/lib/assumedAvailable'
 import { Ticket } from '@/components/primitives/Ticket'
 import { formatDay } from '@/lib/planDates'
 import type { AlreadyHave } from '@/types/mealPlan'
@@ -27,7 +28,8 @@ export function PlanShoppingList({
   onToggle,
   hideList = false,
 }: PlanShoppingListProps) {
-  const items = list?.sections.flatMap((section) => section.items) ?? []
+  const sections = shoppableSections(list?.sections ?? [])
+  const items = sections.flatMap((section) => section.items)
   const ticked = items.filter((item) => checked.includes(item.name)).length
   return (
     <div className="flex flex-col gap-4" data-testid="plan-shopping-list">
@@ -42,7 +44,7 @@ export function PlanShoppingList({
         </div>
       )}
 
-      {list?.sections.map((section) => (
+      {sections.map((section) => (
         <Ticket key={section.section}>
           <h3 className="text-heading capitalize text-ink-900">{section.section}</h3>
           <ul className="mt-2 flex flex-col divide-y divide-ink-900/10">

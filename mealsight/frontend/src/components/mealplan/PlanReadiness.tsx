@@ -1,6 +1,7 @@
 import { Button } from '@/components/primitives/Button'
 import { Stamp } from '@/components/primitives/Stamp'
 import { Ticket } from '@/components/primitives/Ticket'
+import { shoppable } from '@/lib/assumedAvailable'
 import { planReadiness, runsOutNotes } from '@/lib/planState'
 import type { MealPlanResult, Relaxation } from '@/types/mealPlan'
 
@@ -34,7 +35,10 @@ export function PlanReadiness({ plan, busy, onRelax, onCookableOnly }: PlanReadi
   const runsOut = runsOutNotes(plan)
   // The fewest things to buy: what the days short of an ingredient need, plus whatever else runs out.
   const buyNames = [
-    ...new Set([...(unlock?.steps ?? []).map((b) => b.name), ...runsOut.map((r) => r.name)]),
+    ...new Set([
+      ...shoppable(unlock?.steps ?? []).map((b) => b.name),
+      ...runsOut.map((r) => r.name),
+    ]),
   ]
   // Days that only run out (the pantry has every ingredient at the start) are not unlocked by an ingredient.
   const runsOutDays = new Set(
@@ -99,8 +103,12 @@ export function PlanReadiness({ plan, busy, onRelax, onCookableOnly }: PlanReadi
               {unlock && !unlock.complete && shortOfIngredients && (
                 <>
                   {' '}
-                  Buying {unlock.steps.map((b) => b.name).join(', ')} would make{' '}
-                  {unlock.cookable_after} of {unlock.recipes} cookable; the rest need more.
+                  Buying{' '}
+                  {shoppable(unlock.steps)
+                    .map((b) => b.name)
+                    .join(', ')}{' '}
+                  would make {unlock.cookable_after} of {unlock.recipes} cookable; the rest need
+                  more.
                 </>
               )}
             </p>

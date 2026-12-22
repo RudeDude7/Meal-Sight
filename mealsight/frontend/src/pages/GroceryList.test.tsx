@@ -600,3 +600,27 @@ describe('adding what was bought to the pantry', () => {
     )
   })
 })
+
+describe('water and ice', () => {
+  it('are in the data but not on the page: not as a line to buy, nor in the count', async () => {
+    const water = {
+      ...LIST.sections[0].items[0],
+      name: 'water',
+      quantity_text: '2 cups water',
+      checked: false,
+      assumed_available: true,
+    }
+    getGroceryList.mockResolvedValue({
+      ...LIST,
+      sections: [
+        { section: 'produce', items: [...LIST.sections[0].items, water] },
+        { section: 'other', items: [{ ...water, name: 'ice' }] },
+      ],
+    })
+
+    const page = await mount()
+
+    expect(page.textContent).not.toMatch(/water|\bice\b/i)
+    expect(box(page, 'leek')).not.toBeNull()
+  })
+})

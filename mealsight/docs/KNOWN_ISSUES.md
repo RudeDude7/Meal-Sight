@@ -96,7 +96,7 @@ tests) and add tests for an allowed origin, a disallowed origin and an absent on
 also bind the session id to the requesting client (for example a short-lived token returned by `POST /api/recommend`
 and required on the upgrade), since the Origin header is not a credential.
 
-## 4. "Water" is a required ingredient line in 36 recipes
+## 4. "Water" is a required ingredient line in 36 recipes (resolved by #11)
 
 **Where:** `backend/mealsight/seed/recipe_parsing.py` (`assign_importances`) and the recipe corpus.
 
@@ -187,13 +187,22 @@ Setting the quantity instead of adding would be wrong for a purchase and right f
 **What a fix would involve:** treat a Home photo as an observation (set or reconcile quantities), keep "add" for confirmed
 purchases, and let the user say which a photo is. Until then, use the Pantry page when adding stock.
 
-## 10. Quantity sufficiency is per recipe, so a plan can promise the same eggs to three days
+## 10. Quantity sufficiency is per recipe, so a plan can promise the same eggs to three days (resolved 2026-12-21)
 
 **Description:** The sufficiency display (`mealsight/pantry/sufficiency.py`, added 2026-12-14) checks ONE recipe against the
 pantry as it is now: "Eggs: have 2 of 5". A meal plan that uses eggs on Monday, Tuesday and Wednesday checks each day
 against the same dozen, so each day shows enough while the three together may not be. The planner's post-cook re-check
 (`affectedDays`) catches the case where a cook uses an ingredient UP (the row disappears), not one that merely runs low, and
 matching itself is by name, so a day can still read "can cook" with one egg left for a recipe that wants three.
+
+**Resolved:** `mealsight/pantry/depletion.py` keeps a running pantry through the plan in day order, using the sufficiency
+check's own arithmetic, and marks a day not cookable when what the earlier days left is below its need ("Eggs runs out on Wed:
+it needs 2 and 0 are left after Tue"). Two balances are kept: one where only cookable days draw (the "cookable now" figure) and
+one where every day draws (the shopping list and the "all N if you buy X" claim), because a day waiting on a purchase still
+takes its share once cooked. It is a gate on `can_cook` for plan days only, never on the score or the schedule. Still true: it
+binds only on lines whose units can be compared (see "Where quantity tracking reaches" in SCOPE_AND_TRADEOFFS.md).
+
+*Original reasoning, kept:*
 
 **Why deferred:** the fix changes how a plan is scored, not how a day is shown. It needs a running pantry through the
 schedule and a decision about what the scheduler does with a shortfall; the sufficiency signal was deliberately built as a
@@ -206,3 +215,33 @@ what remains after the EARLIER days is below its need ("have 2 of 3 after Monday
 It is only as good as the quantities it can check, which is the point of [SCOPE_AND_TRADEOFFS.md](SCOPE_AND_TRADEOFFS.md)
 ("Quantity: what 'enough' can and cannot say").
 
+## 11. The matcher modelled water as a shoppable ingredient (resolved 2026-12-21)
+
+**Where:** `backend/mealsight/matching/matcher.py`, `backend/mealsight/matching/assumed_available.py`, the recipe corpus.
+
+**Resolved:** `match_recipe` now treats an assumed-available line as matched, so water and ice count as on hand for the
+score, for `can_cook` and for the size-scaled gap rule. One definition, `is_assumed_available()`, serves both the matcher and
+the presentation tag (`assumed_available` on a grocery line, a scaled recipe line and a "what to buy" step), so the two cannot
+drift. The recipe still lists water in its own ingredient list (the soup does need water); only the shopping is hidden. The set
+is water, tap and boiling water, ice, ice water and ice cube. Anything bought as a product is excluded: sparkling, mineral,
+spring, soda and bottled water, rose water and coconut water. The normaliser folds "bottled water" into "water", so that name is
+guarded explicitly before normalising.
+
+**Measured effect** (the 80-row live pantry, 250 recipes): cookable 6 to 13, score sum 51.4654 to 54.4103, per-recipe hash
+`eea1b6f80cf623d2` to `48b7cc676e439ad8`. Seven recipes became cookable and none stopped being: Chocolate Avocado Mousse,
+Jamaican Beef Patties, Red Peas Soup, Chicken Congee, Corba, Pizza Express Margherita, Feteer Meshaltet. 32 scores rose and none
+fell. The what-if explorer and the minimal-unlock list no longer name water. **The recorded evaluation baselines are stale
+until the next full run** (they were measured with water counted as missing); no threshold was changed.
+
+*Original reasoning, kept:*
+
+**Description:** Water is a required (`important`) line in 39 of 250 recipes (34 "Water", 2 "cold water", 1 "boiling water",
+and others), and a pantry has no row for it, so the matcher reports it as missing. It lowers the match score and counts
+toward the gap rule, so it can stop an otherwise cookable recipe being `can_cook`. This extends #4, which found the cause.
+
+**First step taken (presentation only), then superseded:** a tag and one front-end helper hid water from the shopping list, the
+copied list and the missing list. On its own that left a recipe reading "can't cook yet" with nothing visible to buy, because
+the only thing short was water, so the matcher change above was made as well.
+
+**Why it had been deferred:** treating water as available inside the matcher changes `can_cook`, the scores and the recorded
+evaluation baselines, so it is a decision about the measurements, not about display.

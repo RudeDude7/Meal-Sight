@@ -1,3 +1,4 @@
+import { shoppable, shoppableSections } from '@/lib/assumedAvailable'
 import type { Importance } from '@/types/matching'
 import type { GroceryList } from '@/types/pantry'
 import type { SubstitutionResult } from '@/types/recipe'
@@ -5,6 +6,7 @@ import type { SubstitutionResult } from '@/types/recipe'
 interface MissingIngredient {
   name: string
   importance: Importance
+  assumed_available?: boolean
 }
 
 interface MissingAndSubstitutionsProps {
@@ -24,17 +26,20 @@ export function MissingAndSubstitutions({
   substitutions,
   groceryList,
 }: MissingAndSubstitutionsProps) {
-  if (missingIngredients.length === 0 && !groceryList) return null
+  // Water and ice are tagged by the server and never shown as something to buy (lib/assumedAvailable).
+  const missing = shoppable(missingIngredients)
+  const sections = shoppableSections(groceryList?.sections ?? [])
+  if (missing.length === 0 && sections.length === 0) return null
   // A lookup that found nothing has no suggestions to list: never a name with an empty list under it.
   const suggested = (substitutions ?? []).filter((sub) => sub.suggestions.length > 0)
 
   return (
     <div className="flex flex-col gap-6">
-      {missingIngredients.length > 0 && (
+      {missing.length > 0 && (
         <div>
           <h3 className="text-heading text-ink-900">Missing</h3>
           <ul className="mt-2 flex flex-col gap-1">
-            {missingIngredients.map((item) => (
+            {missing.map((item) => (
               <li key={item.name} className="flex items-center justify-between gap-3 py-1">
                 <span className="text-body-lg text-ink-900">{item.name}</span>
                 <span className="text-label text-steel-400">
@@ -68,11 +73,11 @@ export function MissingAndSubstitutions({
         </div>
       )}
 
-      {groceryList && (
+      {sections.length > 0 && (
         <div>
           <h3 className="text-heading text-ink-900">Grocery list</h3>
           <div className="mt-2 flex flex-col gap-4">
-            {groceryList.sections.map((section) => (
+            {sections.map((section) => (
               <div key={section.section}>
                 <p className="text-label font-medium uppercase text-steel-400">{section.section}</p>
                 <ul className="mt-1 flex flex-col gap-1">

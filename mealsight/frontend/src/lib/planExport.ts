@@ -1,4 +1,5 @@
 import { groceryLineText } from '@/lib/groceryText'
+import { shoppableSections } from '@/lib/assumedAvailable'
 import { formatDay } from '@/lib/planDates'
 import type { MealPlanDay, MealPlanResult } from '@/types/mealPlan'
 import type { GroceryListItem } from '@/types/pantry'
@@ -40,7 +41,7 @@ function itemLine(item: GroceryListItem, checked: boolean): string {
 
 /** The shopping list grouped by store section, with the ticks as they stand: "[ ] 1 l milk". */
 export function groceryAsText(plan: MealPlanResult, checked: string[]): string {
-  const sections = plan.grocery_list?.sections ?? []
+  const sections = shoppableSections(plan.grocery_list?.sections ?? [])
   if (sections.every((s) => s.items.length === 0)) return 'Shopping list\nNothing to buy.'
   const blocks = sections
     .filter((s) => s.items.length > 0)

@@ -4,8 +4,9 @@ from __future__ import annotations
 
 from typing import Literal
 
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, computed_field
 
+from mealsight.matching.assumed_available import is_assumed_available
 from mealsight.matching.models import Importance
 
 SubstitutionReason = Literal["unavailable", "allergic", "dietary", "dislike"]
@@ -123,6 +124,12 @@ class ScaledIngredient(BaseModel):
     unit: str | None
     importance: Importance
     notes: list[str] = []
+
+    @computed_field  # type: ignore[prop-decorator]
+    @property
+    def assumed_available(self) -> bool:
+        """Water and ice: not something to buy (mealsight.matching.assumed_available). Presentation only."""
+        return is_assumed_available(self.name)
 
 
 class ScaledRecipe(BaseModel):

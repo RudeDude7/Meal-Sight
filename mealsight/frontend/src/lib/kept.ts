@@ -1,4 +1,5 @@
 import type { KeepRequest } from '@/api/kept'
+import { shoppableSections } from '@/lib/assumedAvailable'
 import type { RecommendationResult } from '@/types/recommendation'
 
 /**
@@ -11,7 +12,7 @@ export function keepRequestFor(
   result: RecommendationResult,
   sessionId: string,
 ): Omit<KeepRequest, 'replace'> | null {
-  const sections = result.grocery_list?.sections ?? []
+  const sections = shoppableSections(result.grocery_list?.sections ?? [])
   if (!sections.some((s) => s.items.length > 0)) return null
   const available = result.top_recommendation?.available === true
   const recipeId = available

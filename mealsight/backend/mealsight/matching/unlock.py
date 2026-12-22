@@ -13,9 +13,10 @@ Pure with respect to the pantry: nothing is written, nothing ticked is kept.
 
 from __future__ import annotations
 
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, computed_field
 
 from mealsight.db.connection import Database
+from mealsight.matching.assumed_available import is_assumed_available
 from mealsight.matching.explore import ExploreContext, explore
 from mealsight.matching.matcher import build_match_context
 
@@ -29,6 +30,12 @@ class UnlockStep(BaseModel):
     importance: str
     # The recipes this purchase makes cookable that were not already (on top of the earlier steps).
     unlocks: list[str]
+
+    @computed_field  # type: ignore[prop-decorator]
+    @property
+    def assumed_available(self) -> bool:
+        """Water or ice: not something to buy, however much the matcher counts it (assumed_available.py)."""
+        return is_assumed_available(self.name)
 
 
 class Unlock(BaseModel):

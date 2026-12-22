@@ -360,3 +360,22 @@ async def test_a_list_built_without_persisting_writes_nothing_and_does_not_becom
     assert active is not None and active.id == first.id  # the recommendation's list is still the active one
     count = await pantry_db.fetch_one("SELECT COUNT(*) AS n FROM grocery_lists")
     assert count is not None and count["n"] == 1
+
+
+async def test_water_stays_in_the_grocery_data_tagged_not_deleted(pantry_db: Database) -> None:
+    recipes = [
+        RecipeMissingIngredients(
+            recipe_id="1",
+            recipe_name="Soup",
+            missing_ingredients=[
+                MissingIngredientInput(name="water", quantity=2, unit="cup", importance="important"),
+                MissingIngredientInput(name="leek", quantity=1, unit=None, importance="important"),
+            ],
+        )
+    ]
+
+    result = await create_grocery_list(recipes, pantry_db, {}, persist=False)
+
+    items = {i["name"]: i for s in result.model_dump(mode="json")["sections"] for i in s["items"]}
+    assert items["water"]["assumed_available"] is True
+    assert items["leek"]["assumed_available"] is False

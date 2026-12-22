@@ -198,6 +198,7 @@ export function CookableResult({ result, idempotencyKey, cooked, onCooked }: Coo
         missingIngredients={missingIngredients.map((ing) => ({
           name: ing.name,
           importance: ing.importance,
+          assumed_available: ing.assumed_available,
         }))}
         substitutions={result.substitutions}
         groceryList={result.grocery_list}

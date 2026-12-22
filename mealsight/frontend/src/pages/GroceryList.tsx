@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 
+import { shoppableSections } from '@/lib/assumedAvailable'
 import { ApiError } from '@/api/client'
 import { finishKept } from '@/api/kept'
 import { getPantry } from '@/api/pantry'
@@ -306,7 +307,7 @@ export function GroceryList() {
     )
   }
 
-  if (notFound || !list || (list.sections.length === 0 && !list.plan)) {
+  if (notFound || !list || (shoppableSections(list.sections).length === 0 && !list.plan)) {
     return (
       <section className="rounded-sm bg-paper-raised p-8">
         <h1 className="text-title text-ink-900">Grocery List</h1>
@@ -368,10 +369,11 @@ export function GroceryList() {
   }
 
   // Ticked items leave the main list for the basket group, so the list shortens as the shopping gets done.
-  const toBuy = list.sections
+  const shown = shoppableSections(list.sections)
+  const toBuy = shown
     .map((sec) => ({ ...sec, items: sec.items.filter((i) => !i.checked) }))
     .filter((sec) => sec.items.length > 0)
-  const inBasket = list.sections.flatMap((sec) => sec.items.filter((i) => i.checked))
+  const inBasket = shown.flatMap((sec) => sec.items.filter((i) => i.checked))
   // Ticked lines that can go into the pantry as they stand: one measure or none, and not already added.
   const readyToStock = inBasket.filter(
     (i) => !i.stocked && !stockPlanFor(i, pantry.get(i.name)).needsInput,
@@ -441,14 +443,14 @@ export function GroceryList() {
       </div>
 
       <div className="mt-6 flex flex-col gap-6">
-        {list.sections.length === 0 && (
+        {shown.length === 0 && (
           <p className="text-body-lg text-ink-600">
             {list.plan
               ? 'Nothing to buy: your pantry covers every planned day.'
               : 'Nothing on the list.'}
           </p>
         )}
-        {list.sections.length > 0 && toBuy.length === 0 && (
+        {shown.length > 0 && toBuy.length === 0 && (
           <p className="text-body-lg text-ink-600" data-testid="all-in-basket">
             Everything is in the basket.
           </p>

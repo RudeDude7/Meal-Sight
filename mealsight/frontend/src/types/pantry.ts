@@ -121,6 +121,8 @@ export interface GroceryListItem {
   covered_note?: string | null
   /** The plan days (YYYY-MM-DD) this line serves; empty or absent outside a dated plan. */
   needed_on?: string[]
+  /** Water or ice: kept in the data, never shown as something to buy (see lib/assumedAvailable). */
+  assumed_available?: boolean
   /** The quantities as a person says them ("2 potatoes"); absent on a list saved before it existed. */
   quantity_text?: string | null
   /** Added or edited by hand: the user's own line, which a meal plan keeps. */

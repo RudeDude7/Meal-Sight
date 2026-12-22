@@ -263,8 +263,35 @@ Overlap optimization measured, not asserted, per the task's own
 explicit instruction — the SAME real candidate pool, scheduled twice:
     WITH overlap:    7 distinct ingredients (day 4: Peanut Butter Cookies)
     WITHOUT overlap: 9 distinct ingredients (day 4: Pancakes instead)
-A real, measured ~22% reduction from the overlap term alone, on real
-corpus data, not a synthetic proof.
+That single case (one 5-day plan, one pantry that no longer exists) is
+real but is NOT a figure to quote: "~22%" was 2 of 9 on one pool. It was
+re-measured 2026-12-22 (see MEASURED OVERLAP EFFECT below) and does not
+generalise. Use the measured figure there.
+
+MEASURED OVERLAP EFFECT (2026-12-22; replaces the single-case "~22%")
+    Method: the same real pipeline (generate_meal_plan, real corpus), each
+    scenario scheduled twice, overlap term ON and OFF, comparing
+    total_distinct_ingredients (distinct things to buy). 125 scenarios =
+    5 pantry states (the seeded demo pantry, the full demo pantry, the
+    demo pantry with 15 items expiring in 1-3 days, half of it, a quarter
+    of it) x 5 constraint sets (none, vegetarian, gluten-free, max 30 min,
+    vegetarian + max 30 min) x 5 plan lengths (3-7 days). 2 scenarios had
+    nothing to buy either way (reduction undefined), leaving 123.
+    Result: mean reduction 4.4% (standard deviation 11.6; 95% CI of the
+    mean 2.4% to 6.5%; median 0%; range -20.0% to +42.9%). Overlap ON
+    bought fewer distinct ingredients in 43 scenarios, the same in 68,
+    more in 12. By pantry state the mean ran from 0.0% (seeded) to 15.3%
+    (half the demo pantry); by constraint from -0.4% (max 30 min) to
+    13.2% (vegetarian). Pooled: 1685 distinct with overlap, 1774 without
+    (5.0%).
+    Conditions and limits: the scenarios share one recipe corpus, one user
+    history and one date, so they are not independent and the CI is
+    optimistic. The eligible pool is NOT small: a median of 35 candidate
+    recipes per planned day (10th-90th percentile 28-40, cap 40), so the
+    small effect is not for lack of choice. The greedy scheduler is a
+    heuristic and the toggle can lose: it bought more in 12 scenarios.
+    Honest summary: the overlap term helps modestly on average, a lot in
+    a minority of cases, and not at all in most.
 
 Impossible constraints, real backend: days=15 + dietary_restrictions=
 ["vegan","gluten_free","nut_free"] + max_cook_time_minutes=10 ->
@@ -418,10 +445,10 @@ Q: How do you know the overlap bonus is actually doing something,
 rather than just being a formula that looks reasonable on paper?
 
     Because I measured it against real data instead of trusting the
-    formula. The same real candidate pool from the actual live corpus
-    was scheduled twice — once with the overlap term active, once with
-    it disabled — and the two runs produced genuinely different plans
-    (day 4 changed from Peanut Butter Cookies to Pancakes) with a real,
-    countable difference in distinct ingredients: 7 versus 9. That's a
-    measured ~22% reduction from one real toggle, not an assumption
-    that the math must be working because it compiled.
+    formula, by scheduling the same real pool twice, once with the
+    overlap term and once without. One early 5-day case came out 7
+    versus 9 distinct ingredients, but one case proves little, so it was
+    re-measured over 125 scenarios (5 pantry states, 5 constraint sets,
+    plan lengths 3-7): the term buys 4.4% fewer distinct ingredients on
+    average (95% CI 2.4-6.5%, median 0%), fewer in 43 scenarios, the
+    same in 68, more in 12. It works, modestly, and not everywhere.

@@ -1036,7 +1036,7 @@ Last updated: 2026-12-14 (entries 1-38).
  - Old: flat FRESHNESS_BONUS_WEIGHT 0.15 for ANY expiring item. It also paid for food already past its shelf life: expiring_items include negative days_remaining, and only items more than
    expired_grace_days (2) past are split out as waste, so an item 1-2 days expired earned the full 0.15. 28 recipes on the live pantry were paid only for expired food. A six-day item never
    scored: the window is expiring_soon_days = 3 and flag_expiring never flags beyond it.
- - New agent/freshness.py: urgency 0 for expired, 1 for today/tomorrow, straight line to 1/W on day W (W = settings.expiring_soon_days, the system's own window), 0 beyond. Bonus =
+ - New pantry/freshness.py: urgency 0 for expired, 1 for today/tomorrow, straight line to 1/W on day W (W = settings.expiring_soon_days, the system's own window), 0 beyond. Bonus =
    0.15 x (1 - exp(-sum of urgencies)): ceiling 0.15, one urgent item ~63% of it, three ~95%, never above. Each pantry item counted once via the existing canonical + specificity rule.
    Constructed: 6 days (outside window) 0.0000; 1 tomorrow 0.0948; 3 tomorrow 0.1425; expired 0.0000; 2 days left 0.0730; 3 days 0.0425; 10 items 0.1500.
  - match_rank now keeps `expiring_uses` and `freshness_bonus` per recipe; `uses_expiring_ingredient` means "earned credit". Reasoning defect found and fixed: reasoning_facts.expiring_used_by used an
@@ -1045,6 +1045,29 @@ Last updated: 2026-12-14 (entries 1-38).
    cutoff). Top cookable with no constraints: Pizza Express Margherita (0.6614, uses only basil) -> Spaghetti Bolognese (0.6176, mushroom + red tomato + tomato, all tomorrow).
  - NOT changed: planning/scheduler.py has its own freshness rule. eval/dimension4 reads uses_expiring_ingredient, so its baseline shifts on the next run. Tests: backend 2406, frontend 358.
    Not committed at time of writing.
+
+53. PLANNER FRESHNESS ALIGNED WITH THE SHARED RULE (2026-12-22)
+ - Premise checked and false: the scheduler ALREADY gave expired food nothing. _usable_expiring drops any item whose days_remaining is below the day it would be cooked, and expired is
+   negative. Proven: in 5 scenarios the plan is identical with the expired items removed from the expiring list, before and after. So 0 recipes scheduled purely for expired credit (the
+   recommender had 28). What differed was only that the old bonus was flat: 0.15 x (1 - day/days) for any usable item.
+ - Change: freshness module MOVED to mealsight/pantry/freshness.py (importing agent.freshness from planning/ would drag the whole agent package into the "pure Python" scheduler).
+   freshness_bonus(uses, weight=...) takes the weight; the scheduler passes its OWN FRESHNESS_BONUS_WEIGHT (still 0.15) and keeps its day decay; urgency, expired-earns-nothing and
+   saturation are shared, not forked. _usable_expiring also requires urgency > 0.
+ - Measured (seeded pantry, 5 plan shapes): 17 of 29 planned days changed (7-day: 4 of 7, swaps among the same recipes: Brown Stew Chicken <-> Feteer Meshaltet, French Lentils <-> Leblebi
+   Soup). Distinct ingredients with overlap ON fell 86 -> 79 (better); OFF fell 88 -> 76, so the toggle comparison moved 2.3% -> -3.9%. Not a regression in absolute terms.
+ - Still true and left alone: recipes using expired-within-grace food (vegetable stock, 2 days past) are planned (6 days before, 7 after) because matching counts it as available; that
+   earns no credit. Tests: 7 new scheduler tests; backend 2413, frontend 358.
+
+54. THE OVERLAP EFFECT, MEASURED PROPERLY (2026-12-22)
+ - The old "~22%" was 7 vs 9 distinct ingredients on ONE 5-day plan on a pantry that no longer exists. README never carried it; it was only in notes/phase_9_5 (two places), now replaced.
+ - 125 scenarios = 5 pantry states (seeded; full demo; demo with 15 items expiring in 1-3 days; half; a quarter) x 5 constraint sets (none, vegetarian, gluten-free, max 30 min, veg+30) x
+   plan lengths 3-7, each scheduled with overlap ON and OFF through generate_meal_plan. 123 usable (2 had nothing to buy).
+ - Result: mean reduction 4.4% (sd 11.6; 95% CI 2.4 to 6.5; median 0%; range -20.0 to +42.9). ON better / same / worse: 43 / 68 / 12. Pooled 1685 vs 1774 distinct (5.0%). By pantry state
+   0.0% (seeded) to 15.3% (half demo); by constraint -0.4% (max 30) to 13.2% (vegetarian). Scenarios are not independent (one corpus, history, date), so the CI is optimistic.
+ - Eligible candidates per day: median 35 (p10-p90 28-40, min 11); every plan hands the scheduler its cap of 40. The pool is NOT small, so "small pool" is not the explanation.
+ - Mistake caught: my first "expiring" state set expiry_date without expiry_source='printed' so nothing expired; fixed and re-run (5.2% -> 4.4%).
+ - README intentionally has no number yet. Suggested wording, not applied: "about 4% fewer distinct ingredients to buy on average across 125 test plans, up to about 40% in the best cases".
+ - The harness is scratch only (not in the repo); promote to scripts/measure_overlap_effect.py if it should be reproducible.
 
 ---------------------------------------------------------------------
 5. WHAT THE RECORDED EVALUATION SCORES DESCRIBE

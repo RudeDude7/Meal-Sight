@@ -88,7 +88,9 @@ def expiring_uses(
     return uses
 
 
-def freshness_bonus(uses: Sequence[dict[str, Any]]) -> float:
-    """The composite's freshness term for these uses: between 0 and FRESHNESS_BONUS_WEIGHT, never above."""
+def freshness_bonus(uses: Sequence[dict[str, Any]], weight: float = FRESHNESS_BONUS_WEIGHT) -> float:
+    """The freshness term for these uses: between 0 and `weight`, never above. The recommender uses the
+    default ceiling; the meal planner passes its own weight and shares everything else (urgency, expired
+    food earning nothing, saturation)."""
     total = sum(float(u["urgency"]) for u in uses)
-    return FRESHNESS_BONUS_WEIGHT * (1.0 - math.exp(-total))
+    return weight * (1.0 - math.exp(-total))

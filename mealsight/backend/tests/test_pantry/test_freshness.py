@@ -6,16 +6,16 @@ from __future__ import annotations
 
 import pytest
 
-from mealsight.agent.freshness import (
+from mealsight.agent.nodes.match_rank import INGREDIENT_MATCH_WEIGHT, match_rank
+from mealsight.agent.reasoning_facts import expiring_used_by, freshness_dimension
+from mealsight.agent.state import MealSightState
+from mealsight.config.settings import settings
+from mealsight.pantry.freshness import (
     FRESHNESS_BONUS_WEIGHT,
     expiring_uses,
     freshness_bonus,
     urgency,
 )
-from mealsight.agent.nodes.match_rank import INGREDIENT_MATCH_WEIGHT, match_rank
-from mealsight.agent.reasoning_facts import expiring_used_by, freshness_dimension
-from mealsight.agent.state import MealSightState
-from mealsight.config.settings import settings
 from tests.test_agent.test_nodes import RecordingRank, _fake_runtime, _match_data, _recipe, _unified
 
 

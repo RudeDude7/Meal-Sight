@@ -59,6 +59,7 @@ from __future__ import annotations
 
 from collections.abc import Collection, Mapping
 
+from mealsight.pantry.freshness import freshness_bonus, urgency
 from mealsight.planning.models import (
     DayAssignment,
     PlanCandidate,
@@ -103,19 +104,32 @@ def _usable_expiring(candidate: PlanCandidate, remaining_expiring: set[str], off
     """The expiring ingredients this candidate would use up on a day `offset_days` after today: still
     unclaimed, and not already past their date by then (when the dates are known)."""
     names = set(candidate.uses_expiring_ingredient_names) & remaining_expiring
-    return {n for n in names if candidate.expiring_days_remaining.get(n, offset_days) >= offset_days}
+    return {
+        n
+        for n in names
+        if candidate.expiring_days_remaining.get(n, offset_days) >= offset_days
+        # Food that has already expired earns nothing: the same rule as the recommender (pantry/freshness.py).
+        and urgency(candidate.expiring_days_remaining.get(n)) > 0
+    }
 
 
-def _decayed_freshness_bonus(uses_expiring: bool, day_index: int, days: int) -> float:
+def _decayed_freshness_bonus(
+    candidate: PlanCandidate, usable_expiring: set[str], day_index: int, days: int
+) -> float:
     """Front-loads the freshness bonus: day 0 gets the full bonus, the
     last day gets only 1/days of it. This is the direct mechanism
     behind "an expiring ingredient should land early, not on day
     five" — a greedy per-day-in-order pick naturally prefers assigning
     an expiring-ingredient candidate to whichever day it's worth the
-    most, which this decay makes the earliest available one."""
-    if not uses_expiring:
+    most, which this decay makes the earliest available one.
+
+    How much the items are worth is the recommender's own rule (pantry/freshness.py): each earns an
+    urgency from how soon it goes, expired food earns nothing, and more items earn more with diminishing
+    returns. Only the weight, FRESHNESS_BONUS_WEIGHT, and this day decay are the planner's."""
+    if not usable_expiring:
         return 0.0
-    return FRESHNESS_BONUS_WEIGHT * (1 - day_index / days)
+    uses = [{"urgency": urgency(candidate.expiring_days_remaining.get(n))} for n in usable_expiring]
+    return freshness_bonus(uses, weight=FRESHNESS_BONUS_WEIGHT) * (1 - day_index / days)
 
 
 def _score(
@@ -127,9 +141,9 @@ def _score(
     enable_overlap_bonus: bool,
     start_offset_days: int = 0,
 ) -> float:
-    uses_expiring = bool(_usable_expiring(candidate, remaining_expiring, start_offset_days + day_index))
+    usable = _usable_expiring(candidate, remaining_expiring, start_offset_days + day_index)
     score = INGREDIENT_MATCH_WEIGHT * candidate.match_score
-    score += _decayed_freshness_bonus(uses_expiring, day_index, days)
+    score += _decayed_freshness_bonus(candidate, usable, day_index, days)
     score += CUISINE_PREFERENCE_WEIGHT * candidate.cuisine_score
     score -= REPETITION_PENALTY_WEIGHT * candidate.repetition_score
     score += candidate.rating_adjustment

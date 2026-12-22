@@ -85,7 +85,7 @@ def expiring_used_by(recipe: dict[str, Any], expiring_by_name: dict[str, Any]) -
     """The expiring items the recipe uses that EARNED freshness credit, each with its expiry in words.
 
     Read from the recipe's own `expiring_uses`, the list match_rank scored the bonus from
-    (agent/freshness.py), so a recipe is never described as using up expiring food without having been
+    (pantry/freshness.py), so a recipe is never described as using up expiring food without having been
     credited for it, and an item that has already expired (no credit) is not listed here. Only a recipe
     that carries no such list (one that did not pass through match_rank) falls back to comparing names."""
     if "expiring_uses" in recipe:

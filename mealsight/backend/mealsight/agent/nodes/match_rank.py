@@ -49,7 +49,6 @@ from typing import Any
 from langgraph.runtime import Runtime
 
 from mealsight.agent.context import AgentContext
-from mealsight.agent.freshness import expiring_uses, freshness_bonus
 from mealsight.agent.reasoning_facts import _recipe_ingredient_names
 from mealsight.agent.state import MealSightState
 from mealsight.matching.avoid import dish_hits as avoid_dish_hits
@@ -59,6 +58,7 @@ from mealsight.matching.diet import split_restrictions, violated_ingredient_rest
 from mealsight.matching.normalize import normalize_ingredient
 from mealsight.matching.protein import is_general_protein_request, names_include_protein
 from mealsight.pantry.expiring import usable_pantry_names
+from mealsight.pantry.freshness import expiring_uses, freshness_bonus
 from mealsight.utils.logging import get_logger
 
 logger = get_logger("mealsight.agent.nodes.match_rank")

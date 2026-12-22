@@ -153,7 +153,26 @@ display only. It never changes `can_cook`, the score, a threshold or any evaluat
 rows with no amount ("1 jar", "1 bag"). The recipe side can already be expressed for about 90% of matched lines (83% with
 the current 56-ingredient density table), so if every packaged item carried an amount (Add Item takes one, and Edit can add
 one to an existing row) coverage would move from about 19% to about 83%. The feature is a modest display today and grows with
-every amount entered; the next-largest gap after that is cross-day demand ([KNOWN_ISSUES.md](KNOWN_ISSUES.md) #10).
+every amount entered; cross-day demand, the next gap, is now tracked too ([KNOWN_ISSUES.md](KNOWN_ISSUES.md) #10), and binds on exactly the lines this section says can be checked.
+
+### Where quantity tracking reaches
+
+MealSight compares recipe amounts against pantry quantities wherever the units allow it, and reports the rest as
+unchecked rather than estimating.
+
+In practice that means roughly one or two ingredient lines per recipe. Most pantry rows are held the way people actually
+store food ("1 jar", "1 head", "1 bag"), and nothing in those units can be compared to "200 g" or "2 cups". The same
+boundary explains three behaviours that otherwise look like gaps: the sufficiency display ("have 1 of 3") covers only the
+lines it can measure, cooking deducts only those lines, and cross-day depletion in the meal planner binds on only a few
+ingredients per plan.
+
+Closing it would mean unit conversion: density tables, assumed package sizes, count-to-weight estimates. We decided against
+it. Those are all estimates, they stack, and the failure mode is silent. Telling someone they have 0.7 of the chicken they
+need when they have plenty is worse than telling them it could not be checked.
+
+Measured effect: adding cross-day depletion tracking, which fixed a real bug where plans could be genuinely infeasible,
+changed the demo plan's cookable count from 4 of 7 to 4 of 7. On that pantry the checkable lines in a 7-day plan are a
+handful (lime, tomatoes, olive oil, cumin, flour), so the tracking is correct and rarely visible until someone enters amounts.
 
 ## What the system refuses to claim
 

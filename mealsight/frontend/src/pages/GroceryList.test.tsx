@@ -255,9 +255,9 @@ describe('checked items shorten the list', () => {
     const page = await mount()
     const basket = page.querySelector('[data-testid="in-basket"]')
     expect(basket?.textContent).toContain('In the basket (1)')
-    expect(basket?.textContent).toContain('2 pears')
-    expect(mainNames(page).join('|')).toContain('2 leeks')
-    expect(mainNames(page).join('|')).not.toContain('2 pears')
+    expect(basket?.textContent).toContain('Pear')
+    expect(mainNames(page).join('|')).toContain('Leek')
+    expect(mainNames(page).join('|')).not.toContain('Pear')
 
     await act(async () => box(page, 'leek').click())
     expect(page.querySelector('[data-testid="in-basket"]')?.textContent).toContain(
@@ -302,7 +302,10 @@ describe('adding by hand', () => {
 
     expect(addGroceryItem).toHaveBeenCalledWith('milk', 2, 'l')
     expect(page.textContent).toContain('dairy')
-    expect(page.textContent).toContain('2 l milk')
+    // The name and the amount are shown apart: the name is "Milk", the amount "2 l".
+    const milk = [...page.querySelectorAll('li')].find((li) => li.textContent?.includes('Milk'))
+    expect(milk?.textContent).toContain('Milk')
+    expect(milk?.querySelector('[data-testid="line-amount"]')?.textContent).toBe('2 l')
     expect(page.textContent).toContain('added by you')
   })
 
@@ -329,7 +332,7 @@ describe('adding by hand', () => {
     expect(page.querySelector('input[aria-label="Item to add"]')).not.toBeNull()
     await setValue(page.querySelector('input[aria-label="Item to add"]'), 'leek')
     await act(async () => button(page, 'Add')?.click())
-    expect(page.textContent).toContain('2 leeks')
+    expect(page.textContent).toContain('Leek')
   })
 })
 
@@ -409,31 +412,31 @@ describe('delete and undo', () => {
   })
 })
 
-describe('clear completed', () => {
+describe('remove bought items', () => {
   it('asks first, naming the count, and does nothing on cancel', async () => {
     const page = await mount()
-    await act(async () => button(page, 'Clear completed (1)')?.click())
+    await act(async () => button(page, 'Remove bought items (1)')?.click())
     expect(page.querySelector('[data-testid="clear-completed"]')?.textContent).toContain(
-      'Remove the 1 ticked item from the list?',
+      'Permanently remove the 1 bought item from the list?',
     )
     await act(async () => button(page, 'Cancel')?.click())
     expect(removeGroceryItems).not.toHaveBeenCalled()
-    expect(button(page, 'Clear completed (1)')).toBeDefined()
+    expect(button(page, 'Remove bought items (1)')).toBeDefined()
   })
 
-  it('removes the ticked items on confirm and offers the undo', async () => {
+  it('removes the bought items on confirm and offers the undo', async () => {
     const pear = LIST.sections[0]!.items[1]!
     removeGroceryItems.mockResolvedValue({
       list: { ...LIST, sections: [{ ...LIST.sections[0]!, items: [LIST.sections[0]!.items[0]!] }] },
       removed: [pear],
     })
     const page = await mount()
-    await act(async () => button(page, 'Clear completed (1)')?.click())
+    await act(async () => button(page, 'Remove bought items (1)')?.click())
     await act(async () => button(page, 'Yes, remove 1')?.click())
 
     expect(removeGroceryItems).toHaveBeenCalledWith(9, { checkedOnly: true })
     expect(page.querySelector('[data-testid="undo-bar"]')?.textContent).toContain(
-      'Cleared 1 ticked item.',
+      'Removed 1 bought item.',
     )
     expect(page.querySelector('[data-testid="in-basket"]')).toBeNull()
   })
@@ -663,7 +666,30 @@ describe('adding what was bought to the pantry', () => {
     await act(async () => button(page, 'Yes, add 1')?.click())
     expect(stockGroceryItems).toHaveBeenCalledTimes(1)
     expect(page.querySelector('[data-testid="stock-message"]')?.textContent).toBe(
-      'Added 1 item to the pantry.',
+      'Added 1 item to the pantry, so it has left the basket.',
+    )
+  })
+
+  it('the lines that were added leave the basket: the list the server answers with no longer has them', async () => {
+    stockGroceryItems.mockResolvedValue({
+      list: { ...LIST, sections: [{ ...LIST.sections[0]!, items: [line('leek')] }] },
+      outcomes: [
+        { name: 'pear', stored_name: 'pear', status: 'added', quantity_after: 2, error: null },
+      ],
+      skipped: [],
+    })
+    const page = await mount()
+    expect(page.querySelector('[data-testid="in-basket"]')).not.toBeNull()
+
+    await act(async () => button(page, 'Add 1 bought item to the pantry')?.click())
+    await act(async () => button(page, 'Yes, add 1')?.click())
+
+    expect(page.querySelector('[data-testid="in-basket"]')).toBeNull()
+    expect(mainNames(page).join('|')).toContain('Leek')
+    expect(page.textContent).not.toContain('Pear')
+    // the confirmation stays on screen after the basket it was about has gone
+    expect(page.querySelector('[data-testid="stock-message"]')?.textContent).toContain(
+      'left the basket',
     )
   })
 
@@ -711,5 +737,93 @@ describe('water and ice', () => {
 
     expect(page.textContent).not.toMatch(/water|\bice\b/i)
     expect(box(page, 'leek')).not.toBeNull()
+  })
+})
+
+describe('put a bought line back', () => {
+  it('un-ticks the line and returns it to its section, leaving it on the list', async () => {
+    const page = await mount()
+    expect(mainNames(page).join('|')).not.toContain('Pear')
+    setItemChecked.mockResolvedValue({
+      ...LIST,
+      sections: [
+        {
+          section: 'produce',
+          items: LIST.sections.flatMap((s) => s.items).map((i) => ({ ...i, checked: false })),
+        },
+      ],
+    })
+
+    await act(async () => button(page, 'Put back')?.click())
+
+    expect(setItemChecked).toHaveBeenCalledWith(9, 'pear', false)
+    expect(removeGroceryItems).not.toHaveBeenCalled()
+    expect(mainNames(page).join('|')).toContain('Pear')
+    expect(box(page, 'pear').checked).toBe(false)
+    expect(page.querySelector('[data-testid="in-basket"]')).toBeNull()
+  })
+
+  it('is a different control from removing the bought items, which says it is permanent', async () => {
+    const page = await mount()
+
+    const putBack = button(page, 'Put back')
+    const removeAll = button(page, 'Remove bought items (1)')
+
+    expect(putBack).toBeDefined()
+    expect(removeAll).toBeDefined()
+    expect(putBack?.textContent).not.toBe(removeAll?.textContent)
+    expect(button(page, 'Clear completed (1)')).toBeUndefined()
+    await act(async () => removeAll?.click())
+    expect(page.querySelector('[data-testid="clear-completed"]')?.textContent).toContain(
+      'Permanently',
+    )
+    // there is no bulk put back
+    expect(
+      [...page.querySelectorAll('button')].some((b) =>
+        /put (them )?all back/i.test(b.textContent ?? ''),
+      ),
+    ).toBe(false)
+  })
+
+  it('is only offered for a line that is in the basket', async () => {
+    const page = await mount()
+
+    const rows = [...page.querySelectorAll('li')]
+    const withPutBack = rows.filter((li) => li.textContent?.includes('Put back'))
+    expect(withPutBack).toHaveLength(1)
+    expect(withPutBack[0]?.textContent).toContain('Pear')
+  })
+})
+
+describe('a name and its amount are shown apart', () => {
+  it('shows the name on its own and the quantity and unit beside it, never joined into the name', async () => {
+    getGroceryList.mockResolvedValue({
+      ...LIST,
+      sections: [
+        {
+          section: 'produce',
+          items: [
+            {
+              ...line('leek'),
+              name: 'avocado',
+              quantities: [{ quantity: 5, unit: 'units' }],
+              quantity_text: '5 units avocado',
+              amount_text: '5 units',
+              manual: true,
+              checked: true,
+            },
+          ],
+        },
+      ],
+    })
+
+    const page = await mount()
+
+    const row = [...page.querySelectorAll('li')].find((li) => li.textContent?.includes('Avocado'))
+    expect(row?.querySelector('[data-testid="line-amount"]')?.textContent).toBe('5 units')
+    const name = [...(row?.querySelectorAll('span') ?? [])].find((s) => s.textContent === 'Avocado')
+    expect(name).toBeDefined()
+    expect(row?.textContent).not.toContain('5 units of avocado')
+    expect(row?.textContent).not.toContain('5 units avocado')
   })
 })

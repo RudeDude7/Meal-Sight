@@ -1107,6 +1107,25 @@ Last updated: 2026-12-14 (entries 1-38).
    one replaced, so more than one 'active' row is possible; outside this pruning, today the DB has one.
  - .vscode/extensions.json recommends charliermarsh.ruff. Backend 2450, frontend 385. None of 55-58 is committed at the time of writing.
 
+59. CI FAILED WHILE LOCAL "tsc" WAS GREEN (2026-12-23)
+ - Cause: tsconfig.json is solution-style ("files": [] + references). Bare `npx tsc --noEmit` therefore checks ZERO files (confirmed with --listFiles) and always exits 0. CI runs `npm run typecheck`
+   = `tsc -b --noEmit`, which follows the references. Not a stale cache: a warm cache already reported the same six errors. Every "tsc 0" I reported earlier in the session was vacuous; vitest does not typecheck.
+ - Fixes: PlanReadiness read `d.runs_out` off the whole MealPlanDay union (narrowed with d.state === 'planned', no cast); GroceryList.test used `LIST.sections[0].items[n]` under noUncheckedIndexedAccess
+   (a `line(name)` helper). New script `npm run check` = the CI frontend job in its order (typecheck, lint, format:check, test, build). Verified from a clean state (tsc -b --clean, node_modules/.tmp removed).
+   ALWAYS use `npm run check` (or `npm run typecheck`), never bare tsc. CI's backend job also does not run `ruff format --check`; I run it anyway.
+
+60. SIX GROCERY PAGE FIXES (2026-12-23)
+ - Put back: per-line button on basket lines only (un-ticks, line stays on the list); no bulk un-tick. "Clear completed" is now "Remove bought items (N)" with a "Permanently remove ... use Put back" confirm.
+ - "Edit writes the quantity into the name": the DATA was never wrong (name stays "avocado", quantities [5 units] stored separately). The display fused them as one string ("5 units avocado"). New server field
+   amount_text (describe_amount) shown beside the name; copy/export keep the whole line. Typed lines are shown as typed.
+ - Removing a line records the same "not now" dismissal as the button (pantry/grocery_dismissals.record_dismissals, one definition); it holds while the item qualifies and drops when it stops.
+ - Stocking takes the lines off the list. CHECKED FIRST: with the line gone, the stocked-flag rules in reconcile_plan_list are unreachable for new stockings and a still-needed stocked line would reappear as
+   "new since you confirmed" (double-buy). So the plan remembers stocked names (GroceryPlanInfo.stocked, like dismissed): they stay off the list on plan edits; a stocked line the plan stops needing is named once
+   in reconcile.in_pantry; re-adding by hand clears it; a double click is skipped. Found live: the "Added N items" message sat inside the basket and vanished with it; moved outside.
+ - Rounding: the stored shopping total rounds UP for countable units (is_discrete, summed across recipes first): 0.25 carrot -> 1, 2.5 eggs -> 3. Weights and volumes untouched (1.125 cup, 187.5 g). Doing it on the
+   stored line, not only the text, keeps stocking and the quantity_increased compare consistent (the first attempt rounded text only and put 0.5 egg in the pantry beside a "1 egg" line).
+ - Backend 2465, frontend 390, `npm run check` clean. Not committed. Basket mechanics and quantity display share quantity_display.py and grocery.py (git add -p to split).
+
 ---------------------------------------------------------------------
 5. WHAT THE RECORDED EVALUATION SCORES DESCRIBE
 ---------------------------------------------------------------------

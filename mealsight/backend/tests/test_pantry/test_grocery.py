@@ -379,3 +379,37 @@ async def test_water_stays_in_the_grocery_data_tagged_not_deleted(pantry_db: Dat
     items = {i["name"]: i for s in result.model_dump(mode="json")["sections"] for i in s["items"]}
     assert items["water"]["assumed_available"] is True
     assert items["leek"]["assumed_available"] is False
+
+
+async def test_a_countable_line_totals_to_a_whole_number_but_weights_and_volumes_do_not(
+    pantry_db: Database,
+) -> None:
+    recipes = [
+        _recipe(
+            "1",
+            "A",
+            [
+                MissingIngredientInput(name="carrot", quantity=0.25, unit=None, importance="important"),
+                MissingIngredientInput(name="egg", quantity=1.25, unit="count", importance="important"),
+                MissingIngredientInput(name="cacao", quantity=0.75, unit="tbsp", importance="optional"),
+                MissingIngredientInput(name="mozzarella", quantity=18, unit="g", importance="optional"),
+            ],
+        ),
+        _recipe(
+            "2",
+            "B",
+            [
+                MissingIngredientInput(name="egg", quantity=1.25, unit="count", importance="important"),
+                MissingIngredientInput(name="carrot", quantity=0.1, unit=None, importance="important"),
+            ],
+        ),
+    ]
+
+    result = await create_grocery_list(recipes, pantry_db, {}, persist=False)
+
+    by_name = {i.name: i for s in result.sections for i in s.items}
+    assert by_name["carrot"].quantities[0].quantity == 1  # 0.35 of a carrot is a carrot
+    assert by_name["egg"].quantities[0].quantity == 3  # 2.5 eggs is three
+    assert by_name["carrot"].quantity_text == "1 carrot" and by_name["egg"].quantity_text == "3 eggs"
+    assert by_name["cacao"].quantities[0].quantity == 0.75  # measured amounts are left alone
+    assert by_name["mozzarella"].quantities[0].quantity == 18

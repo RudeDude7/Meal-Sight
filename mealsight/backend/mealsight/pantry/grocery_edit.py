@@ -30,9 +30,10 @@ from mealsight.pantry.grocery import (
     list_write_lock,
     sort_sections,
 )
+from mealsight.pantry.grocery_dismissals import record_dismissals
 from mealsight.pantry.grocery_retention import prune_replaced_lists
 from mealsight.pantry.models import GroceryList, GroceryListItem, GroceryPlanInfo, GroceryQuantity
-from mealsight.pantry.quantity_display import describe_quantities
+from mealsight.pantry.quantity_display import describe_amount, describe_quantities
 from mealsight.pantry.shelf_life import ShelfLifeEntry, load_shelf_life_map
 
 MAX_NAME_LENGTH = 80
@@ -89,12 +90,16 @@ def _line(
     quantity display the generated lines use. `base` carries over what an edited line already had (its
     reasons, its tick)."""
     quantities = [GroceryQuantity(quantity=quantity, unit=unit)] if quantity is not None else []
-    text = describe_quantities(name, [(quantity, unit)], synonyms) if quantity is not None else None
+    # What the user typed is shown as typed: only a generated line rounds a count up.
+    pair = [(quantity, unit)]
+    text = describe_quantities(name, pair, synonyms, round_counts=False) if quantity is not None else None
+    amount = describe_amount(name, pair, synonyms, round_counts=False) if quantity is not None else None
     section = CATEGORY_TO_SECTION[resolve_category(name, shelf_life)]
     update = {
         "name": name,
         "quantities": quantities,
         "quantity_text": text,
+        "amount_text": amount,
         "section": section,
         "manual": True,
         "is_staple": False,
@@ -107,6 +112,7 @@ def _line(
         name=name,
         quantities=quantities,
         quantity_text=text,
+        amount_text=amount,
         needed_for=[],
         importance="important",
         section=section,
@@ -177,8 +183,13 @@ async def add_grocery_item(
         if len(items) >= MAX_LIST_ITEMS:
             raise PantryEditError("invalid", f"A list holds at most {MAX_LIST_ITEMS} items.", "name")
         plan = current.plan
-        if plan is not None and canonical in plan.dismissed:
-            plan = plan.model_copy(update={"dismissed": [n for n in plan.dismissed if n != canonical]})
+        if plan is not None and (canonical in plan.dismissed or canonical in plan.stocked):
+            plan = plan.model_copy(
+                update={
+                    "dismissed": [n for n in plan.dismissed if n != canonical],
+                    "stocked": [n for n in plan.stocked if n != canonical],
+                }
+            )
         items.append(_line(canonical, amount, unit_text, synonyms, shelf_life))
         return await _write(db, current, items, plan)
 
@@ -247,6 +258,8 @@ async def remove_grocery_items(
             generated = [i.name for i in gone if not i.manual]
             plan = plan.model_copy(update={"dismissed": [*dict.fromkeys([*plan.dismissed, *generated])]})
         saved = await _write(db, current, [i for i in items if i.name not in gone_names], plan)
+        # Removing a line is saying "not now" to the pantry panel for it, so it is not offered straight back.
+        await record_dismissals(db, gone_names)
         return saved, gone
 
 

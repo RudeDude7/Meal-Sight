@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import math
 import weakref
 from collections.abc import Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
@@ -35,8 +36,9 @@ from mealsight.pantry.models import (
     RecipeMissingIngredients,
     ReconcileSummary,
 )
-from mealsight.pantry.quantity_display import describe_quantities
+from mealsight.pantry.quantity_display import describe_amount, describe_quantities
 from mealsight.pantry.shelf_life import ShelfLifeEntry, load_shelf_life_map
+from mealsight.pantry.unit_compat import is_discrete
 
 # Fixed display order — only sections that actually have at least one
 # item end up in the returned/persisted GroceryList.
@@ -123,8 +125,14 @@ def _build_item(
     shelf_life_map: Mapping[str, ShelfLifeEntry],
     synonyms: Mapping[str, str],
 ) -> GroceryListItem:
+    # The shopping line is what is bought, so a countable item is a whole number of them (0.25 carrot is 1
+    # carrot, 2.5 eggs is 3). The recipe keeps its exact amount; only this total rounds up. Weights and
+    # volumes are left exactly as they are.
     quantities = [
-        GroceryQuantity(quantity=quantity, unit=unit)
+        GroceryQuantity(
+            quantity=math.ceil(quantity - 1e-9) if quantity is not None and is_discrete(unit) else quantity,
+            unit=unit,
+        )
         for unit, quantity in sorted(agg.quantities.items(), key=lambda pair: pair[0] or "")
     ]
     importance = _RANK_TO_IMPORTANCE[agg.importance_rank]
@@ -148,6 +156,7 @@ def _build_item(
         is_staple=is_staple,
         verify_note=verify_note,
         quantity_text=describe_quantities(canonical, [(q.quantity, q.unit) for q in quantities], synonyms),
+        amount_text=describe_amount(canonical, [(q.quantity, q.unit) for q in quantities], synonyms),
         covered_note=None if agg.uncovered else " ".join(agg.covered_notes) or None,
         needed_on=sorted(agg.needed_on),
     )
@@ -376,7 +385,10 @@ async def _save_plan_list(
         # The same plan edited: the user's own lines, ticks and removals all carry over.
         dismissed = current.plan.dismissed
         plan = plan.model_copy(update={"dismissed": dismissed})
-        merged, summary = reconcile_plan_list(current.sections, sections, dismissed)
+        stocked = current.plan.stocked
+        merged, summary = reconcile_plan_list(current.sections, sections, dismissed, stocked)
+        needed_now = {i.name for section in sections for i in section.items}
+        plan = plan.model_copy(update={"stocked": [n for n in stocked if n in needed_now]})
         await pantry_db.execute(
             "UPDATE grocery_lists SET items = ?, plan = ? WHERE id = ?",
             (_items_json(merged), plan.model_dump_json(), current.id),
@@ -391,7 +403,7 @@ async def _save_plan_list(
     await pantry_db.execute("UPDATE grocery_lists SET status = 'replaced' WHERE status = 'active'")
     list_id = await pantry_db.execute(
         "INSERT INTO grocery_lists (status, items, plan) VALUES ('active', ?, ?)",
-        (_items_json(merged), plan.model_copy(update={"dismissed": []}).model_dump_json()),
+        (_items_json(merged), plan.model_copy(update={"dismissed": [], "stocked": []}).model_dump_json()),
     )
     await prune_replaced_lists(pantry_db)
     saved = await get_grocery_list(list_id=list_id, pantry_db=pantry_db)
@@ -469,6 +481,7 @@ def reconcile_plan_list(
     old: Sequence[GroceryListSection],
     new: Sequence[GroceryListSection],
     dismissed: Collection[str] = (),
+    stocked: Collection[str] = (),
 ) -> tuple[list[GroceryListSection], ReconcileSummary]:
     """A confirmed plan's list after it changed: what the plan needs, and what the user did to the old one.
 
@@ -494,8 +507,8 @@ def reconcile_plan_list(
     needed: set[str] = set()
     for section in new:
         for item in section.items:
-            if item.name in dismissed:
-                continue
+            if item.name in dismissed or item.name in stocked:
+                continue  # taken off by the user, or bought and in the pantry: not put back as if new
             needed.add(item.name)
             before = old_items.get(item.name)
             if before is None:
@@ -542,6 +555,9 @@ def reconcile_plan_list(
                 kept_bought.append(name)
         else:
             summary_removed.append(name)
+    needed_names = {i.name for section in new for i in section.items}
+    # Bought and in the pantry, and the plan no longer needs them: the pantry keeps them.
+    in_pantry.extend(n for n in stocked if n not in needed_names and n not in in_pantry)
     summary = ReconcileSummary(
         removed=summary_removed,
         kept_bought=kept_bought,

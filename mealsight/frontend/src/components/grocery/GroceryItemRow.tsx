@@ -7,7 +7,7 @@ import { Button } from '@/components/primitives/Button'
 import { Stamp } from '@/components/primitives/Stamp'
 import { Well } from '@/components/primitives/Well'
 import type { StockDraft } from '@/lib/groceryStock'
-import { groceryLineText } from '@/lib/groceryText'
+import { groceryAmountText } from '@/lib/groceryText'
 import { formatDay } from '@/lib/planDates'
 import type { GroceryListItem, PantryItem } from '@/types/pantry'
 
@@ -15,6 +15,8 @@ interface GroceryItemRowProps {
   item: GroceryListItem
   checked: boolean
   onToggle: () => void
+  /** Present for a line in the basket: un-ticks it and returns it to its section (it stays on the list). */
+  onPutBack?: () => void
   /** Present on the Grocery page: saves a rename or a new quantity or unit. Absent where the list is read-only. */
   onEdit?: (item: GroceryListItem, changes: GroceryItemChanges) => Promise<void>
   /** Present on the Grocery page: removes the item (the page offers an undo). */
@@ -37,12 +39,13 @@ export function GroceryItemRow({
   item,
   checked,
   onToggle,
+  onPutBack,
   onEdit,
   onRemove,
   onStock,
   pantryItem,
 }: GroceryItemRowProps) {
-  const text = groceryLineText(item)
+  const amount = groceryAmountText(item)
   const had = item.quantities[0]
   const [editing, setEditing] = useState(false)
   const [stocking, setStocking] = useState(false)
@@ -165,8 +168,13 @@ export function GroceryItemRow({
               checked ? 'text-steel-400 line-through' : 'text-ink-900',
             ].join(' ')}
           >
-            {text}
+            {item.name.charAt(0).toUpperCase() + item.name.slice(1)}
           </span>
+          {amount && (
+            <span className="text-body-lg text-ink-600" data-testid="line-amount">
+              {amount}
+            </span>
+          )}
           <span className="text-label text-steel-400">
             {item.manual
               ? 'added by you'
@@ -222,7 +230,7 @@ export function GroceryItemRow({
           />
         )}
       </div>
-      {(onEdit || onRemove || (onStock && checked && !item.stocked)) && (
+      {(onEdit || onRemove || onPutBack || (onStock && checked && !item.stocked)) && (
         <div className="flex shrink-0 items-center">
           {onStock && checked && !item.stocked && (
             <Button
@@ -232,6 +240,11 @@ export function GroceryItemRow({
               aria-label={`Add ${item.name} to the pantry`}
             >
               Add to pantry
+            </Button>
+          )}
+          {onPutBack && (
+            <Button variant="ghost" onClick={onPutBack} aria-label={`Put back ${item.name}`}>
+              Put back
             </Button>
           )}
           {onEdit && (

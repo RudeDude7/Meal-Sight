@@ -28,6 +28,7 @@ from mealsight.pantry.amounts import LOW_FULLNESS
 from mealsight.pantry.capture import ConfirmItem, ConfirmResult, confirm_items
 from mealsight.pantry.edit import PantryEditError
 from mealsight.pantry.grocery import get_grocery_list, list_write_lock
+from mealsight.pantry.grocery_dismissals import record_dismissals
 from mealsight.pantry.grocery_edit import _all_items, _write
 from mealsight.pantry.models import (
     GroceryList,
@@ -123,11 +124,7 @@ async def dismiss_suggestions(
     cleaned = {resolve_canonical(normalize_ingredient(n), synonyms) for n in names}
     cleaned.discard("")
     async with list_write_lock():
-        for name in cleaned:
-            await db.execute(
-                "INSERT INTO grocery_dismissed (name) VALUES (?) ON CONFLICT(name) DO NOTHING", (name,)
-            )
-    return len(cleaned)
+        return await record_dismissals(db, cleaned)
 
 
 async def stock_grocery_items(
@@ -137,13 +134,15 @@ async def stock_grocery_items(
     synonym_map: Mapping[str, str] | None = None,
     timezone: str | None = None,
 ) -> tuple[GroceryList, ConfirmResult, list[str]]:
-    """Adds what was bought to the pantry and marks those lines stocked.
+    """Adds what was bought to the pantry, and takes those lines off the list.
 
     Every item goes through confirm_items, the one add path: a name the pantry holds gets the quantity
     added, a unit that does not match what the pantry counts it in is refused for that item alone, and
-    nothing is converted. Only items that were written are marked stocked. A line already stocked is
-    skipped (and named), so a double click cannot add twice. Returns the list, the per-item outcomes, and
-    the skipped names.
+    nothing is converted. Only items that were written leave the list: once something is in the pantry it is
+    no longer something to buy. On a plan's list the name is remembered (`plan.stocked`), so editing the plan
+    does not bring back, as if new, a line the pantry already covers. A line already stocked (or already
+    taken off the list that way) is skipped and named, so a double click cannot add twice. Returns the
+    list, the per-item outcomes, and the skipped names.
     """
     db = pantry_db or get_pantry_db()
     synonyms = synonym_map if synonym_map is not None else await load_synonym_map(get_recipe_db())
@@ -157,9 +156,11 @@ async def stock_grocery_items(
         for item in items:
             canonical = resolve_canonical(normalize_ingredient(item.name), synonyms)
             line = lines.get(canonical)
-            if line is None:
+            if line is None and current.plan is not None and canonical in current.plan.stocked:
+                skipped.append(canonical)  # already added, and its line already gone
+            elif line is None:
                 raise PantryEditError("not_found", f"{item.name} is not on this list.", "name")
-            if line.stocked:
+            elif line.stocked:
                 skipped.append(line.name)
             else:
                 todo.append(item)
@@ -169,9 +170,9 @@ async def stock_grocery_items(
             for o in result.outcomes
             if o.status != "failed"
         }
-        updated = [
-            line.model_copy(update={"stocked": True}) if line.name in written else line
-            for line in _all_items(current)
-        ]
-        saved = await _write(db, current, updated, current.plan)
+        updated = [line for line in _all_items(current) if line.name not in written]
+        plan = current.plan
+        if plan is not None and written:
+            plan = plan.model_copy(update={"stocked": [*dict.fromkeys([*plan.stocked, *sorted(written)])]})
+        saved = await _write(db, current, updated, plan)
     return saved, result, skipped

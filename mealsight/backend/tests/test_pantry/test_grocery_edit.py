@@ -260,3 +260,26 @@ async def test_concurrent_writes_of_every_kind_all_land(pantry_db: Database) -> 
     assert final is not None
     assert sorted(_names(final)) == ["leek", "milk", "pear", "plum", "rice"]
     assert _item(final, "leek").checked and _item(final, "pear").manual
+
+
+async def test_editing_the_quantity_and_unit_leaves_the_name_alone_and_keeps_them_in_their_own_fields(
+    pantry_db: Database,
+) -> None:
+    first = await add_grocery_item("avocado", pantry_db=pantry_db, synonym_map=_SYN)
+
+    edited = await edit_grocery_item(
+        first.id, "avocado", {"quantity": 5, "unit": "units"}, pantry_db=pantry_db, synonym_map=_SYN
+    )
+
+    (line,) = [i for s in edited.sections for i in s.items]
+    assert line.name == "avocado"
+    assert [(q.quantity, q.unit) for q in line.quantities] == [(5.0, "units")]
+    assert line.amount_text == "5 units"  # the page shows this beside the name, not inside it
+    assert line.quantity_text == "5 units avocado"  # the whole line, for copying and exporting
+
+
+async def test_a_typed_fractional_count_is_shown_as_typed_not_rounded(pantry_db: Database) -> None:
+    first = await add_grocery_item("egg", 2.5, None, pantry_db=pantry_db, synonym_map=_SYN)
+
+    (line,) = [i for s in first.sections for i in s.items]
+    assert line.amount_text == "2.5" and line.quantities[0].quantity == 2.5

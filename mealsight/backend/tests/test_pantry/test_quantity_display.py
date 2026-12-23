@@ -46,3 +46,39 @@ def test_each_form(
 def test_no_unit_is_ever_capitalised() -> None:
     text = describe_quantities("potato", [(1, "Cup"), (200, "G")], {})
     assert text is not None and "Cup" not in text and " G" not in text
+
+
+# ---- a shopping line is a whole number of things; the amount reads apart from the name ----
+
+
+from mealsight.pantry.quantity_display import describe_amount  # noqa: E402
+
+
+def test_a_fraction_of_a_countable_item_rounds_up_to_a_whole_one() -> None:
+    assert describe_quantities("carrot", [(0.25, None)], {}) == "1 carrot"
+    assert describe_quantities("onion", [(1.25, None)], {}) == "2 onions"
+    assert describe_quantities("egg", [(2.5, "count")], {}) == "3 eggs"
+    assert describe_quantities("garlic", [(1.5, "clove")], {}) == "2 cloves garlic"
+
+
+def test_the_total_rounds_not_each_recipe_so_two_small_amounts_are_one_carrot() -> None:
+    assert describe_quantities("carrot", [(0.1, None), (0.2, None)], {}) == "1 carrot"
+
+
+def test_weights_and_volumes_are_left_exactly_as_they_are() -> None:
+    assert describe_quantities("cacao", [(0.75, "tbsp")], {}) == "0.75 tbsp cacao"
+    assert describe_quantities("mozzarella", [(18, "g")], {}) == "18 g mozzarella"
+    assert describe_quantities("saffron", [(0.5, "pinch")], {}) == "0.5 pinch saffron"
+
+
+def test_a_line_the_user_typed_is_shown_as_typed() -> None:
+    assert describe_quantities("egg", [(2.5, None)], {}, round_counts=False) == "2.5 eggs"
+    assert describe_amount("egg", [(2.5, None)], {}, round_counts=False) == "2.5"
+
+
+def test_the_amount_reads_without_the_name() -> None:
+    assert describe_amount("avocado", [(5, "units")], {}) == "5 units"
+    assert describe_amount("potato", [(2, None)], {}) == "2"
+    assert describe_amount("butter", [(1, "cup"), (200, "g")], {}) == "427 g (about 2 cups)"
+    assert describe_amount("potato", [(2, None), (200, "g")], {}) == "2 plus 200 g"
+    assert describe_amount("saffron", [(None, None)], {}) is None

@@ -10,17 +10,24 @@ How a line is described, in order:
   2. A count alone is a count of the thing: "2 potatoes".
   3. One measure alone is that measure, in one unit: "212 g butter". Several units of one kind are added in
      grams or millilitres; a single unit is kept as written ("3 tbsp", "2 lb").
-  4. Anything else cannot be added, and is not: a weight and a volume with no density reads
+  4. Anything countable is a WHOLE number on a generated line: 0.25 carrot is 1 carrot, 2.5 eggs is 3 eggs,
+     because nobody can buy part of one (the recipe keeps its exact amount; only this line rounds up). What is
+     measured, in weight or volume, is left as it is: rounding those would need package sizes this project has
+     decided not to assume. "Countable" is mealsight.pantry.unit_compat.is_discrete, the same definition the
+     cook uses. A line the user typed is shown as they typed it.
+  5. Anything else cannot be added, and is not: a weight and a volume with no density reads
      "potato - 200 g plus 1 cup"; a count beside a measure reads "2 potatoes plus 200 g". There is no table of
      what one potato weighs, so a count is never turned into grams.
 """
 
 from __future__ import annotations
 
+import math
 from collections.abc import Mapping, Sequence
 
 from mealsight.pantry.amounts import to_package_amount, unit_kind
 from mealsight.pantry.density import density_g_per_ml
+from mealsight.pantry.unit_compat import is_discrete
 
 _TSP_ML = 4.92892159375
 _TBSP_ML = 14.78676478125
@@ -111,12 +118,18 @@ def _volume_equivalent(ml: float) -> str:
     return f"{_fraction(rounded)} {_unit_word(unit, rounded)}"
 
 
-def describe_quantities(
+def _whole(quantity: float) -> float:
+    """Rounded UP to a whole number of things, never to zero."""
+    return float(max(1, math.ceil(quantity - 1e-9)))
+
+
+def _describe(
     name: str,
     quantities: Sequence[tuple[float | None, str | None]],
     synonyms: Mapping[str, str],
-) -> str | None:
-    """The line text for one ingredient, or None when no quantity was stated (the name then stands alone)."""
+    round_counts: bool = True,
+) -> tuple[str, str] | None:
+    """(the amount alone, the whole line) for one ingredient, or None when no quantity was stated."""
     mass_g = vol_ml = count = 0.0
     mass_units: set[str] = set()
     vol_units: set[str] = set()
@@ -160,13 +173,40 @@ def describe_quantities(
         if vol_ml:
             pieces.append(_measure(vol_ml, "ml", vol_units, vol_raw))
     for unit, quantity in others.items():
-        pieces.append(f"{_number(quantity)} {_unit_word(unit, quantity)}")
+        whole = _whole(quantity) if round_counts and is_discrete(unit) else quantity
+        pieces.append(f"{_number(whole)} {_unit_word(unit, whole)}")
 
-    counted = f"{_number(count)} {_plural(name, count)}" if count else ""
+    counted_n = (_whole(count) if round_counts else count) if count else 0.0
+    counted = f"{_number(counted_n)} {_plural(name, counted_n)}" if count else ""
     if not pieces:
-        return counted
+        return _number(counted_n), counted
     if counted:
-        return " plus ".join([counted, *pieces])  # "2 potatoes plus 200 g": the count already names the thing
+        # "2 potatoes plus 200 g": the count already names the thing
+        return " plus ".join([_number(counted_n), *pieces]), " plus ".join([counted, *pieces])
     if len(pieces) == 1:
-        return f"{pieces[0]} {name}{suffix}"
-    return f"{name} - {' plus '.join(pieces)}"
+        return f"{pieces[0]}{suffix}", f"{pieces[0]} {name}{suffix}"
+    joined = " plus ".join(pieces)
+    return joined, f"{name} - {joined}"
+
+
+def describe_quantities(
+    name: str,
+    quantities: Sequence[tuple[float | None, str | None]],
+    synonyms: Mapping[str, str],
+    round_counts: bool = True,
+) -> str | None:
+    """The line text for one ingredient, or None when no quantity was stated (the name then stands alone)."""
+    described = _describe(name, quantities, synonyms, round_counts)
+    return described[1] if described else None
+
+
+def describe_amount(
+    name: str,
+    quantities: Sequence[tuple[float | None, str | None]],
+    synonyms: Mapping[str, str],
+    round_counts: bool = True,
+) -> str | None:
+    """The same amount without the name ("5 units", "340 g (about 1 1/2 cup)", "2"), for a page that shows the
+    name on its own. None when no quantity was stated."""
+    described = _describe(name, quantities, synonyms, round_counts)
+    return described[0] if described else None

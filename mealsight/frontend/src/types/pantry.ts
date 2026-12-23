@@ -125,6 +125,8 @@ export interface GroceryListItem {
   assumed_available?: boolean
   /** The quantities as a person says them ("2 potatoes"); absent on a list saved before it existed. */
   quantity_text?: string | null
+  /** The same amount without the name ("5 units", "2"), shown beside the name rather than inside it. */
+  amount_text?: string | null
   /** Added or edited by hand: the user's own line, which a meal plan keeps. */
   manual?: boolean
   /** What was bought is already in the pantry (added from this line). */

@@ -193,10 +193,10 @@ export function GroceryList() {
       setList(result.list)
       setConfirmingClear(false)
       const n = result.removed.length
-      offerUndo({ label: `Cleared ${n} ticked item${n === 1 ? '' : 's'}.`, items: result.removed })
+      offerUndo({ label: `Removed ${n} bought item${n === 1 ? '' : 's'}.`, items: result.removed })
       void refreshSuggestions()
     } catch (err) {
-      setTickError(err instanceof ApiError ? err.message : 'Could not clear the ticked items.')
+      setTickError(err instanceof ApiError ? err.message : 'Could not remove the bought items.')
     } finally {
       setBusy(false)
     }
@@ -270,7 +270,7 @@ export function GroceryList() {
       const failed = result.outcomes.filter((o) => o.status === 'failed')
       const done = result.outcomes.length - failed.length
       setStockMessage(
-        `Added ${done} item${done === 1 ? '' : 's'} to the pantry.${
+        `Added ${done} item${done === 1 ? '' : 's'} to the pantry, so ${done === 1 ? 'it has' : 'they have'} left the basket.${
           failed.length > 0
             ? ` ${failed.length} could not be added: ${failed.map((o) => `${o.name} (${o.error})`).join('; ')}`
             : ''
@@ -364,6 +364,13 @@ export function GroceryList() {
             message="Nothing on your grocery list yet. Add what you need above, or a recommendation or meal plan will fill it in."
           />
         </div>
+        {/* Outside the basket: once everything in it has gone to the pantry the basket is gone, and this stays. */}
+        {stockMessage && (
+          <p className="mt-4 text-label text-ink-900" role="status" data-testid="stock-message">
+            {stockMessage}
+          </p>
+        )}
+
         {undo && <UndoBar undo={undo} busy={busy} onUndo={() => void handleUndo()} />}
       </section>
     )
@@ -436,6 +443,13 @@ export function GroceryList() {
         </p>
       )}
 
+      {/* Outside the basket: once everything in it has gone to the pantry the basket is gone, and this stays. */}
+      {stockMessage && (
+        <p className="mt-4 text-label text-ink-900" role="status" data-testid="stock-message">
+          {stockMessage}
+        </p>
+      )}
+
       {undo && <UndoBar undo={undo} busy={busy} onUndo={() => void handleUndo()} />}
 
       <div className="mt-6 flex flex-col gap-6">
@@ -492,6 +506,7 @@ export function GroceryList() {
                     item={item}
                     checked
                     onToggle={() => void toggleChecked(item.name)}
+                    onPutBack={() => void toggleChecked(item.name)}
                     onEdit={handleEdit}
                     onRemove={(removed) => void handleRemove(removed)}
                     onStock={handleStock}
@@ -500,11 +515,6 @@ export function GroceryList() {
                 ))}
               </ul>
             </details>
-            {stockMessage && (
-              <p className="mt-2 text-label text-ink-900" role="status" data-testid="stock-message">
-                {stockMessage}
-              </p>
-            )}
             {readyToStock.length > 0 && (
               <div className="mt-3 flex flex-wrap items-center gap-2" data-testid="stock-all">
                 {!confirmingStock ? (
@@ -548,13 +558,13 @@ export function GroceryList() {
                   onClick={() => setConfirmingClear(true)}
                   disabled={busy}
                 >
-                  Clear completed ({inBasket.length})
+                  Remove bought items ({inBasket.length})
                 </Button>
               ) : (
                 <>
                   <span className="text-label text-ink-600">
-                    Remove the {inBasket.length} ticked item{inBasket.length === 1 ? '' : 's'} from
-                    the list?
+                    Permanently remove the {inBasket.length} bought item
+                    {inBasket.length === 1 ? '' : 's'} from the list? (To keep one, use Put back.)
                   </span>
                   <Button
                     variant="secondary"

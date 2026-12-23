@@ -82,3 +82,28 @@ def test_the_amount_reads_without_the_name() -> None:
     assert describe_amount("butter", [(1, "cup"), (200, "g")], {}) == "427 g (about 2 cups)"
     assert describe_amount("potato", [(2, None), (200, "g")], {}) == "2 plus 200 g"
     assert describe_amount("saffron", [(None, None)], {}) is None
+
+
+@pytest.mark.parametrize(
+    ("pair", "name", "quantities", "amount"),
+    [
+        ("g and kg", "potato", [(100, "g"), (0.375, "kg")], "475 g"),
+        ("ml and l", "milk", [(250, "ml"), (0.5, "l")], "750 ml"),
+        ("tsp and tbsp", "cacao", [(2, "tsp"), (1, "tbsp")], "25 ml"),
+        ("oz and lb", "beef", [(8, "oz"), (1, "lb")], "680 g"),
+        ("g and oz", "beef", [(100, "g"), (2, "oz")], "157 g"),
+        ("cup and tbsp", "milk", [(1, "cup"), (2, "tbsp")], "266 ml"),
+        ("cup and ml", "milk", [(1, "cup"), (100, "ml")], "337 ml"),
+    ],
+)
+def test_two_amounts_of_the_same_dimension_combine_into_one(
+    pair: str, name: str, quantities: list[tuple[float, str]], amount: str
+) -> None:
+    assert describe_amount(name, quantities, {}) == amount, pair
+    assert "plus" not in (describe_quantities(name, quantities, {}) or ""), pair
+
+
+def test_only_amounts_that_cannot_be_added_stay_as_x_plus_y() -> None:
+    # a weight and a volume with no density between them, and a count beside a weight
+    assert describe_amount("lentil", [(100, "g"), (1, "cup")], {}) == "100 g plus 1 cup"
+    assert describe_amount("potato", [(2, None), (200, "g")], {}) == "2 plus 200 g"

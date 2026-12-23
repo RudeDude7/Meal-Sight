@@ -168,7 +168,11 @@ export function GroceryItemRow({
               checked ? 'text-steel-400 line-through' : 'text-ink-900',
             ].join(' ')}
           >
-            {item.name.charAt(0).toUpperCase() + item.name.slice(1)}
+            {/* A line with no amount of its own shows the server's whole line, as it always did. */}
+            {(amount === null && item.quantity_text ? item.quantity_text : item.name)
+              .charAt(0)
+              .toUpperCase() +
+              (amount === null && item.quantity_text ? item.quantity_text : item.name).slice(1)}
           </span>
           {amount && (
             <span className="text-body-lg text-ink-600" data-testid="line-amount">

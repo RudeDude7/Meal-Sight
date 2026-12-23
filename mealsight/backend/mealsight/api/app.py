@@ -112,6 +112,14 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
             from mealsight.seed.demo_pantry import refresh_demo_pantry_on_startup
 
             await refresh_demo_pantry_on_startup()
+        # Lists saved by an older version are rewritten into the current form (bought lines off, whole counts,
+        # the amount beside the name), so what is stored is what the page shows. Idempotent; never blocks.
+        try:
+            from mealsight.pantry.grocery_migrate import migrate_stored_lists
+
+            await migrate_stored_lists()
+        except Exception:
+            logger.error("grocery_migration_failed", exc_info=True)
         await start_mcp_in_background(app, app.state.mcp_startup, make_manager)
 
     mcp_task = asyncio.create_task(prepare_then_start_mcp())

@@ -144,3 +144,28 @@ async def test_a_retry_that_succeeds_ends_ready_with_the_error_cleared() -> None
                 break
             await asyncio.sleep(0.01)
         assert startup.state == "ready" and startup.attempt == 2 and startup.last_error is None
+
+
+async def test_the_real_lifespan_brings_stored_grocery_lists_up_to_date_before_the_servers_start(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A list saved by an older version is rewritten at startup, so the page never reads the old form."""
+    from mealsight.api import app as app_module
+
+    order: list[str] = []
+
+    async def migrate() -> int:
+        order.append("migrate")
+        return 0
+
+    async def start_mcp(*_args: Any, **_kwargs: Any) -> None:
+        order.append("mcp")
+
+    monkeypatch.setattr("mealsight.pantry.grocery_migrate.migrate_stored_lists", migrate)
+    monkeypatch.setattr(app_module, "start_mcp_in_background", start_mcp)
+
+    app = app_module.create_app()
+    async with app.router.lifespan_context(app):
+        await asyncio.sleep(0.05)
+
+    assert order == ["migrate", "mcp"]

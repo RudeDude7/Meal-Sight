@@ -6,16 +6,13 @@ import type { GroceryListItem } from '@/types/pantry'
  * lower case. First letter capitalised, nothing else: "212 g butter" stays as it is.
  */
 /**
- * The amount alone, for showing beside a name that is displayed on its own ("5 units", "2", "340 g"). The server
- * words it (amount_text); a list saved before that existed has only the raw totals, which are joined plainly.
- * Null when no amount was stated.
+ * The amount alone, for showing beside a name that is displayed on its own ("5 units", "2", "340 g"). It is the
+ * server's wording (amount_text) and nothing else: this file does not work amounts out from the raw totals, because
+ * that is how "475 g" once read "100 g plus 0.375 kg". A line without one (a list not yet brought up to date, or a
+ * line with no amount) has none, and the row falls back to the whole line the server also wrote (quantity_text).
  */
 export function groceryAmountText(item: GroceryListItem): string | null {
-  if (item.amount_text) return item.amount_text
-  const parts = item.quantities
-    .filter((q) => q.quantity !== null)
-    .map((q) => `${q.quantity}${q.unit ? ` ${q.unit.toLowerCase()}` : ''}`)
-  return parts.length > 0 ? parts.join(' plus ') : null
+  return item.amount_text ?? null
 }
 
 export function groceryLineText(item: GroceryListItem): string {

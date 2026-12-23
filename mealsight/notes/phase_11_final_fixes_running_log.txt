@@ -1126,6 +1126,30 @@ Last updated: 2026-12-14 (entries 1-38).
    stored line, not only the text, keeps stocking and the quantity_increased compare consistent (the first attempt rounded text only and put 0.5 egg in the pantry beside a "1 egg" line).
  - Backend 2465, frontend 390, `npm run check` clean. Not committed. Basket mechanics and quantity display share quantity_display.py and grocery.py (git add -p to split).
 
+61. WHAT GOES STALE WHEN THE PANTRY CHANGES, AND THE MISSING LINKS: AN AUDIT (2026-12-23, no code changed)
+ - Stale, by view: a recommendation on screen never recomputes (on remount/reload a client fingerprint of names+quantities is compared and only a NOTICE is shown); the kept recommendation re-matches live
+   every time Home or Grocery opens; meal plan days (can_cook, runs_out, readiness, "All N if you buy X") re-evaluate on any plan action and on every page open, but the open-time drift check uses a fingerprint of
+   usable NAMES only, so a quantity-only change (4 eggs to 1) is not noticed and runs_out/sufficiency stay silently wrong; grocery lines never reconcile with pantry edits (only a plan change plus the banner does);
+   suggestions are fresh on open and after actions; the what-if explorer uses a SNAPSHOT of the pantry saved in the result (said so after "Add these", not on a restored result); Pantry "What can I make?" results
+   stay until pressed again; History is a labelled snapshot by design. Home shows no pantry counts.
+ - Missing links: there is NO recipe page or route (routes are /, /pantry, /meal-plan, /grocery-list, /history, /profile, /preview), so a recipe only ever appears inline. Existing links: nav; Home to Pantry (2); plan
+   confirm bar to Grocery; Grocery plan header to Meal plan (only if this browser holds the plan). Missing: plan day to recipe, grocery line to recipe/plan day, expiring pantry item to recipes, recommendation
+   missing ingredient to list/pantry, History meal <-> request, kept card "still needed" to Grocery, leftover day to its source day.
+ - Biggest two gaps named: a recipe view reachable from everywhere; drift detection that covers quantities. Neither done; "report, then decide".
+
+62. STOCKED LINES STUCK IN THE BASKET, OLD LISTS UNROUNDED, "100 g plus 0.375 kg" (2026-12-23)
+ - Reproduced in the BROWSER on a copy of the real database before changing anything. The stuck line was OLD STORED DATA: the real list held `nut` checked+stocked (the old stocking code left bought lines marked stocked).
+   My earlier "both left the basket" check was server-side on a list created by the new code, so it could not see it. A fresh tick + stock did leave the basket (2 -> 1); Nut stayed. A running backend not restarted
+   after the change would show the same symptom independently.
+ - Fix: pantry/grocery_migrate.py rewrites stored active/recommendation lists once at startup with the SAME functions the write path uses (bought lines off, names kept on plan.stocked; countable stored
+   quantities rounded up; quantity_text and amount_text rewritten; typed lines keep what was typed). Idempotent; replaced lists untouched. Stored value and shown value are one thing. Wired into the lifespan before
+   the MCP servers start (test guards the order).
+ - "100 g plus 0.375 kg" was MY regression in the page, not the backend: for lines without amount_text the row built an amount from raw totals and ignored the stored quantity_text ("475 g potato"). The page now uses
+   only the server's wording, falling back to the server's whole line. Same-dimension pairs checked: g/kg, ml/l, tsp/tbsp, oz/lb, g/oz, cup/tbsp, cup/ml all combine; "plus" remains only for weight+volume with no
+   density and count+weight.
+ - Lesson: a test must start from the data as the OLD code stored it, and look at what the page is given. Gap left: a plan drafted earlier keeps its own old list copy in localStorage until it is re-evaluated.
+ - Backend 2486, frontend 391, `npm run check` clean from a clean state. Not committed.
+
 ---------------------------------------------------------------------
 5. WHAT THE RECORDED EVALUATION SCORES DESCRIBE
 ---------------------------------------------------------------------

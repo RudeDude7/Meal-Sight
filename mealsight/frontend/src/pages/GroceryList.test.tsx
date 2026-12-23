@@ -53,6 +53,7 @@ const LIST: GroceryListType = {
         name,
         quantities: [{ quantity: 2, unit: null }],
         quantity_text: `2 ${name}s`,
+        amount_text: '2',
         needed_for: [],
         importance: 'important' as const,
         section: 'produce' as const,
@@ -280,6 +281,7 @@ describe('adding by hand', () => {
               name: 'milk',
               quantities: [{ quantity: 2, unit: 'l' }],
               quantity_text: '2 l milk',
+              amount_text: '2 l',
               needed_for: [],
               importance: 'important',
               section: 'dairy',
@@ -631,6 +633,7 @@ describe('adding what was bought to the pantry', () => {
                 { quantity: 200, unit: 'g' },
               ],
               quantity_text: 'potato - 200 g plus 1 cup',
+              amount_text: '200 g plus 1 cup',
             },
           ],
         },
@@ -825,5 +828,38 @@ describe('a name and its amount are shown apart', () => {
     expect(name).toBeDefined()
     expect(row?.textContent).not.toContain('5 units of avocado')
     expect(row?.textContent).not.toContain('5 units avocado')
+  })
+})
+
+describe('a line from a list not yet brought up to date', () => {
+  it('shows the server’s whole line, never one worked out from the raw totals', async () => {
+    getGroceryList.mockResolvedValue({
+      ...LIST,
+      sections: [
+        {
+          section: 'produce',
+          items: [
+            {
+              ...line('leek'),
+              name: 'potato',
+              quantities: [
+                { quantity: 100, unit: 'g' },
+                { quantity: 0.375, unit: 'kg' },
+              ],
+              quantity_text: '475 g potato',
+              amount_text: undefined,
+              checked: false,
+            },
+          ],
+        },
+      ],
+    })
+
+    const page = await mount()
+
+    const row = [...page.querySelectorAll('li')].find((li) => li.textContent?.includes('potato'))
+    expect(row?.textContent).toContain('475 g potato')
+    expect(row?.textContent).not.toContain('plus')
+    expect(row?.querySelector('[data-testid="line-amount"]')).toBeNull()
   })
 })

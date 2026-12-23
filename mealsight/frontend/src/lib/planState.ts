@@ -237,7 +237,7 @@ export function lockableIndices(plan: MealPlanResult): number[] {
 }
 
 export interface PlanDrift {
-  /** The pantry's contents differ from when the plan was made. */
+  /** Something the plan shows, and that depends on the pantry, would read differently now (see planDependencies). */
   pantryChanged: boolean
   /** Recipes in the plan that the recipe database no longer has. */
   removedRecipes: string[]
@@ -246,13 +246,60 @@ export interface PlanDrift {
   buyNow: number
 }
 
+/**
+ * Everything on a plan that comes from the pantry, as one fingerprint: for each cooked day whether it can be
+ * cooked, what it lacks, what runs out and where (now, and once the days waiting on a purchase are cooked), which
+ * measured lines are short, which expiring items it uses; the shopping list as written; the fewest things to buy.
+ *
+ * A stored plan is compared with the same plan evaluated now on THIS, not on a hash of the pantry. The pantry is
+ * large and most edits to it mean nothing to a plan: hashing every quantity would raise the notice on any change
+ * and a notice that always shows is read by no one, while hashing only names missed a change from four eggs to
+ * one. Comparing what the plan would SHOW answers the right question directly (has anything this plan displays
+ * moved?), needs no list of what a plan depends on that could fall out of date, and also notices a plan saved in an
+ * older form (its shopping list is written differently), which is what refreshes it.
+ */
+export function planDependencies(plan: MealPlanResult): string {
+  const gone = (runs: RunsOut[] | undefined): (string | number)[][] =>
+    (runs ?? []).map((r) => [r.name, r.need, r.left])
+  const days = plan.days.map((day) =>
+    day.state === 'planned'
+      ? [
+          day.day_index,
+          day.can_cook,
+          day.missing_ingredient_names,
+          gone(day.runs_out),
+          gone(day.runs_out_when_cooked),
+          [
+            day.sufficiency?.checked_count ?? null,
+            day.sufficiency?.not_checked_count ?? null,
+            (day.sufficiency?.short ?? []).map((line) => line.note),
+          ],
+          day.expiring_uses.map((use) => `${use.name}:${use.expires_on}`),
+        ]
+      : [day.day_index, day.state],
+  )
+  const list = (plan.grocery_list?.sections ?? []).map((section) =>
+    section.items.map((item) => [
+      item.name,
+      item.quantity_text ?? null,
+      item.amount_text ?? null,
+      item.needed_on ?? [],
+    ]),
+  )
+  const buy = (plan.readiness?.unlock?.steps ?? []).map((step) => step.name)
+  const text = JSON.stringify([days, list, buy, plan.readiness?.needs_shopping_days ?? []])
+  let hash = 5381
+  for (let i = 0; i < text.length; i += 1) hash = ((hash << 5) + hash + text.charCodeAt(i)) | 0
+  return (hash >>> 0).toString(16)
+}
+
 /** Compares a stored plan with the same plan re-evaluated now. */
 export function planDrift(stored: MealPlanResult, fresh: MealPlanResult): PlanDrift {
   const wasUnavailable = new Set(
     stored.days.filter((d) => d.state === 'unavailable').map((d) => d.day_index),
   )
   return {
-    pantryChanged: stored.pantry_fingerprint !== fresh.pantry_fingerprint,
+    pantryChanged: planDependencies(stored) !== planDependencies(fresh),
     removedRecipes: fresh.days.flatMap((d) =>
       d.state === 'unavailable' && !wasUnavailable.has(d.day_index)
         ? [d.recipe_name ?? d.recipe_id ?? 'a recipe']

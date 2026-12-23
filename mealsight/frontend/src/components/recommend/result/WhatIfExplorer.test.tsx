@@ -85,11 +85,11 @@ async function settle(): Promise<void> {
   })
 }
 
-async function mount(): Promise<HTMLElement> {
+async function mount(snapshotNote: string | null = null): Promise<HTMLElement> {
   container = document.createElement('div')
   document.body.appendChild(container)
   root = createRoot(container)
-  act(() => root?.render(<WhatIfExplorer explore={CONTEXT} />))
+  act(() => root?.render(<WhatIfExplorer explore={CONTEXT} snapshotNote={snapshotNote} />))
   await settle()
   return container
 }
@@ -214,5 +214,31 @@ describe('WhatIfExplorer', () => {
   it('says an ingredient that unlocks nothing alone is still needed by several recipes', async () => {
     const el = await mount()
     expect(el.textContent).toMatch(/unlocks none on its own · needed by 2 recipes/)
+  })
+})
+
+describe('WhatIfExplorer on a recommendation brought back from an earlier visit', () => {
+  it('says that its pantry is the one saved with the recommendation, above the what-if', async () => {
+    const el = await mount(
+      'The what-if below uses the pantry as it was when this was made, not now.',
+    )
+
+    expect(el.querySelector('[data-testid="explore-snapshot"]')?.textContent).toContain(
+      'pantry as it was when this was made',
+    )
+  })
+
+  it('says nothing of the kind on a live result', async () => {
+    const el = await mount()
+
+    expect(el.querySelector('[data-testid="explore-snapshot"]')).toBeNull()
+  })
+
+  it('still re-matches against the saved snapshot: the warning does not make it recompute live', async () => {
+    const el = await mount('snapshot')
+
+    await tick(el, 'egg')
+
+    expect(exploreWhatIf).toHaveBeenLastCalledWith(CONTEXT, ['egg'], expect.anything())
   })
 })

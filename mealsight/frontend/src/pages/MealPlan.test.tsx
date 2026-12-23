@@ -468,7 +468,14 @@ describe('persistence', () => {
     await click(button('Generate plan', page))
     act(() => root?.unmount())
     host?.remove()
-    const changed = planOf(FIRST.days, { pantry_fingerprint: 'bbb', total_distinct_ingredients: 5 })
+    const changed = planOf(
+      FIRST.days.map((d) =>
+        d.state === 'planned' && d.day_index === 1
+          ? { ...d, can_cook: false, missing_ingredient_names: ['saffron'] }
+          : d,
+      ),
+      { total_distinct_ingredients: 5 },
+    )
     createMealPlan.mockResolvedValue(changed)
 
     const again = await mount()
@@ -479,6 +486,107 @@ describe('persistence', () => {
     await click(button('Update the shopping list', again))
     expect(again.querySelector('[data-testid="pantry-drift"]')).toBeNull()
     expect(again.querySelector('[data-testid="plan-range"]')?.textContent).toContain('5')
+  })
+
+  it('refreshes a plan drafted the old way: its stored list is unrounded, worded the old way and has no amount', async () => {
+    const carrot = (written: 'old' | 'now') => ({
+      name: 'carrot',
+      quantities: [{ quantity: written === 'old' ? 0.25 : 1, unit: null }],
+      needed_for: ['Soup'],
+      importance: 'important' as const,
+      section: 'produce' as const,
+      is_staple: false,
+      verify_note: null,
+      checked: false,
+      quantity_text: written === 'old' ? '0.25 carrot' : '1 carrot',
+      ...(written === 'now' ? { amount_text: '1' } : {}),
+    })
+    const listOf = (written: 'old' | 'now') => ({
+      id: 0,
+      status: 'plan',
+      created_at: '',
+      sections: [{ section: 'produce' as const, items: [carrot(written)] }],
+    })
+    // Written as the old code stored it: names-only fingerprint, an unrounded list, no amount_text.
+    const old = planOf(FIRST.days, {
+      pantry_fingerprint: 'a1b2c3d4e5f6',
+      grocery_list: listOf('old'),
+    })
+    localStorage.setItem(
+      PLAN_STORAGE_KEY,
+      JSON.stringify({
+        version: 1,
+        savedAt: '',
+        settings: {
+          days: '5',
+          servings: '2',
+          startDate: '2026-12-15',
+          restrictions: [],
+          avoidText: '',
+          dislikes: [],
+          maxCookTime: '',
+        },
+        plan: old,
+        locks: [],
+        cooked: {},
+        checked: [],
+      }),
+    )
+    // The pantry is exactly as it was; only the way the list is written has moved on.
+    createMealPlan.mockResolvedValue(
+      planOf(FIRST.days, { pantry_fingerprint: 'a1b2c3d4e5f6', grocery_list: listOf('now') }),
+    )
+
+    const page = await mount()
+
+    expect(page.querySelector('[data-testid="plan-shopping-list"]')?.textContent).toContain('0.25')
+    expect(page.querySelector('[data-testid="pantry-drift"]')).not.toBeNull()
+    await click(button('Update the shopping list', page))
+    const shown = page.querySelector('[data-testid="plan-shopping-list"]')?.textContent ?? ''
+    expect(shown).toContain('Carrot')
+    expect(shown).not.toContain('0.25')
+    expect(page.querySelector('[data-testid="pantry-drift"]')).toBeNull()
+  })
+
+  it('stays quiet when only the pantry hash changed and nothing the plan shows did', async () => {
+    createMealPlan.mockResolvedValueOnce(FIRST)
+    const page = await mount()
+    await click(button('Generate plan', page))
+    act(() => root?.unmount())
+    host?.remove()
+    createMealPlan.mockResolvedValue(
+      planOf(FIRST.days, { pantry_fingerprint: 'zzz', pantry_size: 50 }),
+    )
+
+    const again = await mount()
+
+    expect(again.querySelector('[data-testid="pantry-drift"]')).toBeNull()
+  })
+
+  it('raises the notice for a change in quantity alone, then shows what now runs out once updated', async () => {
+    createMealPlan.mockResolvedValueOnce(FIRST)
+    const page = await mount()
+    await click(button('Generate plan', page))
+    act(() => root?.unmount())
+    host?.remove()
+    const eggs = { name: 'Eggs', need: 2, left: 0, short_by: 2, unit: null, used_by: [0] }
+    createMealPlan.mockResolvedValue(
+      planOf(
+        FIRST.days.map((d) =>
+          d.state === 'planned' && d.day_index === 1
+            ? { ...d, can_cook: false, runs_out: [eggs], runs_out_when_cooked: [eggs] }
+            : d,
+        ),
+        { readiness: { planned_days: 5, cookable_days: 4, needs_shopping_days: [1] } },
+      ),
+    )
+
+    const again = await mount()
+
+    expect(again.querySelector('[data-testid="pantry-drift"]')).not.toBeNull()
+    await click(button('Update the shopping list', again))
+    expect(again.querySelector('[data-testid="runs-out"]')?.textContent).toContain('Eggs runs out')
+    expect(again.querySelector('[data-testid="plan-readiness"]')?.textContent).toContain('4')
   })
 
   it('shows a recipe that no longer exists as removed, and offers swap and remove', async () => {

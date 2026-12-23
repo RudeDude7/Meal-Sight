@@ -10,6 +10,8 @@ interface RecommendationResultViewProps {
   /** The receipt of a meal already logged from this recommendation (kept when the page is left and returned to). */
   cooked?: CookResponse
   onCooked?: (response: CookResponse) => void
+  /** An earlier result whose pantry has moved on: what its what-if explorer should say about that. */
+  pantrySnapshotNote?: string | null
 }
 
 /**
@@ -25,6 +27,7 @@ export function RecommendationResultView({
   runKey,
   cooked,
   onCooked,
+  pantrySnapshotNote = null,
 }: RecommendationResultViewProps) {
   if (result.top_recommendation?.available) {
     return (
@@ -36,5 +39,5 @@ export function RecommendationResultView({
       />
     )
   }
-  return <NoCookableResult result={result} />
+  return <NoCookableResult result={result} pantrySnapshotNote={pantrySnapshotNote} />
 }

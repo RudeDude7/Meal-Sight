@@ -1150,6 +1150,20 @@ Last updated: 2026-12-14 (entries 1-38).
  - Lesson: a test must start from the data as the OLD code stored it, and look at what the page is given. Gap left: a plan drafted earlier keeps its own old list copy in localStorage until it is re-evaluated.
  - Backend 2486, frontend 391, `npm run check` clean from a clean state. Not committed.
 
+63. THE PLAN'S DRIFT CHECK SEES QUANTITIES; THE RESTORED EXPLORER WARNS (2026-12-23)
+ - Problem: the plan's open-time check compared a hash of usable pantry NAMES, so four eggs to one changed nothing it could see; runs_out, sufficiency, readiness and "All N if you buy X" went stale silently,
+   and a plan saved before the migration kept its old list copy in localStorage.
+ - Chosen approach (and the trap avoided): do NOT hash pantry quantities (it would fire on any edit, and a notice that always shows is read by no one). The plan is already re-evaluated on open, so compare what the
+   stored plan and the fresh one would SHOW (planDependencies in planState.ts): per cooked day can_cook, missing, runs_out now and when cooked, the short measured lines, the expiring items used; the shopping
+   list as written (quantity_text, amount_text, needed_on); the fewest-to-buy and the shopping days. It fires iff something the plan displays moved, needs no list of "what a plan depends on" to rot, and also
+   notices a plan saved the old way (its list is worded differently), which is what refreshes it. The server's names-only pantry_fingerprint is still sent, no longer used for this. Banner reworded
+   ("plan out of date ... your pantry, or how its shopping list is written").
+ - Live (copy of the real DB): eggs 4 -> 1 raised the notice; after updating, "1 of 2 days ... All 2 if you buy 1 thing: Eggs" and "Eggs runs out on Thu Dec 24: it needs 1 and 0 are left after Wed Dec 23".
+   Eggs 4 -> 3 correctly stayed quiet (the two days need 2 together). Changing banana and adding kiwi (not in the plan) stayed quiet. A plan stored the old way raised the notice and refreshed to the current list.
+ - Restored what-if: a brought-back no-cookable result now says, above the explorer, that it uses the pantry as it was when made (when the pantry changed or cannot be told); silent if unchanged. It does NOT
+   recompute live (an inconsistency with the live add-warning, not a design decision).
+ - Two old tests faked drift by editing only pantry_fingerprint; they now change something the plan shows. Frontend 404, backend 2486 (no backend change), `npm run check` clean. Not committed.
+
 ---------------------------------------------------------------------
 5. WHAT THE RECORDED EVALUATION SCORES DESCRIBE
 ---------------------------------------------------------------------

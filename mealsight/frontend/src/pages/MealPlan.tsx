@@ -676,9 +676,11 @@ export function MealPlan() {
             {drift && (
               <Ticket padding="compact">
                 <div className="flex flex-wrap items-center gap-3" data-testid="pantry-drift">
-                  <Stamp signal="info">pantry changed</Stamp>
+                  <Stamp signal="info">plan out of date</Stamp>
                   <p className="text-body-lg text-ink-900">
-                    Your pantry is different from when this plan was made.{' '}
+                    Something this plan depends on has changed since it was made (your pantry, or
+                    how its shopping list is written), so what you can cook and what to buy may be
+                    out of date.{' '}
                     {drift.drift.buyNow === drift.drift.buyBefore
                       ? 'You would still buy the same number of ingredients.'
                       : `You would now buy ${drift.drift.buyNow} distinct ingredient${drift.drift.buyNow === 1 ? '' : 's'} instead of ${drift.drift.buyBefore}.`}

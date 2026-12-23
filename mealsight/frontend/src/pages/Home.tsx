@@ -434,6 +434,11 @@ export function Home() {
               <RecommendationResultView
                 result={result}
                 runKey={sessionId ?? undefined}
+                pantrySnapshotNote={
+                  !live && restored && recheck !== null && recheck.pantryChanged !== false
+                    ? `The what-if below uses the pantry as it was when this was made (${describeAge(restored.completedAt ?? restored.startedAt)}), not your pantry now. Ask again to have it use today's.`
+                    : null
+                }
                 cooked={cookedReceipt}
                 onCooked={(response) => {
                   setCookedReceipt(response)

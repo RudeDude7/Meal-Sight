@@ -23,6 +23,11 @@ const DEBOUNCE_MS = 120
 
 interface WhatIfExplorerProps {
   explore: ExploreContext
+  /**
+   * Set when this result was brought back from an earlier visit and the pantry has changed (or cannot be told) since:
+   * the what-if re-matches against the pantry saved INSIDE the recommendation, so it says so, as it does after an add.
+   */
+  snapshotNote?: string | null
 }
 
 /**
@@ -31,7 +36,7 @@ interface WhatIfExplorerProps {
  * the pantry (no model call, so it answers in milliseconds). Nothing is added to the pantry unless the user presses
  * "Add these to my pantry", which goes through the ordinary add path.
  */
-export function WhatIfExplorer({ explore }: WhatIfExplorerProps) {
+export function WhatIfExplorer({ explore, snapshotNote = null }: WhatIfExplorerProps) {
   const [ticked, setTicked] = useState<string[]>([])
   const [result, setResult] = useState<ExploreResult | null>(null)
   const [transition, setTransition] = useState<Transition | null>(null)
@@ -127,6 +132,11 @@ export function WhatIfExplorer({ explore }: WhatIfExplorerProps) {
   return (
     <div className="flex flex-col gap-3" data-testid="whatif-explorer">
       <h3 className="text-heading text-ink-900">What if I had these?</h3>
+      {snapshotNote && (
+        <p className="text-label text-signal-info" role="status" data-testid="explore-snapshot">
+          {snapshotNote}
+        </p>
+      )}
       <p className="text-label text-steel-400" data-testid="explore-hypothetical">
         Ticking is only a what-if. Nothing is added unless you press the button below.
       </p>

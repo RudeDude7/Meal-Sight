@@ -22,8 +22,17 @@ vi.mock('@/api/recipes', () => ({ getRecipe: (...a: unknown[]) => getRecipe(...a
 const postRecommend = vi.fn()
 vi.mock('@/api/recommend', () => ({ postRecommend: (...a: unknown[]) => postRecommend(...a) }))
 vi.mock('@/components/recommend/result/RecommendationResultView', () => ({
-  RecommendationResultView: ({ result }: { result: RecommendationResult }) => (
-    <div data-testid="result-view">{result.final_response}</div>
+  RecommendationResultView: ({
+    result,
+    pantrySnapshotNote,
+  }: {
+    result: RecommendationResult
+    pantrySnapshotNote?: string | null
+  }) => (
+    <div>
+      <div data-testid="result-view">{result.final_response}</div>
+      <div data-testid="snapshot-note">{pantrySnapshotNote ?? ''}</div>
+    </div>
   ),
 }))
 
@@ -109,6 +118,27 @@ describe('a finished recommendation comes back', () => {
     keep(stored())
     const page = await mount()
     expect(text(page, 'restored-notice')).toContain('Your pantry has changed since')
+  })
+
+  it('tells the what-if on a brought-back result that its pantry is the saved one, when the pantry has changed', async () => {
+    getPantry.mockResolvedValue({ items: [{ name: 'egg', quantity: 1 }], count: 1 })
+    keep(stored())
+    const page = await mount()
+    expect(text(page, 'snapshot-note')).toContain('the pantry as it was when this was made')
+    expect(text(page, 'snapshot-note')).toContain('3 days ago')
+  })
+
+  it('does the same when it cannot tell whether the pantry changed', async () => {
+    getPantry.mockRejectedValue(new Error('offline'))
+    keep(stored())
+    const page = await mount()
+    expect(text(page, 'snapshot-note')).toContain('not your pantry now')
+  })
+
+  it('says nothing to the what-if when the pantry is as it was', async () => {
+    keep(stored())
+    const page = await mount()
+    expect(text(page, 'snapshot-note')).toBe('')
   })
 
   it('does not claim the pantry changed when it did not', async () => {

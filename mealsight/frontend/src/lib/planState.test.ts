@@ -165,9 +165,81 @@ describe('storage', () => {
 })
 
 describe('planDrift', () => {
-  it('sees a changed pantry and the difference in what has to be bought', () => {
-    const fresh = plan(five.days, { pantry_fingerprint: 'bbb', total_distinct_ingredients: 6 })
+  it('sees a pantry change that alters what a day can do, and the difference in what has to be bought', () => {
+    const days = five.days.map((d) =>
+      d.day_index === 2 && d.state === 'planned'
+        ? { ...d, can_cook: false, missing_ingredient_names: ['saffron'] }
+        : d,
+    )
+    const fresh = plan(days, { total_distinct_ingredients: 6 })
     expect(planDrift(five, fresh)).toMatchObject({ pantryChanged: true, buyBefore: 3, buyNow: 6 })
+  })
+
+  it('sees a change in QUANTITY alone: four eggs to one makes a day run out, the same names throughout', () => {
+    const days = five.days.map((d) =>
+      d.day_index === 3 && d.state === 'planned'
+        ? {
+            ...d,
+            can_cook: false,
+            runs_out: [{ name: 'Eggs', need: 2, left: 0, short_by: 2, unit: null, used_by: [1] }],
+          }
+        : d,
+    )
+    const fresh = plan(days)
+
+    expect(fresh.pantry_fingerprint).toBe(five.pantry_fingerprint) // the old, names-only signal saw nothing
+    expect(planDrift(five, fresh).pantryChanged).toBe(true)
+  })
+
+  it('does not fire for a pantry change the plan shows nothing of', () => {
+    // A different pantry (another hash, another size, more rows) that every day, the list and the sentences read
+    // exactly as before: the notice stays quiet.
+    const fresh = plan(five.days, { pantry_fingerprint: 'zzz', pantry_size: 40 })
+    expect(planDrift(five, fresh).pantryChanged).toBe(false)
+  })
+
+  it('does not fire for a quantity change that crosses nothing: three eggs instead of four, still enough', () => {
+    const noted = five.days.map((d) =>
+      d.state === 'planned'
+        ? {
+            ...d,
+            sufficiency: {
+              servings: 2,
+              checked_count: 1,
+              not_checked_count: 4,
+              short: [],
+              not_checked: [],
+            },
+          }
+        : d,
+    )
+    expect(planDrift(plan(noted), plan(noted)).pantryChanged).toBe(false)
+  })
+
+  it('notices a plan saved the old way: its stored list is worded differently from the one now written', () => {
+    const line = (amount: string | undefined, text: string) => ({
+      name: 'carrot',
+      quantities: [{ quantity: amount === undefined ? 0.25 : 1, unit: null }],
+      quantity_text: text,
+      amount_text: amount,
+      needed_for: [],
+      importance: 'important' as const,
+      section: 'produce' as const,
+      is_staple: false,
+      verify_note: null,
+      checked: false,
+    })
+    const list = (items: ReturnType<typeof line>[]) => ({
+      id: 0,
+      status: 'plan',
+      created_at: '',
+      sections: [{ section: 'produce' as const, items }],
+    })
+    const old = plan(five.days, { grocery_list: list([line(undefined, '0.25 carrot')]) })
+    const now = plan(five.days, { grocery_list: list([line('1', '1 carrot')]) })
+
+    expect(planDrift(old, now).pantryChanged).toBe(true)
+    expect(planDrift(now, now).pantryChanged).toBe(false)
   })
 
   it('reports a recipe that has since disappeared, once', () => {

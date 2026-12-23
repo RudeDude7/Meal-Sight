@@ -6,6 +6,8 @@ import type { RecommendationResult } from '@/types/recommendation'
 
 interface NoCookableResultProps {
   result: RecommendationResult
+  /** Said above the what-if when the result is an earlier one and the pantry has moved on. */
+  pantrySnapshotNote?: string | null
 }
 
 /**
@@ -20,7 +22,7 @@ interface NoCookableResultProps {
  * list generate_output already built for that closest candidate so
  * there's always a concrete next action, never a dead end.
  */
-export function NoCookableResult({ result }: NoCookableResultProps) {
+export function NoCookableResult({ result, pantrySnapshotNote = null }: NoCookableResultProps) {
   const explanation =
     result.top_recommendation?.explanation ??
     'Nothing in your pantry matched well enough this time.'
@@ -31,7 +33,9 @@ export function NoCookableResult({ result }: NoCookableResultProps) {
         <Stamp signal="negative">no cookable match</Stamp>
         <p className="text-body-lg text-ink-900">{explanation}</p>
 
-        {result.explore && <WhatIfExplorer explore={result.explore} />}
+        {result.explore && (
+          <WhatIfExplorer explore={result.explore} snapshotNote={pantrySnapshotNote} />
+        )}
 
         {result.grocery_list && (
           <div>

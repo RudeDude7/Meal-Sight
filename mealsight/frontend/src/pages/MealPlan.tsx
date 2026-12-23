@@ -24,14 +24,13 @@ import {
   clearStoredPlan,
   cookableOnlySpecs,
   describeActiveList,
-  leftoverOffer,
   leftoverSpecs,
   loadSeenRecipes,
   markCooked,
   planDrift,
   planEndDate,
   planIsPast,
-  planListSignature,
+  planListHash,
   planRecipeNames,
   loadStoredPlan,
   lockableIndices,
@@ -60,7 +59,7 @@ import { clientTimezone } from '@/lib/timezone'
 import { isObject, readJson, writeJson } from '@/lib/persist'
 import type { CookResponse } from '@/types/cook'
 import type { MealPlanResult, PlanDaySpec, PlanOption, Relaxation } from '@/types/mealPlan'
-import type { GroceryList } from '@/types/pantry'
+import type { GroceryList, ReconcileSummary } from '@/types/pantry'
 
 function useElapsedSeconds(startedAt: number | null): number {
   const [elapsed, setElapsed] = useState(0)
@@ -157,9 +156,18 @@ export function MealPlan() {
     action: string
     retry: 'push' | 'restore'
   } | null>(null)
-  const lastSynced = useRef<string | null>(
-    initial && !initialDraft && initialActive?.confirmed ? planListSignature(initial.plan) : null,
+  // What the Grocery page was last sent, as a fingerprint of the plan's list. The plan on screen can differ from it:
+  // that is a pending change, offered to the user and never sent behind their back. A plan confirmed before this
+  // was kept is read as in step.
+  const [syncedHash, setSyncedHash] = useState<string | null>(() =>
+    initial && !initialDraft && initialActive?.confirmed
+      ? (initialActive.confirmed.syncedHash ?? planListHash(initial.plan))
+      : null,
   )
+  // A confirmed plan reads as settled; "Edit plan" brings the controls back until the user is done.
+  const [editing, setEditing] = useState(false)
+  // What the last update of the Grocery list did to it, shown until the plan changes again.
+  const [lastUpdate, setLastUpdate] = useState<ReconcileSummary | null>(null)
   // The form is kept as it is edited, plan or no plan, so leaving the page mid-edit loses nothing. A start date
   // already gone by is moved to today rather than planning a week that has passed.
   const [settings, setSettings] = useState<PlanSettings>(() => {
@@ -200,14 +208,20 @@ export function MealPlan() {
   const status = confirmed ? (isPast ? 'past' : 'confirmed') : 'draft'
   // A confirmed plan that is over is kept to look at, not changed.
   const frozen = confirmed !== null && isPast
+  // A confirmed plan reads as settled unless the user is editing it (a past one never is).
+  const settled = confirmed !== null && (!editing || frozen)
 
   // Keep the plan across reloads: a draft in its slot, the confirmed plan in its own.
   useEffect(() => {
     if (!plan) return
     const stored = { savedAt: new Date().toISOString(), settings, plan, locks, cooked, checked }
-    if (confirmed) saveStoredPlan({ ...stored, confirmed }, 'active')
-    else saveStoredPlan(stored, 'draft')
-  }, [plan, settings, locks, cooked, checked, confirmed])
+    if (confirmed) {
+      saveStoredPlan(
+        { ...stored, confirmed: { ...confirmed, ...(syncedHash ? { syncedHash } : {}) } },
+        'active',
+      )
+    } else saveStoredPlan(stored, 'draft')
+  }, [plan, settings, locks, cooked, checked, confirmed, syncedHash])
 
   // On the way back from a reload: re-evaluate the stored plan against the pantry and recipes as they are now.
   const refreshed = useRef(false)
@@ -242,10 +256,11 @@ export function MealPlan() {
       createMealPlan({
         ...toRequest(settings, { daySpecs, exclude, days: count }),
         allow_partial: allowPartial,
+        pinned_days: locks,
         recently_planned: loadSeenRecipes(),
         timezone,
       }),
-    [settings, timezone],
+    [settings, timezone, locks],
   )
 
   async function handleGenerate(using: PlanSettings = settings): Promise<void> {
@@ -273,6 +288,7 @@ export function MealPlan() {
         // The confirmed plan is untouched in its own slot; this new plan is a draft beside it.
         setOtherActive(summaryOf(loadStoredPlan('active')))
         setConfirmed(null)
+        setEditing(false)
         setServerList(null)
         setListProblem(null)
       }
@@ -473,12 +489,12 @@ export function MealPlan() {
           sections: current.grocery_list?.sections ?? [],
           checked_names: ticked,
         })
-        lastSynced.current = planListSignature(current)
+        setSyncedHash(planListHash(current))
         setServerList(saved)
+        setLastUpdate(saved.reconcile ?? null)
         setListProblem(null)
         return true
       } catch (err) {
-        lastSynced.current = null
         setListProblem({
           text: `The Grocery list could not be updated${err instanceof ApiError ? `: ${err.message}` : '.'}`,
           action: 'Try again',
@@ -547,7 +563,8 @@ export function MealPlan() {
     setCooked(stored.cooked)
     setChecked(stored.checked)
     setConfirmed(stored.confirmed ?? null)
-    lastSynced.current = planListSignature(stored.plan)
+    setSyncedHash(stored.confirmed?.syncedHash ?? planListHash(stored.plan))
+    setEditing(false)
     setOtherActive(null)
     setReplacePrompt(null)
     setDrift(null)
@@ -555,13 +572,10 @@ export function MealPlan() {
     setAffectedNotes({})
   }
 
-  // A confirmed plan's edits flow into the Grocery list: sent again whenever what the list is made from changes.
-  useEffect(() => {
-    if (!confirmed || !plan || frozen) return
-    if (planListSignature(plan) === lastSynced.current) return
-    lastSynced.current = planListSignature(plan)
-    void pushList(plan, confirmed.planId)
-  }, [plan, confirmed, frozen, pushList])
+  // A confirmed plan's edits are pending until the user sends them: the Grocery list is theirs, so it is updated when
+  // they say so (the banner), not on every change. What is sent is exactly what was sent automatically before.
+  const listPending =
+    confirmed !== null && plan !== null && !frozen && syncedHash !== planListHash(plan)
 
   // Whether the Grocery list is still this plan's (another visitor may have confirmed theirs), and its ticks.
   useEffect(() => {
@@ -609,11 +623,9 @@ export function MealPlan() {
     if (!plan) return
     void replan({ kind: 'regenerate' }, cookableOnlySpecs(plan), [])
   }
-  /** "Cook once, eat twice": the next day becomes leftovers of this one. The server does the rest. */
-  const addLeftoverDay = (index: number): void => {
+  /** "Cook once, eat twice": the day the user chose becomes leftovers of this one. The server does the rest. */
+  const addLeftoverDay = (index: number, target: number): void => {
     if (!plan) return
-    const { target } = leftoverOffer(plan, index, locks)
-    if (target === null) return
     void replan({ kind: 'regenerate' }, leftoverSpecs(plan, index, target), [])
   }
   const regenerate = (): void => {
@@ -725,6 +737,11 @@ export function MealPlan() {
               replacePrompt={replacePrompt}
               onReplace={() => void doConfirm()}
               onKeep={() => setReplacePrompt(null)}
+              pending={listPending}
+              onUpdateList={() => confirmed && void pushList(plan, confirmed.planId)}
+              editing={editing}
+              onToggleEdit={() => setEditing((on) => !on)}
+              lastUpdate={lastUpdate}
               problem={
                 listProblem
                   ? { text: listProblem.text, action: listProblem.action, onAction: retryList }
@@ -742,22 +759,33 @@ export function MealPlan() {
                 {plan.shared_ingredient_count === 1 ? 'is' : 'are'} shared across days.
               </p>
               <div className="mt-2 flex flex-wrap items-center gap-3">
-                <Button
-                  variant="secondary"
-                  onClick={regenerate}
-                  disabled={busy || frozen || unlockedCount === 0}
-                >
-                  {action?.kind === 'regenerate' ? 'Re-rolling…' : 'Re-roll unlocked days'}
-                </Button>
-                <span className="text-label text-steel-400 print:hidden">
-                  {locks.length} locked, {unlockedCount} unlocked. Locked days are never touched.
-                </span>
+                {!settled && (
+                  <>
+                    <Button
+                      variant="secondary"
+                      onClick={regenerate}
+                      disabled={busy || frozen || unlockedCount === 0}
+                    >
+                      {action?.kind === 'regenerate' ? 'Re-rolling…' : 'Re-roll unlocked days'}
+                    </Button>
+                    <span className="text-label text-steel-400 print:hidden">
+                      {locks.length} locked, {unlockedCount} unlocked. Locked days are never
+                      touched.
+                    </span>
+                  </>
+                )}
               </div>
             </Ticket>
 
             <PlanExportBar plan={plan} checked={confirmed ? tickedNames(serverList) : checked} />
 
-            <PlanReadiness plan={plan} busy={busy} onRelax={relax} onCookableOnly={cookableOnly} />
+            <PlanReadiness
+              plan={plan}
+              busy={busy}
+              onRelax={relax}
+              onCookableOnly={cookableOnly}
+              readOnly={settled}
+            />
 
             <div className="flex flex-col gap-4">
               {plan.days.map((day) => (
@@ -765,6 +793,7 @@ export function MealPlan() {
                   key={day.day_index}
                   day={day}
                   locked={locks.includes(day.day_index)}
+                  settled={settled}
                   past={daysBetween(today, day.date) < 0}
                   busy={busy || frozen}
                   swapping={
@@ -778,12 +807,13 @@ export function MealPlan() {
                   onPick={(option) => pickRecipe(day.day_index, option)}
                   onRemove={() => removeDay(day.day_index)}
                   onAddBack={() => addBackDay(day.day_index)}
-                  onAddLeftover={
-                    leftoverOffer(plan, day.day_index, locks).target !== null
-                      ? () => addLeftoverDay(day.day_index)
-                      : undefined
-                  }
-                  leftoverReason={leftoverOffer(plan, day.day_index, locks).reason}
+                  // The server's list, less any day locked since it was made: a lock is only known here.
+                  leftoverOptions={(day.state === 'planned'
+                    ? (day.leftover_options ?? [])
+                    : []
+                  ).filter((option) => !locks.includes(option.day_index))}
+                  onChooseLeftover={(target) => addLeftoverDay(day.day_index, target)}
+                  leftoverReason={day.state === 'planned' ? day.leftover_reason : null}
                   cooked={cooked[String(day.day_index)]}
                   onCooked={(response, rating) =>
                     void handleCooked(day.day_index, response, rating)

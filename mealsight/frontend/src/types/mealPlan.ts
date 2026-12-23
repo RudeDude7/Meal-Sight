@@ -36,6 +36,8 @@ export interface MealPlanRequest {
   /** False for a swap or re-roll, which must fail and leave the plan as it was; true (the default) otherwise. */
   allow_partial?: boolean
   recently_planned?: { recipe_id: string; shown_on: string }[]
+  /** The days the user has locked: never turned into leftovers (the server refuses it, and does not offer them). */
+  pinned_days?: number[]
 }
 
 interface PlanDayBase {
@@ -48,6 +50,14 @@ export interface ExpiringUse {
   name: string
   /** The day it runs out, YYYY-MM-DD. */
   expires_on: string
+}
+
+/** A later day that could become leftovers of a cook day, as the server offers it. */
+export interface LeftoverOption {
+  day_index: number
+  date: string
+  /** The recipe that day has now, which choosing it would replace; null when nothing would be lost. */
+  replaces: string | null
 }
 
 /** A line the pantry covers at the start of the plan that the days before this one have already used up. */
@@ -74,6 +84,13 @@ export interface PlannedDay extends PlanDayBase {
   match_score: number
   /** Cookable from the pantry AND with what the days before it leave (false when something runs out). */
   can_cook: boolean
+  /**
+   * The later days that may become this day's leftovers, from the same rule the server enforces
+   * (mealsight/planning/leftovers.py): after it, within three days, not locked, cooked or already leftovers.
+   */
+  leftover_options?: LeftoverOption[]
+  /** Why there are none, in words, when it is worth saying. */
+  leftover_reason?: string | null
   /** What earlier days have used up that this one needs; empty when nothing does. */
   runs_out?: RunsOut[]
   /** What runs out once every day is cooked, the days waiting on a purchase included: what to buy for the whole plan. */

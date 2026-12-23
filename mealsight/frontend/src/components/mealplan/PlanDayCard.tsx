@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 
 import { CookThis } from '@/components/recommend/result/CookThis'
 import { Button } from '@/components/primitives/Button'
@@ -9,7 +9,13 @@ import { SwapPicker } from '@/components/mealplan/SwapPicker'
 import { SufficiencyNote } from '@/components/sufficiency/SufficiencyNote'
 import type { CookedRecord } from '@/lib/planState'
 import type { CookResponse } from '@/types/cook'
-import type { MealPlanDay, PlanOption, PlanOptionsResponse, PlannedDay } from '@/types/mealPlan'
+import type {
+  LeftoverOption,
+  MealPlanDay,
+  PlanOption,
+  PlanOptionsResponse,
+  PlannedDay,
+} from '@/types/mealPlan'
 
 interface PlanDayCardProps {
   day: MealPlanDay
@@ -17,6 +23,11 @@ interface PlanDayCardProps {
   locked: boolean
   /** The date has already gone by. */
   past: boolean
+  /**
+   * The plan is settled (confirmed, not being edited): every day reads the same, with no lock mark and none of the
+   * controls that change the plan. Cooking a day stays: that is what a settled plan is for.
+   */
+  settled?: boolean
   /** Something is being re-planned; every action waits. */
   busy: boolean
   /** This very day is the one being swapped. */
@@ -30,9 +41,11 @@ interface PlanDayCardProps {
   onPick: (option: PlanOption) => void
   onRemove: () => void
   onAddBack: () => void
-  /** "Cook once, eat twice": make the next day leftovers of this one. Absent when it cannot be offered. */
-  onAddLeftover?: () => void
-  /** Why the control is not offered, when it is not. */
+  /** "Cook once, eat twice": the later days that may eat this one's leftovers (the server's list). */
+  leftoverOptions?: LeftoverOption[]
+  /** The user chose which later day eats the leftovers. */
+  onChooseLeftover?: (target: number) => void
+  /** Why no day is offered, when it is not. */
   leftoverReason?: string | null
   /** Set once the day has been cooked: the server meal it became. */
   cooked?: CookedRecord
@@ -72,8 +85,10 @@ export function PlanDayCard({
   onPick,
   onRemove,
   onAddBack,
-  onAddLeftover,
+  leftoverOptions,
+  onChooseLeftover,
   leftoverReason,
+  settled = false,
   cooked,
   onCooked,
   affectedNote,
@@ -82,18 +97,28 @@ export function PlanDayCard({
   const heading = formatDay(day.date)
   const [cooking, setCooking] = useState(false)
   const [picking, setPicking] = useState(false)
-  const picker = picking ? (
-    <SwapPicker
-      dayLabel={heading}
-      load={loadOptions}
-      busy={busy}
-      onPick={(option) => {
-        setPicking(false)
-        onPick(option)
-      }}
-      onClose={() => setPicking(false)}
-    />
-  ) : null
+  const [choosingLeftover, setChoosingLeftover] = useState(false)
+  const [replacing, setReplacing] = useState<LeftoverOption | null>(null)
+  // Leaving edit mode closes whatever was open on the card, so the settled view is the same on every day.
+  useEffect(() => {
+    if (!settled) return
+    setPicking(false)
+    setChoosingLeftover(false)
+    setReplacing(null)
+  }, [settled])
+  const picker =
+    picking && !settled ? (
+      <SwapPicker
+        dayLabel={heading}
+        load={loadOptions}
+        busy={busy}
+        onPick={(option) => {
+          setPicking(false)
+          onPick(option)
+        }}
+        onClose={() => setPicking(false)}
+      />
+    ) : null
 
   if (day.state === 'done') {
     return (
@@ -130,9 +155,11 @@ export function PlanDayCard({
             </div>
             <div className="flex items-center gap-2">
               {past && <Stamp signal="info">past</Stamp>}
-              <Button variant="ghost" onClick={onAddBack} disabled={busy}>
-                {swapping ? 'Adding…' : 'Add a meal back'}
-              </Button>
+              {!settled && (
+                <Button variant="ghost" onClick={onAddBack} disabled={busy}>
+                  {swapping ? 'Adding…' : 'Add a meal back'}
+                </Button>
+              )}
             </div>
           </div>
           {error && (
@@ -162,11 +189,13 @@ export function PlanDayCard({
           <p className="mt-3 text-label text-steel-400">
             A plan, not a record: nothing will know if the leftovers go uneaten.
           </p>
-          <div className="mt-3 flex items-center gap-2">
-            <Button variant="ghost" onClick={onAddBack} disabled={busy}>
-              {swapping ? 'Choosing…' : 'Cook this day instead'}
-            </Button>
-          </div>
+          {!settled && (
+            <div className="mt-3 flex items-center gap-2">
+              <Button variant="ghost" onClick={onAddBack} disabled={busy}>
+                {swapping ? 'Choosing…' : 'Cook this day instead'}
+              </Button>
+            </div>
+          )}
           {error && (
             <p role="alert" className="mt-3 text-label text-signal-negative">
               {error}
@@ -188,11 +217,13 @@ export function PlanDayCard({
             </div>
             <Stamp signal="negative">unfilled</Stamp>
           </div>
-          <div className="mt-3 flex items-center gap-2">
-            <Button variant="ghost" onClick={onRemove} disabled={busy}>
-              Not cooking this day
-            </Button>
-          </div>
+          {!settled && (
+            <div className="mt-3 flex items-center gap-2">
+              <Button variant="ghost" onClick={onRemove} disabled={busy}>
+                Not cooking this day
+              </Button>
+            </div>
+          )}
         </Ticket>
       </div>
     )
@@ -210,19 +241,21 @@ export function PlanDayCard({
             <Stamp signal="negative">recipe removed</Stamp>
           </div>
           <p className="mt-3 text-body-lg text-ink-600">{day.reason}</p>
-          <div className="mt-3 flex items-center gap-2">
-            <Button
-              variant="secondary"
-              onClick={() => setPicking((open) => !open)}
-              disabled={busy}
-              aria-expanded={picking}
-            >
-              {swapping ? 'Swapping…' : 'Swap'}
-            </Button>
-            <Button variant="ghost" onClick={onRemove} disabled={busy}>
-              Remove
-            </Button>
-          </div>
+          {!settled && (
+            <div className="mt-3 flex items-center gap-2">
+              <Button
+                variant="secondary"
+                onClick={() => setPicking((open) => !open)}
+                disabled={busy}
+                aria-expanded={picking}
+              >
+                {swapping ? 'Swapping…' : 'Swap'}
+              </Button>
+              <Button variant="ghost" onClick={onRemove} disabled={busy}>
+                Remove
+              </Button>
+            </div>
+          )}
           {picker}
           {error && (
             <p role="alert" className="mt-3 text-label text-signal-negative">
@@ -254,7 +287,7 @@ export function PlanDayCard({
             ) : (
               <Stamp signal="negative">missing items</Stamp>
             )}
-            {locked && <Stamp signal="positive">locked</Stamp>}
+            {locked && !settled && <Stamp signal="positive">locked</Stamp>}
             {past && <Stamp signal="info">past</Stamp>}
             {day.cuisine_repeat_forced && <Stamp signal="info">cuisine repeated</Stamp>}
           </div>
@@ -315,7 +348,7 @@ export function PlanDayCard({
           </p>
         )}
 
-        {day.skip_suggested && !locked && (
+        {day.skip_suggested && !locked && !settled && (
           <div className="mt-3 flex flex-wrap items-center gap-2" data-testid="skip-offer">
             <span className="text-label text-signal-info">{day.skip_suggested}</span>
             <Button variant="ghost" onClick={onRemove} disabled={busy}>
@@ -346,29 +379,104 @@ export function PlanDayCard({
           <Button variant="secondary" onClick={() => setCooking((open) => !open)} disabled={busy}>
             {cooking ? 'Not now' : 'Cook'}
           </Button>
-          <Button variant="ghost" onClick={onToggleLock} disabled={busy} aria-pressed={locked}>
-            {locked ? 'Unlock' : 'Lock'}
-          </Button>
-          <Button
-            variant="ghost"
-            onClick={() => setPicking((open) => !open)}
-            disabled={busy}
-            aria-expanded={picking}
-          >
-            {swapping ? 'Swapping…' : 'Swap'}
-          </Button>
-          <Button variant="ghost" onClick={onRemove} disabled={busy}>
-            Remove
-          </Button>
-          {onAddLeftover && (
-            <Button variant="ghost" onClick={onAddLeftover} disabled={busy}>
-              {day.leftover_days && day.leftover_days.length > 0
-                ? 'Eat it another day'
-                : 'Cook once, eat twice'}
-            </Button>
+          {!settled && (
+            <>
+              <Button variant="ghost" onClick={onToggleLock} disabled={busy} aria-pressed={locked}>
+                {locked ? 'Unlock' : 'Lock'}
+              </Button>
+              <Button
+                variant="ghost"
+                onClick={() => setPicking((open) => !open)}
+                disabled={busy}
+                aria-expanded={picking}
+              >
+                {swapping ? 'Swapping…' : 'Swap'}
+              </Button>
+              <Button variant="ghost" onClick={onRemove} disabled={busy}>
+                Remove
+              </Button>
+              {onChooseLeftover && leftoverOptions && leftoverOptions.length > 0 && (
+                <Button
+                  variant="ghost"
+                  onClick={() => {
+                    setChoosingLeftover((open) => !open)
+                    setReplacing(null)
+                  }}
+                  disabled={busy}
+                  aria-expanded={choosingLeftover}
+                >
+                  {day.leftover_days && day.leftover_days.length > 0
+                    ? 'Eat it another day'
+                    : 'Cook once, eat twice'}
+                </Button>
+              )}
+            </>
           )}
         </div>
-        {leftoverReason && <p className="mt-1 text-label text-steel-400">{leftoverReason}</p>}
+        {leftoverReason && !settled && (
+          <p className="mt-1 text-label text-steel-400">{leftoverReason}</p>
+        )}
+        {choosingLeftover && !settled && onChooseLeftover && (
+          <div className="mt-2" data-testid="leftover-picker">
+            <p className="text-label text-steel-400">
+              Which day eats the leftovers? It cooks nothing that day.
+            </p>
+            {replacing ? (
+              <div role="alertdialog" aria-label="Replace this day" data-testid="leftover-confirm">
+                <p className="mt-2 text-body-lg text-ink-900">
+                  {formatDay(replacing.date)} already has {replacing.replaces}. Replace it with
+                  leftovers of {day.recipe_name}?
+                </p>
+                <div className="mt-2 flex items-center gap-2">
+                  <Button
+                    variant="secondary"
+                    onClick={() => {
+                      setChoosingLeftover(false)
+                      setReplacing(null)
+                      onChooseLeftover(replacing.day_index)
+                    }}
+                    disabled={busy}
+                  >
+                    Replace it
+                  </Button>
+                  <Button variant="ghost" onClick={() => setReplacing(null)} disabled={busy}>
+                    Keep it
+                  </Button>
+                </div>
+              </div>
+            ) : (
+              <ul className="mt-1 flex flex-col divide-y divide-ink-900/10">
+                {(leftoverOptions ?? []).map((option) => (
+                  <li
+                    key={option.day_index}
+                    className="flex flex-wrap items-center justify-between gap-2 py-2"
+                  >
+                    <div>
+                      <p className="text-body-lg text-ink-900">{formatDay(option.date)}</p>
+                      <p className="text-label text-steel-400">
+                        {option.replaces ? `replaces ${option.replaces}` : 'nothing planned'}
+                      </p>
+                    </div>
+                    <Button
+                      variant="secondary"
+                      onClick={() => {
+                        if (option.replaces) {
+                          setReplacing(option)
+                          return
+                        }
+                        setChoosingLeftover(false)
+                        onChooseLeftover(option.day_index)
+                      }}
+                      disabled={busy}
+                    >
+                      Eat leftovers
+                    </Button>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
+        )}
         {picker}
         {error && (
           <p role="alert" className="mt-2 text-label text-signal-negative">

@@ -133,3 +133,49 @@ async def test_a_cooked_day_without_a_recipe_is_a_400() -> None:
     status, _ = await _post({"days": 2, "day_specs": [{"state": "done"}, {"state": "open"}]})
 
     assert status == 400
+
+
+async def test_a_leftover_day_two_days_after_its_cook_is_accepted_and_each_cook_offers_its_days() -> None:
+    status, body = await _post(
+        {
+            "days": 4,
+            "day_specs": [
+                {"state": "locked", "recipe_id": "r0"},
+                {"state": "locked", "recipe_id": "r1"},
+                {"state": "leftover", "source_index": 0},
+                {"state": "open"},
+            ],
+        }
+    )
+
+    assert status == 200
+    days = body["days"]  # type: ignore[index]
+    assert [d["state"] for d in days] == ["planned", "planned", "leftover", "planned"]
+    assert days[2]["source_index"] == 0 and days[0]["servings"] == 4
+    assert [o["day_index"] for o in days[1]["leftover_options"]] == [3]
+
+
+async def test_a_leftover_on_a_pinned_day_is_a_400_and_a_pinned_day_is_not_offered() -> None:
+    specs = [{"state": "locked", "recipe_id": f"r{i}"} for i in range(3)]
+
+    status, body = await _post({"days": 3, "day_specs": specs, "pinned_days": [2]})
+    assert status == 200
+    assert [o["day_index"] for o in body["days"][0]["leftover_options"]] == [1]  # type: ignore[index]
+
+    refused, _ = await _post(
+        {
+            "days": 3,
+            "day_specs": [specs[0], specs[1], {"state": "leftover", "source_index": 0}],
+            "pinned_days": [2],
+        }
+    )
+    assert refused == 400
+
+
+async def test_a_leftover_more_than_three_days_out_is_a_400() -> None:
+    specs: list[dict[str, object]] = [{"state": "locked", "recipe_id": "r0"}]
+    specs += [{"state": "open"}] * 3 + [{"state": "leftover", "source_index": 0}]
+
+    status, _ = await _post({"days": 5, "day_specs": specs})
+
+    assert status == 400

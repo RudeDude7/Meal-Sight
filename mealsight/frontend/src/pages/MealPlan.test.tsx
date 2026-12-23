@@ -842,15 +842,31 @@ describe('confirming a plan', () => {
     )
   })
 
-  it('editing a confirmed plan keeps it confirmed and updates the list under the same plan id', async () => {
+  /** A draft confirmed with nothing on the Grocery list, as the user would do it. */
+  async function confirmedPlan(): Promise<{ page: HTMLElement; planId: string }> {
     NOTHING_ON_THE_LIST()
     const page = await draft()
     await click(button('Confirm this plan', page))
-    const planId = putPlanGroceryList.mock.calls[0]?.[0].plan_id
+    const planId = putPlanGroceryList.mock.calls[0]?.[0].plan_id as string
     getGroceryList.mockResolvedValue(
       withGrocery({ plan: { ...putPlanGroceryList.mock.calls[0]?.[0] } }),
     )
     putPlanGroceryList.mockClear()
+    return { page, planId }
+  }
+  const CONTROLS = [
+    'Lock',
+    'Unlock',
+    'Swap',
+    'Remove',
+    'Cook once, eat twice',
+    'Re-roll unlocked days',
+  ]
+  const controlsIn = (root: ParentNode): string[] =>
+    [...root.querySelectorAll('button')]
+      .map((b) => b.textContent?.trim() ?? '')
+      .filter((text) => CONTROLS.includes(text))
+  const swapDayTwo = async (): Promise<void> => {
     getPlanOptions.mockResolvedValueOnce({ options: [option('a')], considered: 1 })
     await click(button('Swap', dayEl(2)))
     createMealPlan.mockResolvedValueOnce(
@@ -863,15 +879,185 @@ describe('confirming a plan', () => {
         },
       }),
     )
-
     await click(
       dayEl(2).querySelectorAll('[data-testid="swap-picker"] li button')[0] as HTMLElement,
     )
+  }
+
+  it('a draft keeps every per-day control on every card', async () => {
+    const page = await draft()
+
+    for (let i = 0; i < 5; i++) expect(controlsIn(dayEl(i)).length).toBeGreaterThanOrEqual(3)
+    expect(controlsIn(page)).toContain('Re-roll unlocked days')
+    expect(button('Edit plan', page)).toBeUndefined()
+  })
+
+  it('a confirmed plan reads as settled: every day the same, no lock marks, no per-day controls', async () => {
+    localStorage.clear()
+    const { page } = await confirmedPlan()
+
+    for (let i = 0; i < 5; i++) {
+      expect(controlsIn(dayEl(i))).toEqual([])
+      expect(dayEl(i).textContent).not.toContain('locked')
+      // What a settled plan is for stays: cooking the day.
+      expect(button('Cook', dayEl(i))).toBeDefined()
+    }
+    expect(controlsIn(page)).toEqual([])
+    expect(button('Edit plan', page)).toBeDefined()
+  })
+
+  it('a day that was locked in the draft looks like every other once the plan is settled', async () => {
+    createMealPlan.mockResolvedValueOnce(FIRST)
+    NOTHING_ON_THE_LIST()
+    const page = await mount()
+    await click(button('Generate plan', page))
+    await click(button('Lock', dayEl(1)))
+    expect(dayEl(1).textContent).toContain('locked')
+
+    await click(button('Confirm this plan', page))
+
+    expect(dayEl(1).textContent).not.toContain('locked')
+    expect(dayEl(0).innerHTML.replace(/Recipe r0/g, 'X')).toBeTruthy()
+    for (let i = 0; i < 5; i++) expect(dayEl(i).textContent).not.toContain('locked')
+    // The lock is kept, not lost: editing shows it again.
+    await click(button('Edit plan', page))
+    expect(dayEl(1).textContent).toContain('locked')
+  })
+
+  it('"Edit plan" reveals the controls and "Done editing" settles the view again, closing what was open', async () => {
+    const { page } = await confirmedPlan()
+
+    await click(button('Edit plan', page))
+    expect(button('Done editing', page)).toBeDefined()
+    for (let i = 0; i < 5; i++) expect(controlsIn(dayEl(i)).length).toBeGreaterThanOrEqual(3)
+    expect(controlsIn(page)).toContain('Re-roll unlocked days')
+    getPlanOptions.mockResolvedValueOnce({ options: [option('a')], considered: 1 })
+    await click(button('Swap', dayEl(2)))
+    expect(dayEl(2).querySelector('[data-testid="swap-picker"]')).not.toBeNull()
+
+    await click(button('Done editing', page))
+
+    expect(controlsIn(page)).toEqual([])
+    expect(dayEl(2).querySelector('[data-testid="swap-picker"]')).toBeNull()
+    expect(page.querySelector('[data-testid="plan-status"]')?.textContent).toContain('confirmed')
+  })
+
+  it('editing a confirmed day keeps the plan confirmed and raises the pending banner, sending nothing', async () => {
+    const { page } = await confirmedPlan()
+    expect(page.querySelector('[data-testid="pending-changes"]')).toBeNull()
+
+    await click(button('Edit plan', page))
+    await swapDayTwo()
 
     expect(page.querySelector('[data-testid="plan-status"]')?.textContent).toContain('confirmed')
+    expect(page.querySelector('[data-testid="plan-status"]')?.textContent).not.toContain('draft')
+    expect(page.querySelector('[data-testid="pending-changes"]')?.textContent).toContain(
+      'changed since the Grocery list was last updated',
+    )
+    expect(putPlanGroceryList).not.toHaveBeenCalled()
+    // Leaving edit mode re-settles the view; the change stays pending.
+    await click(button('Done editing', page))
+    expect(controlsIn(page)).toEqual([])
+    expect(page.querySelector('[data-testid="pending-changes"]')).not.toBeNull()
+  })
+
+  it('updating the Grocery list sends the plan under the same plan id, exactly as the automatic update did', async () => {
+    const { page, planId } = await confirmedPlan()
+    await click(button('Edit plan', page))
+    await swapDayTwo()
+
+    await click(button('Update the Grocery list', page))
+
     expect(putPlanGroceryList).toHaveBeenCalledTimes(1)
     expect(putPlanGroceryList.mock.calls[0]?.[0].plan_id).toBe(planId)
     expect(putPlanGroceryList.mock.calls[0]?.[0].recipes).toContain('Recipe a')
+    expect(page.querySelector('[data-testid="pending-changes"]')).toBeNull()
+    expect(page.querySelector('[data-testid="plan-status"]')?.textContent).toContain('confirmed')
+  })
+
+  it('accepting the banner names what the update did to the list', async () => {
+    const { page } = await confirmedPlan()
+    await click(button('Edit plan', page))
+    await swapDayTwo()
+    putPlanGroceryList.mockImplementationOnce((body: { plan_id: string }) =>
+      Promise.resolve({
+        id: 1,
+        status: 'active',
+        created_at: '2026-12-15T10:00:00',
+        sections: [],
+        plan: { ...body },
+        reconcile: {
+          removed: ['fig', 'kiwi'],
+          kept_bought: ['pear'],
+          in_pantry: [],
+          added: ['leek'],
+        },
+      }),
+    )
+
+    await click(button('Update the Grocery list', page))
+
+    const line = page.querySelector('[data-testid="reconcile-summary"]')?.textContent ?? ''
+    expect(line).toContain(
+      '2 items nobody had bought and the plan no longer needs were removed (fig, kiwi)',
+    )
+    expect(line).toContain('1 item you had ticked as bought is kept')
+    expect(line).toContain('1 item newly needed was added')
+  })
+
+  it('a change that does not alter the shopping list (a lock) raises no banner', async () => {
+    const { page } = await confirmedPlan()
+    await click(button('Edit plan', page))
+
+    await click(button('Lock', dayEl(1)))
+
+    expect(page.querySelector('[data-testid="pending-changes"]')).toBeNull()
+  })
+
+  it('"Start a new plan" is there in a draft, a confirmed plan and while editing', async () => {
+    const page = await draft()
+    expect(button('Start a new plan', page)).toBeDefined()
+
+    await click(button('Confirm this plan', page))
+    expect(button('Start a new plan', page)).toBeDefined()
+
+    await click(button('Edit plan', page))
+    expect(button('Start a new plan', page)).toBeDefined()
+  })
+
+  it('a confirmed plan survives a reload and still reads as confirmed and settled', async () => {
+    const { page } = await confirmedPlan()
+    await click(button('Edit plan', page))
+    await swapDayTwo()
+    expect(page.querySelector('[data-testid="pending-changes"]')).not.toBeNull()
+    act(() => root?.unmount())
+    host?.remove()
+    createMealPlan.mockResolvedValue(FIRST) // the reload re-checks the plan against the pantry as it is now
+
+    const reloaded = await mount()
+
+    expect(reloaded.querySelector('[data-testid="plan-status"]')?.textContent).toContain(
+      'confirmed',
+    )
+    expect(controlsIn(reloaded)).toEqual([])
+    expect(button('Edit plan', reloaded)).toBeDefined()
+    // The change that had not been sent is still waiting to be.
+    expect(reloaded.querySelector('[data-testid="pending-changes"]')).not.toBeNull()
+  })
+
+  it('a plan confirmed before the banner existed is read as in step, with no banner', async () => {
+    const { page } = await confirmedPlan()
+    const stored = JSON.parse(localStorage.getItem(ACTIVE_PLAN_STORAGE_KEY) ?? '{}')
+    delete stored.confirmed.syncedHash
+    localStorage.setItem(ACTIVE_PLAN_STORAGE_KEY, JSON.stringify(stored))
+    act(() => root?.unmount())
+    host?.remove()
+    void page
+    createMealPlan.mockResolvedValue(FIRST)
+
+    const reloaded = await mount()
+
+    expect(reloaded.querySelector('[data-testid="pending-changes"]')).toBeNull()
   })
 
   it('a new plan beside a confirmed one is a draft; the confirmed one is kept and can be returned to', async () => {
@@ -937,7 +1123,9 @@ describe('confirming a plan', () => {
         'stays on the Grocery page until you confirm another plan',
       )
       expect(dayEl(0).textContent).toContain('Recipe r0')
-      expect(button('Swap', dayEl(0))?.disabled).toBe(true)
+      // Past is settled for good: no per-day controls and no way into edit mode.
+      expect(button('Swap', dayEl(0))).toBeUndefined()
+      expect(button('Edit plan', page)).toBeUndefined()
       expect(putPlanGroceryList).not.toHaveBeenCalled()
     } finally {
       vi.useRealTimers()

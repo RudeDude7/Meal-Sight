@@ -131,6 +131,12 @@ export interface GroceryListItem {
   stocked?: boolean
   /** Put on the list by keeping a recommendation: it stays through plan changes until that is cooked or dropped. */
   for_kept?: boolean
+  /** Ticked as bought, then the confirmed plan changed and no longer needs it: kept so nothing bought vanishes. */
+  dropped_from_plan?: boolean
+  /** Ticked as bought, and the plan now needs more of it: the tick is kept, and this says to check. */
+  quantity_increased?: boolean
+  /** Added by a change to the confirmed plan after it was confirmed. */
+  new_since_confirm?: boolean
   checked: boolean
 }
 
@@ -151,6 +157,20 @@ export interface GroceryPlanInfo {
 }
 
 /** A full grocery list, as returned by GET /api/grocery-list. */
+/** What updating a confirmed plan's list changed, by name (mealsight/pantry/grocery.py reconcile_plan_list). */
+export interface ReconcileSummary {
+  /** Neither bought nor needed any more: taken off the list. */
+  removed: string[]
+  /** Ticked as bought but no longer in the plan: kept, and marked. */
+  kept_bought: string[]
+  /** Already in the pantry and no longer in the plan: the pantry keeps them. */
+  in_pantry: string[]
+  /** Newly needed since the plan was confirmed. */
+  added: string[]
+  /** Ticked as bought and now needed in a larger quantity: kept ticked, marked. */
+  increased?: string[]
+}
+
 export interface GroceryList {
   id: number
   status: string
@@ -158,6 +178,8 @@ export interface GroceryList {
   sections: GroceryListSection[]
   /** Set when the list is a confirmed meal plan's shopping list; absent for a recommendation's. */
   plan?: GroceryPlanInfo | null
+  /** Only on the answer to updating a confirmed plan's list: what that update did. */
+  reconcile?: ReconcileSummary | null
 }
 
 export type WasteReason = 'expired' | 'spoiled' | 'didn_t_like' | 'too_much'

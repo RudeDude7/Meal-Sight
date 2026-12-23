@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { ApiError } from '@/api/client'
 
+import { ACTIVE_PLAN_STORAGE_KEY } from '@/lib/planState'
 import { GroceryList } from '@/pages/GroceryList'
 import type { GroceryList as GroceryListType, PantryItem } from '@/types/pantry'
 
@@ -81,6 +82,7 @@ async function mount(): Promise<HTMLElement> {
 }
 
 beforeEach(() => {
+  localStorage.clear()
   getGroceryList.mockReset()
   setItemChecked.mockReset()
   addGroceryItem.mockReset()
@@ -108,12 +110,94 @@ const box = (page: HTMLElement, name: string): HTMLInputElement =>
   page.querySelector(`input[aria-label="Checked off: ${name}"]`) as HTMLInputElement
 
 describe('Grocery page for a confirmed plan', () => {
+  /** This browser holds the confirmed plan the list came from (it is stored beside the plan, in localStorage). */
+  const holdPlan = (planId: string): void =>
+    localStorage.setItem(
+      ACTIVE_PLAN_STORAGE_KEY,
+      JSON.stringify({
+        version: 1,
+        savedAt: '',
+        settings: { startDate: '2099-12-15' },
+        plan: {
+          start_date: '2099-12-15',
+          days: [{ state: 'off', day_index: 0, date: '2099-12-15', locked: false }],
+        },
+        locks: [],
+        cooked: {},
+        checked: [],
+        confirmed: { planId, confirmedAt: '2099-12-14T10:00:00Z' },
+      }),
+    )
+
   it('says the list is the meal plan’s, which plan, and that the list is shared', async () => {
+    holdPlan('p1')
     const page = await mount()
     const header = page.querySelector('[data-testid="grocery-plan-header"]')?.textContent ?? ''
     expect(header).toContain('From your meal plan')
     expect(header).toContain('5 days')
+    expect(header).toContain('Open the plan')
     expect(header).toContain('shared with everyone using this demo')
+  })
+
+  it('when no browser holds the plan any more the list still renders, as from a previous plan', async () => {
+    // Nothing in localStorage: the plan was cleared after it was confirmed, but its list is on the server.
+    const page = await mount()
+
+    const header = page.querySelector('[data-testid="grocery-plan-header"]')?.textContent ?? ''
+    expect(header).toContain('From a previous meal plan')
+    expect(header).not.toContain('From your meal plan')
+    expect(header).not.toContain('Open the plan')
+    expect(header).toContain('still yours to use and edit')
+    expect(box(page, 'leek')).not.toBeNull() // every line is still there to tick
+  })
+
+  it('a different plan in this browser is not this list’s plan either', async () => {
+    holdPlan('some-other-plan')
+    const page = await mount()
+
+    expect(page.querySelector('[data-testid="grocery-plan-header"]')?.textContent).toContain(
+      'From a previous meal plan',
+    )
+  })
+
+  it('marks a ticked line the plan now needs more of, keeping the tick', async () => {
+    getGroceryList.mockResolvedValue({
+      ...LIST,
+      sections: [
+        { section: 'produce', items: [{ ...LIST.sections[0].items[1], quantity_increased: true }] },
+      ],
+    })
+
+    const page = await mount()
+
+    expect(page.querySelector('[data-testid="quantity-increased"]')?.textContent).toContain(
+      'Quantity increased since you bought this',
+    )
+    expect(box(page, 'pear').checked).toBe(true)
+  })
+
+  it('marks a line that was bought but is no longer in the plan, and one new since confirming', async () => {
+    getGroceryList.mockResolvedValue({
+      ...LIST,
+      sections: [
+        {
+          section: 'produce',
+          items: [
+            { ...LIST.sections[0].items[1], dropped_from_plan: true, needed_for: [] },
+            { ...LIST.sections[0].items[0], new_since_confirm: true },
+          ],
+        },
+      ],
+    })
+
+    const page = await mount()
+
+    expect(page.querySelector('[data-testid="dropped-from-plan"]')?.textContent).toContain(
+      'no longer in the plan',
+    )
+    expect(page.querySelector('[data-testid="new-since-confirm"]')?.textContent).toContain(
+      'new since you confirmed',
+    )
   })
 
   it('shows the ticks the server holds, and saves a new tick with the list', async () => {

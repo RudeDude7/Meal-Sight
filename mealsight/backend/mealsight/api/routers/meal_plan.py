@@ -81,6 +81,8 @@ class MealPlanRequest(BaseModel):
     allow_partial: bool = True
     # Recipes from plans shown recently, so the next plan varies from them (planning/variety.py).
     recently_planned: list[SeenPlan] | None = Field(default=None, max_length=120)
+    # Days the user has locked: never turned into leftovers, and never offered as a leftover day.
+    pinned_days: list[int] | None = Field(default=None, max_length=MAX_PLAN_DAYS)
 
 
 def _restrictions(values: list[str] | None) -> list[str]:
@@ -141,6 +143,7 @@ async def create_meal_plan(body: MealPlanRequest, manager: MCPManagerDep) -> dic
             today=today,
             allow_partial=body.allow_partial,
             recently_planned=seen_plans,
+            pinned_days=body.pinned_days,
         )
     except ValueError as exc:
         raise APIError(400, "validation_error", str(exc)) from exc

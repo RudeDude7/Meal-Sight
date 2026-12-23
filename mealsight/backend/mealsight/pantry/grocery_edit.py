@@ -30,6 +30,7 @@ from mealsight.pantry.grocery import (
     list_write_lock,
     sort_sections,
 )
+from mealsight.pantry.grocery_retention import prune_replaced_lists
 from mealsight.pantry.models import GroceryList, GroceryListItem, GroceryPlanInfo, GroceryQuantity
 from mealsight.pantry.quantity_display import describe_quantities
 from mealsight.pantry.shelf_life import ShelfLifeEntry, load_shelf_life_map
@@ -164,6 +165,7 @@ async def add_grocery_item(
         current = await get_grocery_list(pantry_db=db)
         if current is None:
             list_id = await db.execute("INSERT INTO grocery_lists (status, items) VALUES ('active', '[]')")
+            await prune_replaced_lists(db)
             row = await db.fetch_one("SELECT created_at FROM grocery_lists WHERE id = ?", (list_id,))
             created = parse_sqlite_timestamp(row["created_at"]) if row else None
             if created is None:

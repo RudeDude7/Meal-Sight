@@ -190,6 +190,21 @@ export function GroceryItemRow({
           <p className="text-label text-signal-info">{item.verify_note}</p>
         )}
         {item.covered_note && <p className="text-label text-signal-info">{item.covered_note}</p>}
+        {item.dropped_from_plan && (
+          <p className="text-label text-signal-info" data-testid="dropped-from-plan">
+            You bought this, but it is no longer in the plan.
+          </p>
+        )}
+        {item.quantity_increased && (
+          <p className="text-label text-signal-info" data-testid="quantity-increased">
+            Quantity increased since you bought this: check you have enough.
+          </p>
+        )}
+        {item.new_since_confirm && (
+          <div className="mt-1" data-testid="new-since-confirm">
+            <Stamp signal="info">new since you confirmed</Stamp>
+          </div>
+        )}
         {checked && item.stocked && (
           <div className="mt-1">
             <Stamp signal="positive">in your pantry</Stamp>

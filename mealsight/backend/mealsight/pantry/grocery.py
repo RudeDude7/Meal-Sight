@@ -24,6 +24,7 @@ from mealsight.matching.normalize import normalize_ingredient
 from mealsight.matching.synonyms import load_synonym_map, resolve_canonical
 from mealsight.pantry._datetime_utils import parse_sqlite_timestamp
 from mealsight.pantry.category import Category, resolve_category
+from mealsight.pantry.grocery_retention import prune_replaced_lists
 from mealsight.pantry.models import (
     GroceryList,
     GroceryListItem,
@@ -32,6 +33,7 @@ from mealsight.pantry.models import (
     GroceryQuantity,
     GrocerySection,
     RecipeMissingIngredients,
+    ReconcileSummary,
 )
 from mealsight.pantry.quantity_display import describe_quantities
 from mealsight.pantry.shelf_life import ShelfLifeEntry, load_shelf_life_map
@@ -227,6 +229,7 @@ async def create_grocery_list(
             "INSERT INTO grocery_lists (status, items) VALUES (?, ?)",
             ("recommendation" if replacing_plan else "active", _items_json(sections)),
         )
+        await prune_replaced_lists(pantry_db)
     row = await pantry_db.fetch_one(
         "SELECT id, status, created_at FROM grocery_lists WHERE id = ?", (list_id,)
     )
@@ -322,7 +325,9 @@ async def _set_checked(
         GroceryListSection(
             section=section.section,
             items=[
-                item.model_copy(update={"checked": checked}) if item.name == canonical else item
+                item.model_copy(update={"checked": checked, "quantity_increased": False})
+                if item.name == canonical
+                else item
                 for item in section.items
             ],
         )
@@ -371,8 +376,7 @@ async def _save_plan_list(
         # The same plan edited: the user's own lines, ticks and removals all carry over.
         dismissed = current.plan.dismissed
         plan = plan.model_copy(update={"dismissed": dismissed})
-        ticked = {item.name for section in current.sections for item in section.items if item.checked}
-        merged = _with_checked(carry_forward(current.sections, sections, dismissed), ticked)
+        merged, summary = reconcile_plan_list(current.sections, sections, dismissed)
         await pantry_db.execute(
             "UPDATE grocery_lists SET items = ?, plan = ? WHERE id = ?",
             (_items_json(merged), plan.model_dump_json(), current.id),
@@ -380,7 +384,7 @@ async def _save_plan_list(
         saved = await get_grocery_list(list_id=current.id, pantry_db=pantry_db)
         if saved is None:
             raise RuntimeError(f"grocery_lists row {current.id} vanished immediately after update")
-        return saved
+        return saved.model_copy(update={"reconcile": summary})
 
     # Another plan, or a recommendation's list, is replaced: the lines the user typed in by hand come across.
     merged = _with_checked(carry_forward(current.sections if current else None, sections), set(checked_names))
@@ -389,6 +393,7 @@ async def _save_plan_list(
         "INSERT INTO grocery_lists (status, items, plan) VALUES ('active', ?, ?)",
         (_items_json(merged), plan.model_copy(update={"dismissed": []}).model_dump_json()),
     )
+    await prune_replaced_lists(pantry_db)
     saved = await get_grocery_list(list_id=list_id, pantry_db=pantry_db)
     if saved is None:
         raise RuntimeError(f"grocery_lists row {list_id} vanished immediately after insert")
@@ -440,6 +445,111 @@ def carry_forward(
                 )
     items.extend(mine.values())
     return sort_sections(items)
+
+
+def quantity_increased(old: Sequence[GroceryQuantity], new: Sequence[GroceryQuantity]) -> bool:
+    """Does the list now ask for MORE than it did? Compared unit by unit (2 cloves and 1 head are not
+    comparable), so a unit the old line did not have, with an amount, counts as more. A line with no stated
+    amount before ("some") and an amount now counts too; one with no amount now cannot be said to have grown.
+    A decrease is never "more": buying extra is harmless, so it needs no mark."""
+
+    def totals(quantities: Sequence[GroceryQuantity]) -> dict[str | None, float]:
+        out: dict[str | None, float] = {}
+        for q in quantities:
+            if q.quantity is not None:
+                key = q.unit.lower() if q.unit else None
+                out[key] = out.get(key, 0.0) + q.quantity
+        return out
+
+    before, now = totals(old), totals(new)
+    return any(amount > before.get(unit, 0.0) + 1e-9 for unit, amount in now.items())
+
+
+def reconcile_plan_list(
+    old: Sequence[GroceryListSection],
+    new: Sequence[GroceryListSection],
+    dismissed: Collection[str] = (),
+) -> tuple[list[GroceryListSection], ReconcileSummary]:
+    """A confirmed plan's list after it changed: what the plan needs, and what the user did to the old one.
+
+    The plan can say what is NEEDED; only the user knows what was BOUGHT. So each line is kept or
+    dropped by what the user did to it, which covers "has not shopped yet" and "shopped, then changed their
+    mind" without the system having to tell them apart:
+
+      still needed             the new line, with its tick and its `stocked` mark carried over (a change to
+                               the plan does not un-buy it). One not on the old list is `new_since_confirm`.
+      added by hand / kept     untouched, whatever the plan now needs.
+      stocked, not needed      off the list: it is in the pantry, which a plan change never touches.
+      ticked, not needed       KEPT, still ticked, marked `dropped_from_plan`: nothing the user said they
+                               bought is silently removed.
+      neither, not needed      removed, and counted in the summary.
+    """
+    old_items = {i.name: i for section in old for i in section.items}
+    summary_removed: list[str] = []
+    kept_bought: list[str] = []
+    in_pantry: list[str] = []
+    added: list[str] = []
+    increased: list[str] = []
+    items: list[GroceryListItem] = []
+    needed: set[str] = set()
+    for section in new:
+        for item in section.items:
+            if item.name in dismissed:
+                continue
+            needed.add(item.name)
+            before = old_items.get(item.name)
+            if before is None:
+                items.append(item.model_copy(update={"new_since_confirm": True}))
+                added.append(item.name)
+            elif before.manual or before.for_kept:
+                items.append(
+                    before.model_copy(
+                        update={
+                            "needed_for": item.needed_for,
+                            "needed_on": item.needed_on,
+                            "importance": item.importance,
+                        }
+                    )
+                )
+            else:
+                more = before.checked and (
+                    before.quantity_increased or quantity_increased(before.quantities, item.quantities)
+                )
+                if more and not before.quantity_increased:
+                    increased.append(item.name)
+                items.append(
+                    item.model_copy(
+                        update={
+                            "checked": before.checked,
+                            "stocked": before.stocked,
+                            "new_since_confirm": before.new_since_confirm,
+                            "quantity_increased": more,
+                        }
+                    )
+                )
+    for name, before in old_items.items():
+        if name in needed:
+            continue
+        if before.manual or before.for_kept:
+            items.append(before)
+        elif before.stocked:
+            in_pantry.append(name)
+        elif before.checked:
+            items.append(
+                before.model_copy(update={"dropped_from_plan": True, "needed_for": [], "needed_on": []})
+            )
+            if not before.dropped_from_plan:
+                kept_bought.append(name)
+        else:
+            summary_removed.append(name)
+    summary = ReconcileSummary(
+        removed=summary_removed,
+        kept_bought=kept_bought,
+        in_pantry=in_pantry,
+        added=added,
+        increased=increased,
+    )
+    return sort_sections(items), summary
 
 
 def _with_checked(sections: Sequence[GroceryListSection], ticked: set[str]) -> list[GroceryListSection]:

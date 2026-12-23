@@ -12,6 +12,8 @@ interface PlanReadinessProps {
   onRelax: (relaxation: Relaxation) => void
   /** Keep only the days that can be cooked now; the rest become days off. */
   onCookableOnly: () => void
+  /** The plan is settled: the note stays, the buttons that would change the plan do not. */
+  readOnly?: boolean
 }
 
 const plural = (n: number, word: string): string => `${n} ${word}${n === 1 ? '' : 's'}`
@@ -22,7 +24,13 @@ const plural = (n: number, word: string): string => `${n} ${word}${n === 1 ? '' 
  * a plan that is all cookable says nothing here. The two ways short are different and are kept apart: days no
  * recipe fits (settings could change) and days that need shopping (the pantry could change).
  */
-export function PlanReadiness({ plan, busy, onRelax, onCookableOnly }: PlanReadinessProps) {
+export function PlanReadiness({
+  plan,
+  busy,
+  onRelax,
+  onCookableOnly,
+  readOnly = false,
+}: PlanReadinessProps) {
   const unfilled = plan.unfilled_days ?? []
   // Read off the days on screen, not from a stored count: see planReadiness.
   const readiness = planReadiness(plan)
@@ -59,7 +67,7 @@ export function PlanReadiness({ plan, busy, onRelax, onCookableOnly }: PlanReadi
                 more recipes fit your settings.
               </p>
             </div>
-            {relaxations.length > 0 ? (
+            {readOnly ? null : relaxations.length > 0 ? (
               <ul className="mt-2 flex flex-col gap-2">
                 {relaxations.map((r) => (
                   <li
@@ -121,17 +129,19 @@ export function PlanReadiness({ plan, busy, onRelax, onCookableOnly }: PlanReadi
                 ))}
               </ul>
             )}
-            <div className="mt-2 flex flex-wrap items-center gap-3">
-              {readiness.cookable_days > 0 && (
-                <Button variant="secondary" onClick={onCookableOnly} disabled={busy}>
-                  {`Plan only the ${plural(readiness.cookable_days, 'day')} I can cook`}
-                </Button>
-              )}
-              <span className="text-label text-steel-400">
-                {readiness.cookable_days > 0 ? 'or keep' : 'Keep'} all {readiness.planned_days} and
-                buy the list.
-              </span>
-            </div>
+            {!readOnly && (
+              <div className="mt-2 flex flex-wrap items-center gap-3">
+                {readiness.cookable_days > 0 && (
+                  <Button variant="secondary" onClick={onCookableOnly} disabled={busy}>
+                    {`Plan only the ${plural(readiness.cookable_days, 'day')} I can cook`}
+                  </Button>
+                )}
+                <span className="text-label text-steel-400">
+                  {readiness.cookable_days > 0 ? 'or keep' : 'Keep'} all {readiness.planned_days}{' '}
+                  and buy the list.
+                </span>
+              </div>
+            )}
           </div>
         )}
       </div>

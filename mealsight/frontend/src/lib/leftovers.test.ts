@@ -1,7 +1,13 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
 import { copyText, groceryAsText, planAsText } from '@/lib/planExport'
-import { cookableOnlySpecs, leftoverOffer, leftoverSpecs, refreshSpecs } from '@/lib/planState'
+import {
+  cookableOnlySpecs,
+  leftoverSpecs,
+  refreshSpecs,
+  regenerateSpecs,
+  removeSpecs,
+} from '@/lib/planState'
 import type { MealPlanDay, MealPlanResult, PlannedDay } from '@/types/mealPlan'
 
 function planned(i: number, extra: Partial<PlannedDay> = {}): PlannedDay {
@@ -41,33 +47,26 @@ const leftover = (i: number, source: number): MealPlanDay => ({
 const plan = (days: MealPlanDay[], extra: Partial<MealPlanResult> = {}): MealPlanResult =>
   ({ days, start_date: '2026-12-14', grocery_list: null, ...extra }) as MealPlanResult
 
-describe('offering leftovers', () => {
-  it('offers the day after the cook, when that day is not settled', () => {
-    expect(leftoverOffer(plan([planned(0), planned(1)]), 0, []).target).toBe(1)
+describe('re-rolling a plan with a leftover pairing', () => {
+  it('holds the pairing: the cook day and its leftover day are both kept, however far apart', () => {
+    const p = plan([planned(0), planned(1), leftover(2, 0), planned(3)])
+
+    const specs = regenerateSpecs(p, [])
+
+    expect(specs.map((s) => s.state)).toEqual(['locked', 'open', 'leftover', 'open'])
+    expect(specs[2]).toEqual({ state: 'leftover', source_index: 0 })
   })
 
-  it('never turns a locked day into leftovers', () => {
-    expect(leftoverOffer(plan([planned(0), planned(1)]), 0, [1]).target).toBeNull()
+  it('re-rolls the cook day again once its leftover day is removed', () => {
+    const p = plan([planned(0), planned(1), planned(2)])
+
+    expect(regenerateSpecs(p, []).map((s) => s.state)).toEqual(['open', 'open', 'open'])
   })
 
-  it('never turns a cooked day into leftovers', () => {
-    const done: MealPlanDay = { ...planned(1), state: 'done' } as unknown as MealPlanDay
-    expect(leftoverOffer(plan([planned(0), done]), 0, []).target).toBeNull()
-  })
+  it('still leaves a locked day alone', () => {
+    const p = plan([planned(0), planned(1), planned(2)])
 
-  it('offers a third day after one leftover, and then says the cook is full', () => {
-    const p = plan([planned(0), leftover(1, 0), planned(2), planned(3)])
-    expect(leftoverOffer(p, 0, []).target).toBe(2)
-    const full = plan([planned(0), leftover(1, 0), leftover(2, 0), planned(3)])
-    const offer = leftoverOffer(full, 0, [])
-    expect(offer.target).toBeNull()
-    expect(offer.reason).toContain('at most 3 days')
-  })
-
-  it('has no offer on the last day, an off day, or a leftover day', () => {
-    const p = plan([planned(0), leftover(1, 0)])
-    expect(leftoverOffer(p, 1, []).target).toBeNull()
-    expect(leftoverOffer(plan([planned(0)]), 0, []).target).toBeNull()
+    expect(regenerateSpecs(p, [1]).map((s) => s.state)).toEqual(['open', 'locked', 'open'])
   })
 })
 
@@ -82,6 +81,20 @@ describe('specs around leftovers', () => {
     ])
   })
 
+  it('names the day the user chose, not the next one, with the day between kept as it is', () => {
+    expect(leftoverSpecs(p, 0, 2)).toEqual([
+      { state: 'locked', recipe_id: 'r0', recipe_name: 'Recipe 0' },
+      { state: 'locked', recipe_id: 'r1', recipe_name: 'Recipe 1' },
+      { state: 'leftover', source_index: 0 },
+    ])
+  })
+
+  it('removing the cook day leaves the leftover day for the server to turn into a cook day', () => {
+    const paired = plan([planned(0), planned(1), leftover(2, 0)])
+
+    expect(removeSpecs(paired, 0).map((s) => s.state)).toEqual(['off', 'locked', 'leftover'])
+  })
+
   it('keeps a leftover day as leftovers when the plan is re-checked', () => {
     expect(refreshSpecs(plan([planned(0), leftover(1, 0)]))[1]).toEqual({
       state: 'leftover',
@@ -93,6 +106,11 @@ describe('specs around leftovers', () => {
     const p2 = plan([planned(0), leftover(1, 0)])
     // the page does this with the same specs a swap uses: that day open, the rest kept
     expect(p2.days[1]?.state).toBe('leftover')
+  })
+
+  it('drops a leftover day however far it is from the cook day that needs shopping', () => {
+    const far = plan([planned(0, { can_cook: false }), planned(1), leftover(2, 0)])
+    expect(cookableOnlySpecs(far).map((s) => s.state)).toEqual(['off', 'locked', 'off'])
   })
 
   it('drops the leftover days of a day that needs shopping when only the cookable days are kept', () => {

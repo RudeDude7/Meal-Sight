@@ -25,6 +25,7 @@ from mealsight.pantry._datetime_utils import parse_sqlite_timestamp
 from mealsight.pantry.edit import PantryEditError
 from mealsight.pantry.grocery import get_grocery_list, list_write_lock
 from mealsight.pantry.grocery_edit import _all_items, _write
+from mealsight.pantry.grocery_retention import prune_replaced_lists
 from mealsight.pantry.models import (
     GroceryList,
     GroceryListItem,
@@ -50,6 +51,7 @@ async def get_kept(pantry_db: Database | None = None) -> KeptRecommendation | No
 
 async def _new_list(db: Database) -> GroceryList:
     list_id = await db.execute("INSERT INTO grocery_lists (status, items) VALUES ('active', '[]')")
+    await prune_replaced_lists(db)
     row = await db.fetch_one("SELECT created_at FROM grocery_lists WHERE id = ?", (list_id,))
     if row is None:
         raise RuntimeError("grocery_lists row vanished immediately after insert")

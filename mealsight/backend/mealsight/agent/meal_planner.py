@@ -34,6 +34,7 @@ import hashlib
 import re
 import time
 import uuid
+from collections.abc import Collection
 from datetime import date, timedelta
 from typing import Any
 
@@ -57,7 +58,7 @@ from mealsight.planning import (
     PlanDaySpec,
     build_schedule,
 )
-from mealsight.planning.leftovers import resolve_leftovers
+from mealsight.planning.leftovers import leftover_options, no_options_reason, resolve_leftovers
 from mealsight.planning.skip_days import skip_evidence
 from mealsight.planning.variety import Seen, Sighting, variety_scores
 from mealsight.planning.week_nutrition import EatingDay, summarize_week
@@ -733,6 +734,7 @@ async def generate_meal_plan(
     today: date | None = None,
     allow_partial: bool = False,
     recently_planned: dict[str, date] | None = None,
+    pinned_days: Collection[int] | None = None,
 ) -> dict[str, Any]:
     """Runs one full multi-day meal plan end to end, or re-plans the open days of an existing one.
 
@@ -778,7 +780,8 @@ async def generate_meal_plan(
     for index, spec in enumerate(specs):
         if spec.state in ("locked", "done") and not spec.recipe_id:
             raise ValueError(f"day {index + 1} is {spec.state} but names no recipe.")
-    leftover_plan = resolve_leftovers(specs)
+    pinned = frozenset(pinned_days or ())
+    leftover_plan = resolve_leftovers(specs, pinned)
     specs = leftover_plan.specs
     leftover_of = {i: src for src, idxs in leftover_plan.sources.items() for i in idxs}
 
@@ -1116,6 +1119,20 @@ async def generate_meal_plan(
                     )
                 )
         planned = [d for d in plan_days if d["state"] == "planned"]
+        # Which later days may become each cook day's leftovers: the same rule that refuses a bad request.
+        for plan_day in planned:
+            source = plan_day["day_index"]
+            plan_day["leftover_options"] = [
+                {
+                    "day_index": target,
+                    "date": plan_days[target]["date"],
+                    "replaces": plan_days[target].get("recipe_name")
+                    if plan_days[target]["state"] == "planned"
+                    else None,
+                }
+                for target in leftover_options(specs, source, pinned)
+            ]
+            plan_day["leftover_reason"] = no_options_reason(specs, source, pinned)
 
         grocery_list = None
         if missing_by_recipe:

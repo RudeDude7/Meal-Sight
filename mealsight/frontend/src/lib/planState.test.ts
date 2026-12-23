@@ -15,6 +15,7 @@ import {
   swapSpecs,
   planReadiness,
 } from '@/lib/planState'
+import { describeReconcile } from '@/lib/planState'
 import { settingsFromProfile } from '@/lib/planSettings'
 import { EMPTY_PROFILE } from '@/lib/browserProfile'
 import type { MealPlanDay, MealPlanResult, PlannedDay } from '@/types/mealPlan'
@@ -376,5 +377,40 @@ describe('planReadiness', () => {
       unlock,
     })
     expect(planReadiness(differs).unlock).toBeUndefined()
+  })
+})
+
+describe('describeReconcile', () => {
+  const none = { removed: [], kept_bought: [], in_pantry: [], added: [] }
+
+  it('names the count and the items removed, and says they were unbought and unneeded', () => {
+    expect(describeReconcile({ ...none, removed: ['fig', 'kiwi'] })).toBe(
+      'Grocery list updated: 2 items nobody had bought and the plan no longer needs were removed (fig, kiwi).',
+    )
+  })
+
+  it('says a bought item is kept and marked, and what is already in the pantry stays there', () => {
+    const text = describeReconcile({ ...none, kept_bought: ['pear'], in_pantry: ['plum'] })
+
+    expect(text).toContain(
+      '1 item you had ticked as bought is kept and marked as no longer in the plan (pear)',
+    )
+    expect(text).toContain('1 item already in your pantry stays there (plum)')
+  })
+
+  it('names what is newly needed', () => {
+    expect(describeReconcile({ ...none, added: ['kiwi'] })).toContain(
+      '1 item newly needed was added and marked new (kiwi)',
+    )
+  })
+
+  it('says a bought line the plan now needs more of is marked to check', () => {
+    expect(describeReconcile({ ...none, increased: ['flour'] })).toContain(
+      '1 item you had ticked as bought is now needed in a larger quantity, so it is marked to check (flour)',
+    )
+  })
+
+  it('says so when nothing needed to change', () => {
+    expect(describeReconcile(none)).toBe('Grocery list updated. Nothing on it needed to change.')
   })
 })

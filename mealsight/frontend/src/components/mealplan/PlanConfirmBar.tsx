@@ -5,6 +5,8 @@ import { Stamp } from '@/components/primitives/Stamp'
 import { Ticket } from '@/components/primitives/Ticket'
 import { PLAN_SHARED_LINE } from '@/lib/browserProfile'
 import { formatDay } from '@/lib/planDates'
+import { describeReconcile } from '@/lib/planState'
+import type { ReconcileSummary } from '@/types/pantry'
 
 /** What an earlier confirmed plan contains, shown while a draft is being worked on beside it. */
 export interface ActivePlanSummary {
@@ -32,6 +34,14 @@ interface PlanConfirmBarProps {
   onKeep: () => void
   /** The Grocery list could not be updated, or another plan replaced it. */
   problem: { text: string; action: string; onAction: () => void } | null
+  /** Confirmed plan only: the plan has changed since the Grocery list was last updated from it. */
+  pending?: boolean
+  onUpdateList?: () => void
+  /** Confirmed plan only: the per-day controls are showing. The plan stays confirmed either way. */
+  editing?: boolean
+  onToggleEdit?: () => void
+  /** What the last update of the Grocery list did to it (confirmed plans). */
+  lastUpdate?: ReconcileSummary | null
 }
 
 /**
@@ -51,6 +61,11 @@ export function PlanConfirmBar({
   onReplace,
   onKeep,
   problem,
+  pending = false,
+  onUpdateList,
+  editing = false,
+  onToggleEdit,
+  lastUpdate = null,
 }: PlanConfirmBarProps) {
   return (
     <Ticket padding="compact">
@@ -70,6 +85,16 @@ export function PlanConfirmBar({
           </>
         )}
 
+        {status === 'confirmed' && onToggleEdit && (
+          <Button
+            variant={editing ? 'primary' : 'secondary'}
+            onClick={onToggleEdit}
+            disabled={busy}
+          >
+            {editing ? 'Done editing' : 'Edit plan'}
+          </Button>
+        )}
+
         {status !== 'draft' && (
           <p className="text-body-lg text-ink-900" data-testid="plan-list-line">
             {status === 'past'
@@ -87,6 +112,28 @@ export function PlanConfirmBar({
           </p>
         )}
       </div>
+
+      {status === 'confirmed' && pending && onUpdateList && (
+        <div
+          className="mt-3 flex flex-wrap items-center gap-3"
+          role="status"
+          data-testid="pending-changes"
+        >
+          <Stamp signal="info">changes pending</Stamp>
+          <p className="text-body-lg text-ink-900">
+            This plan has changed since the Grocery list was last updated from it.
+          </p>
+          <Button variant="secondary" onClick={onUpdateList} disabled={busy || confirming}>
+            Update the Grocery list
+          </Button>
+        </div>
+      )}
+
+      {status === 'confirmed' && lastUpdate && !pending && (
+        <p className="mt-3 text-body-lg text-ink-900" role="status" data-testid="reconcile-summary">
+          {describeReconcile(lastUpdate)}
+        </p>
+      )}
 
       {otherActive && (
         <div className="mt-3 flex flex-wrap items-center gap-3" data-testid="other-active">

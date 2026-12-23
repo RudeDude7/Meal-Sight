@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 
+import { loadStoredPlan } from '@/lib/planState'
 import { shoppableSections } from '@/lib/assumedAvailable'
 import { ApiError } from '@/api/client'
 import { finishKept } from '@/api/kept'
@@ -383,7 +384,12 @@ export function GroceryList() {
     <section className="rounded-sm bg-paper-raised p-8">
       <h1 className="text-title text-ink-900">Grocery List</h1>
 
-      {list.plan && <PlanHeader plan={list.plan} />}
+      {list.plan && (
+        <PlanHeader
+          plan={list.plan}
+          held={loadStoredPlan('active')?.confirmed?.planId === list.plan.plan_id}
+        />
+      )}
       {kept.status?.kept && (
         <div className="mt-6">
           <KeptCard
@@ -589,25 +595,39 @@ function UndoBar({ undo, busy, onUndo }: { undo: Undo; busy: boolean; onUndo: ()
 }
 
 /** Says the list is a meal plan's, which plan, and that the list is shared (the Profile page's own limitation). */
-function PlanHeader({ plan }: { plan: NonNullable<GroceryListType['plan']> }) {
+function PlanHeader({
+  plan,
+  held,
+}: {
+  plan: NonNullable<GroceryListType['plan']>
+  /** This browser still holds the confirmed plan the list came from. */
+  held: boolean
+}) {
   const past = daysBetween(todayIn(clientTimezone()), plan.end_date) < 0
   return (
     <div className="mt-6" data-testid="grocery-plan-header">
       <Ticket padding="compact">
         <div className="flex flex-wrap items-center gap-3">
-          <Stamp signal={past ? 'info' : 'positive'}>{past ? 'past plan' : 'meal plan'}</Stamp>
+          <Stamp signal={past || !held ? 'info' : 'positive'}>
+            {past ? 'past plan' : held ? 'meal plan' : 'previous plan'}
+          </Stamp>
           <p className="text-body-lg text-ink-900">
-            From your meal plan, {formatDay(plan.start_date)} to {formatDay(plan.end_date)} (
-            {plan.day_count} day{plan.day_count === 1 ? '' : 's'}).{' '}
-            <Link to="/meal-plan" className="underline hover:text-ink-600">
-              Open the plan
-            </Link>
+            {held ? 'From your meal plan' : 'From a previous meal plan'},{' '}
+            {formatDay(plan.start_date)} to {formatDay(plan.end_date)} ({plan.day_count} day
+            {plan.day_count === 1 ? '' : 's'}).{' '}
+            {held && (
+              <Link to="/meal-plan" className="underline hover:text-ink-600">
+                Open the plan
+              </Link>
+            )}
           </p>
         </div>
         <p className="mt-2 text-label text-steel-400">
-          {past
-            ? 'The plan is over. This list stays until you confirm another plan. '
-            : 'Changes to the plan update this list; your ticks are kept. '}
+          {!held
+            ? 'This browser no longer has that plan, so changes to it will not reach this list. The list is still yours to use and edit. '
+            : past
+              ? 'The plan is over. This list stays until you confirm another plan. '
+              : 'Changes to the plan update this list when you accept them; your ticks are kept. '}
           {PLAN_SHARED_LINE}
         </p>
       </Ticket>

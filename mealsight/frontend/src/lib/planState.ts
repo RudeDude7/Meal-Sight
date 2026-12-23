@@ -2,7 +2,7 @@ import { addDays, daysBetween, formatDay, isIsoDate } from '@/lib/planDates'
 import { shoppableSections } from '@/lib/assumedAvailable'
 import type { PlanSettings } from '@/lib/planSettings'
 import type { MealPlanDay, MealPlanResult, PlanDaySpec, Readiness, RunsOut } from '@/types/mealPlan'
-import type { GroceryList } from '@/types/pantry'
+import type { GroceryList, ReconcileSummary } from '@/types/pantry'
 
 /** The plan being worked on and not yet confirmed (a draft). */
 export const PLAN_STORAGE_KEY = 'mealsight.mealplan.v1'
@@ -17,6 +17,12 @@ const slotKey = (slot: PlanSlot): string =>
 export interface ConfirmedInfo {
   planId: string
   confirmedAt: string
+  /**
+   * A short fingerprint (planListHash) of the shopping list the Grocery page was last sent. The plan on screen can
+   * differ from it: that difference is the pending change the banner offers to send. Absent on a plan confirmed
+   * before this existed, which is read as in step.
+   */
+  syncedHash?: string
 }
 
 /**
@@ -120,6 +126,9 @@ export function sanitizeStoredPlan(value: unknown): StoredPlan | null {
           confirmed: {
             planId: value.confirmed.planId,
             confirmedAt: value.confirmed.confirmedAt,
+            ...(typeof value.confirmed.syncedHash === 'string'
+              ? { syncedHash: value.confirmed.syncedHash }
+              : {}),
           },
         }
       : {}),
@@ -195,11 +204,21 @@ export const addBackSpecs = (plan: MealPlanResult, index: number): PlanDaySpec[]
 /** Keep nothing open at all: the plan is only re-evaluated against the pantry as it is now. */
 export const refreshSpecs = (plan: MealPlanResult): PlanDaySpec[] => specsFor(plan)
 
-/** Re-choose every day the user has not locked (off days stay off, and so do removed-recipe days). */
+/**
+ * Re-choose every day the user has not locked (off days stay off, and so do removed-recipe days). A cook day with
+ * leftovers is one pairing with the day that eats them: re-rolling half of it would leave the leftover day eating
+ * a dish nobody chose, so a pairing is held as it is. To re-roll it, the user removes the leftover day first.
+ */
 export function regenerateSpecs(plan: MealPlanResult, locks: number[]): PlanDaySpec[] {
   const pinned = new Set(locks)
+  const cooksForLeftovers = new Set(
+    plan.days.flatMap((d) => (d.state === 'leftover' ? [d.source_index] : [])),
+  )
   const open = plan.days
-    .filter((d) => d.state === 'planned' && !pinned.has(d.day_index))
+    .filter(
+      (d) =>
+        d.state === 'planned' && !pinned.has(d.day_index) && !cooksForLeftovers.has(d.day_index),
+    )
     .map((d) => d.day_index)
   return specsFor(plan, { open })
 }
@@ -429,38 +448,8 @@ export function rememberPlan(plan: MealPlanResult, today: string): void {
 
 // ---- leftovers: cook once, eat twice -----------------------------------------------------------------------
 
-/** Mirrors mealsight.planning.leftovers: one cook covers at most this many leftover days, within this many days. */
-export const MAX_LEFTOVER_DAYS = 2
-export const MAX_LEFTOVER_GAP = 3
-
-export interface LeftoverOffer {
-  /** The day that would become leftovers, or null when none can. */
-  target: number | null
-  /** Why not, in words, when it is worth saying (the cook already covers as many days as it can). */
-  reason: string | null
-}
-
-/**
- * Can this planned day cover another day's meal, and which day would that be? The day right after it (and after any
- * leftovers it already covers), and only a day the user has not settled: a cooked or locked day is never turned into
- * leftovers behind their back.
- */
-export function leftoverOffer(plan: MealPlanResult, index: number, locks: number[]): LeftoverOffer {
-  const source = plan.days[index]
-  if (!source || source.state !== 'planned') return { target: null, reason: null }
-  const have = plan.days.filter((d) => d.state === 'leftover' && d.source_index === index).length
-  if (have >= MAX_LEFTOVER_DAYS)
-    return { target: null, reason: `One cook covers at most ${MAX_LEFTOVER_DAYS + 1} days.` }
-  const next = plan.days[index + have + 1]
-  if (!next) return { target: null, reason: 'No later day in this plan.' }
-  if (next.day_index - index > MAX_LEFTOVER_GAP)
-    return { target: null, reason: 'Too long after the cook.' }
-  const free =
-    next.state === 'off' ||
-    next.state === 'unfilled' ||
-    (next.state === 'planned' && !locks.includes(next.day_index))
-  return free ? { target: next.day_index, reason: null } : { target: null, reason: null }
-}
+// Which days may become leftovers is the SERVER's rule (mealsight/planning/leftovers.py), delivered with every plan as
+// each cook day's `leftover_options`. Nothing here restates it: the page reads the list and shows it.
 
 /** The plan with `target` turned into leftovers of `source`, every other day kept as it is. */
 export function leftoverSpecs(plan: MealPlanResult, source: number, target: number): PlanDaySpec[] {
@@ -500,6 +489,54 @@ export function planListSignature(plan: MealPlanResult): string {
       s.items.map((i) => [i.name, i.quantity_text ?? i.quantities, i.needed_on ?? []]),
     ),
   ])
+}
+
+const items = (n: number): string => `${n} item${n === 1 ? '' : 's'}`
+
+/**
+ * What updating the Grocery list from a changed plan did, in a sentence a person can check against the list:
+ * the count of what was removed and which, what was kept because it was bought, what is already in the pantry
+ * and stays there, and what is new.
+ */
+export function describeReconcile(summary: ReconcileSummary): string {
+  const parts: string[] = []
+  if (summary.removed.length > 0)
+    parts.push(
+      `${items(summary.removed.length)} nobody had bought and the plan no longer needs ${summary.removed.length === 1 ? 'was' : 'were'} removed (${summary.removed.join(', ')})`,
+    )
+  if (summary.kept_bought.length > 0)
+    parts.push(
+      `${items(summary.kept_bought.length)} you had ticked as bought ${summary.kept_bought.length === 1 ? 'is' : 'are'} kept and marked as no longer in the plan (${summary.kept_bought.join(', ')})`,
+    )
+  const more = summary.increased ?? []
+  if (more.length > 0)
+    parts.push(
+      `${items(more.length)} you had ticked as bought ${more.length === 1 ? 'is' : 'are'} now needed in a larger quantity, so ${more.length === 1 ? 'it is' : 'they are'} marked to check (${more.join(', ')})`,
+    )
+  if (summary.in_pantry.length > 0)
+    parts.push(
+      `${items(summary.in_pantry.length)} already in your pantry stay${summary.in_pantry.length === 1 ? 's' : ''} there (${summary.in_pantry.join(', ')})`,
+    )
+  if (summary.added.length > 0)
+    parts.push(
+      `${items(summary.added.length)} newly needed ${summary.added.length === 1 ? 'was' : 'were'} added and marked new (${summary.added.join(', ')})`,
+    )
+  if (parts.length === 0) return 'Grocery list updated. Nothing on it needed to change.'
+  const sentence = parts.join('; ')
+  return `Grocery list updated: ${sentence.charAt(0).toLowerCase()}${sentence.slice(1)}.`.replace(
+    'updated: ',
+    'updated: ',
+  )
+}
+
+/** planListSignature, shortened to something small enough to keep beside the plan (FNV-1a, 32 bits). */
+export function planListHash(plan: MealPlanResult): string {
+  let hash = 0x811c9dc5
+  for (const char of planListSignature(plan)) {
+    hash ^= char.codePointAt(0) ?? 0
+    hash = Math.imul(hash, 0x01000193) >>> 0
+  }
+  return hash.toString(16).padStart(8, '0')
 }
 
 /** What the replace prompt says is already on the Grocery list, in a sentence. */

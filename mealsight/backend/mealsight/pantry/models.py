@@ -255,6 +255,14 @@ class GroceryListItem(BaseModel):
     # Put on the list by keeping a recommendation: it stays through plan changes until that recommendation
     # is cooked or dropped (see mealsight.pantry.grocery_kept).
     for_kept: bool = False
+    # Ticked as bought, then the confirmed plan changed and no longer needs it. It stays, ticked, so nothing
+    # the user said they bought silently vanishes (see mealsight.pantry.grocery.reconcile_plan_list).
+    dropped_from_plan: bool = False
+    # Ticked as bought, and the plan now needs MORE of it than it did. The tick is kept (it was bought); this
+    # says so, so the user checks they have enough. Cleared when they tick or untick the line again.
+    quantity_increased: bool = False
+    # Put on the list by a change to the confirmed plan, after it was confirmed.
+    new_since_confirm: bool = False
 
     @computed_field  # type: ignore[prop-decorator]
     @property
@@ -262,6 +270,24 @@ class GroceryListItem(BaseModel):
         """Water and ice: kept in the data, not shown as something to buy (matching.assumed_available).
         A line the user typed themselves is theirs and is never tagged."""
         return not self.manual and is_assumed_available(self.name)
+
+
+class ReconcileSummary(BaseModel):
+    """What updating a confirmed plan's list did to it, by name, so the page can say so. Made when the list is
+    updated; never stored."""
+
+    model_config = ConfigDict(frozen=True)
+
+    # Neither bought nor needed any more: taken off the list.
+    removed: list[str] = Field(default_factory=list)
+    # Ticked as bought but no longer in the plan: kept on the list, marked.
+    kept_bought: list[str] = Field(default_factory=list)
+    # Already added to the pantry and no longer in the plan: the pantry keeps them; their list line goes.
+    in_pantry: list[str] = Field(default_factory=list)
+    # Newly needed: added, marked as new since the plan was confirmed.
+    added: list[str] = Field(default_factory=list)
+    # Ticked as bought and now needed in a larger quantity: kept ticked, marked.
+    increased: list[str] = Field(default_factory=list)
 
 
 class GroceryListSection(BaseModel):
@@ -301,6 +327,8 @@ class GroceryList(BaseModel):
     sections: list[GroceryListSection]
     # Set when the list was made from a confirmed meal plan; None for a list a recommendation made.
     plan: GroceryPlanInfo | None = None
+    # Present only on the answer to updating a confirmed plan's list: what that update changed.
+    reconcile: ReconcileSummary | None = None
 
 
 WasteReason = Literal["expired", "spoiled", "didn_t_like", "too_much"]

@@ -3,7 +3,7 @@ import { createRoot } from 'react-dom/client'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
 import { PlanDayCard } from '@/components/mealplan/PlanDayCard'
-import type { MealPlanDay, PlannedDay } from '@/types/mealPlan'
+import type { LeftoverOption, MealPlanDay, PlannedDay } from '@/types/mealPlan'
 
 ;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
 
@@ -152,15 +152,18 @@ describe('leftovers', () => {
     expect(onAddBack).toHaveBeenCalledOnce()
   })
 
-  it('tells the source day how many servings it cooks and for which days, and offers the control', () => {
-    const onAddLeftover = vi.fn()
+  function renderSource(
+    options: LeftoverOption[],
+    onChoose = vi.fn(),
+    extra: Partial<PlannedDay> = {},
+  ) {
     const host = document.createElement('div')
     document.body.append(host)
     hosts.push(host)
     act(() =>
       createRoot(host).render(
         <PlanDayCard
-          day={{ ...base, servings: 4, portions: 2, leftover_days: ['2026-12-15'] }}
+          day={{ ...base, servings: 4, portions: 2, leftover_days: ['2026-12-17'], ...extra }}
           locked={false}
           past={false}
           busy={false}
@@ -171,19 +174,197 @@ describe('leftovers', () => {
           onPick={vi.fn()}
           onRemove={vi.fn()}
           onAddBack={vi.fn()}
-          onAddLeftover={onAddLeftover}
+          leftoverOptions={options}
+          onChooseLeftover={onChoose}
           onCooked={vi.fn()}
           idempotencyKey="k"
         />,
       ),
     )
+    return host
+  }
+  const click = (host: HTMLElement, text: string): void =>
+    act(() => [...host.querySelectorAll('button')].find((b) => b.textContent === text)?.click())
+
+  it('tells the source day how many servings it cooks and for which day', () => {
+    const host = renderSource([])
+
     expect(host.querySelector('[data-testid="leftover-source"]')?.textContent).toContain(
-      'Cook 4 servings: also eaten Tue Dec 15',
+      'Cook 4 servings: also eaten Thu Dec 17',
     )
-    const button = [...host.querySelectorAll('button')].find(
-      (b) => b.textContent === 'Eat it another day',
+  })
+
+  it('lists the days the server offers and lets the user pick one that is not the next day', () => {
+    const onChoose = vi.fn()
+    const host = renderSource(
+      [
+        { day_index: 2, date: '2026-12-16', replaces: null },
+        { day_index: 3, date: '2026-12-17', replaces: null },
+      ],
+      onChoose,
     )
-    act(() => button?.click())
-    expect(onAddLeftover).toHaveBeenCalledOnce()
+
+    click(host, 'Eat it another day')
+    const rows = [...host.querySelectorAll('[data-testid="leftover-picker"] li')]
+    expect(rows.map((r) => r.textContent)).toEqual([
+      expect.stringContaining('Wed Dec 16'),
+      expect.stringContaining('Thu Dec 17'),
+    ])
+    act(() => rows[1]?.querySelector('button')?.click())
+
+    expect(onChoose).toHaveBeenCalledWith(3)
+  })
+
+  it('asks before replacing a day that already has a recipe, and does nothing if refused', () => {
+    const onChoose = vi.fn()
+    const host = renderSource(
+      [{ day_index: 3, date: '2026-12-17', replaces: 'Shakshuka' }],
+      onChoose,
+    )
+
+    click(host, 'Eat it another day')
+    expect(host.textContent).toContain('replaces Shakshuka')
+    click(host, 'Eat leftovers')
+    expect(onChoose).not.toHaveBeenCalled()
+    expect(host.querySelector('[data-testid="leftover-confirm"]')?.textContent).toContain(
+      'Thu Dec 17 already has Shakshuka. Replace it with leftovers of Pierogi?',
+    )
+
+    click(host, 'Keep it')
+    expect(onChoose).not.toHaveBeenCalled()
+    click(host, 'Eat leftovers')
+    click(host, 'Replace it')
+    expect(onChoose).toHaveBeenCalledTimes(1)
+    expect(onChoose).toHaveBeenCalledWith(3)
+  })
+
+  it('offers no control when the server offers no day, and says why', () => {
+    const host = renderSource([], vi.fn(), { leftover_days: [] })
+
+    expect(
+      [...host.querySelectorAll('button')].some((b) =>
+        /eat twice|another day/i.test(b.textContent ?? ''),
+      ),
+    ).toBe(false)
+  })
+})
+
+describe('a settled plan (confirmed, not being edited)', () => {
+  function card(day: MealPlanDay, settled: boolean, locked = true): HTMLElement {
+    const host = document.createElement('div')
+    document.body.append(host)
+    hosts.push(host)
+    act(() =>
+      createRoot(host).render(
+        <PlanDayCard
+          day={day}
+          locked={locked}
+          settled={settled}
+          past={false}
+          busy={false}
+          swapping={false}
+          error={null}
+          onToggleLock={vi.fn()}
+          loadOptions={vi.fn()}
+          onPick={vi.fn()}
+          onRemove={vi.fn()}
+          onAddBack={vi.fn()}
+          leftoverOptions={[{ day_index: 2, date: '2026-12-16', replaces: null }]}
+          onChooseLeftover={vi.fn()}
+          onCooked={vi.fn()}
+          idempotencyKey="k"
+        />,
+      ),
+    )
+    return host
+  }
+  const labels = (host: HTMLElement): string[] =>
+    [...host.querySelectorAll('button')].map((b) => b.textContent?.trim() ?? '')
+  const OFF = { state: 'off', day_index: 1, date: '2026-12-15', locked: false } as MealPlanDay
+  const LEFT = {
+    state: 'leftover',
+    day_index: 2,
+    date: '2026-12-16',
+    locked: false,
+    source_index: 0,
+    source_date: '2026-12-14',
+    recipe_id: 'r1',
+    recipe_name: 'Pierogi',
+    cuisine: null,
+    servings: 2,
+  } as MealPlanDay
+  const UNFILLED = {
+    state: 'unfilled',
+    day_index: 3,
+    date: '2026-12-17',
+    locked: false,
+    reason: 'nothing fits',
+  } as MealPlanDay
+
+  it('a planned day keeps Cook and loses lock, swap, remove, the lock mark and the leftover control', () => {
+    const settled = card({ ...base, skip_suggested: 'You never cook on a Tuesday.' }, true)
+
+    expect(labels(settled)).toEqual(['Cook'])
+    expect(settled.textContent).not.toContain('locked')
+    expect(settled.querySelector('[data-testid="skip-offer"]')).toBeNull()
+  })
+
+  it('the same day, not settled, has them all', () => {
+    const editing = card(base, false)
+
+    expect(labels(editing)).toEqual(
+      expect.arrayContaining(['Cook', 'Unlock', 'Swap', 'Remove', 'Cook once, eat twice']),
+    )
+    expect(editing.textContent).toContain('locked')
+  })
+
+  it('an off day, a leftover day and an unfilled day have no button of their own', () => {
+    expect(labels(card(OFF, true))).toEqual([])
+    expect(labels(card(LEFT, true))).toEqual([])
+    expect(labels(card(UNFILLED, true))).toEqual([])
+    expect(labels(card(OFF, false))).toEqual(['Add a meal back'])
+    expect(labels(card(LEFT, false))).toEqual(['Cook this day instead'])
+  })
+
+  it('what was open on a card is closed when the plan settles again', () => {
+    const host = document.createElement('div')
+    document.body.append(host)
+    hosts.push(host)
+    const root = createRoot(host)
+    const render = (settled: boolean): void =>
+      act(() =>
+        root.render(
+          <PlanDayCard
+            day={base}
+            locked={false}
+            settled={settled}
+            past={false}
+            busy={false}
+            swapping={false}
+            error={null}
+            onToggleLock={vi.fn()}
+            loadOptions={vi.fn()}
+            onPick={vi.fn()}
+            onRemove={vi.fn()}
+            onAddBack={vi.fn()}
+            leftoverOptions={[{ day_index: 2, date: '2026-12-16', replaces: 'Shakshuka' }]}
+            onChooseLeftover={vi.fn()}
+            onCooked={vi.fn()}
+            idempotencyKey="k"
+          />,
+        ),
+      )
+    render(false)
+    act(() =>
+      [...host.querySelectorAll('button')]
+        .find((b) => b.textContent === 'Cook once, eat twice')
+        ?.click(),
+    )
+    expect(host.querySelector('[data-testid="leftover-picker"]')).not.toBeNull()
+
+    render(true)
+    render(false)
+
+    expect(host.querySelector('[data-testid="leftover-picker"]')).toBeNull()
   })
 })

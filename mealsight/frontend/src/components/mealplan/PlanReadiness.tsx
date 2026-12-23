@@ -50,7 +50,9 @@ export function PlanReadiness({
   ]
   // Days that only run out (the pantry has every ingredient at the start) are not unlocked by an ingredient.
   const runsOutDays = new Set(
-    plan.days.filter((d) => (d.runs_out ?? []).length > 0).map((d) => d.day_index),
+    plan.days.flatMap((d) =>
+      d.state === 'planned' && (d.runs_out ?? []).length > 0 ? [d.day_index] : [],
+    ),
   )
   const shortOfIngredients = readiness.needs_shopping_days.some((i) => !runsOutDays.has(i))
   const allFixable = shortOfIngredients ? unlock?.complete === true : true

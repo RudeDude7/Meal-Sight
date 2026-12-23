@@ -8,7 +8,7 @@ import { ApiError } from '@/api/client'
 
 import { ACTIVE_PLAN_STORAGE_KEY } from '@/lib/planState'
 import { GroceryList } from '@/pages/GroceryList'
-import type { GroceryList as GroceryListType, PantryItem } from '@/types/pantry'
+import type { GroceryList as GroceryListType, GroceryListItem, PantryItem } from '@/types/pantry'
 
 ;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
 
@@ -62,6 +62,13 @@ const LIST: GroceryListType = {
       })),
     },
   ],
+}
+
+/** A line of the fixture list, by name: a missing one is the test's mistake, not an `undefined` to carry about. */
+function line(name: string): GroceryListItem {
+  const found = LIST.sections.flatMap((s) => s.items).find((i) => i.name === name)
+  if (!found) throw new Error(`no line ${name} in the fixture list`)
+  return found
 }
 
 let root: Root | undefined
@@ -163,9 +170,7 @@ describe('Grocery page for a confirmed plan', () => {
   it('marks a ticked line the plan now needs more of, keeping the tick', async () => {
     getGroceryList.mockResolvedValue({
       ...LIST,
-      sections: [
-        { section: 'produce', items: [{ ...LIST.sections[0].items[1], quantity_increased: true }] },
-      ],
+      sections: [{ section: 'produce', items: [{ ...line('pear'), quantity_increased: true }] }],
     })
 
     const page = await mount()
@@ -183,8 +188,8 @@ describe('Grocery page for a confirmed plan', () => {
         {
           section: 'produce',
           items: [
-            { ...LIST.sections[0].items[1], dropped_from_plan: true, needed_for: [] },
-            { ...LIST.sections[0].items[0], new_since_confirm: true },
+            { ...line('pear'), dropped_from_plan: true, needed_for: [] },
+            { ...line('leek'), new_since_confirm: true },
           ],
         },
       ],
@@ -688,7 +693,7 @@ describe('adding what was bought to the pantry', () => {
 describe('water and ice', () => {
   it('are in the data but not on the page: not as a line to buy, nor in the count', async () => {
     const water = {
-      ...LIST.sections[0].items[0],
+      ...line('leek'),
       name: 'water',
       quantity_text: '2 cups water',
       checked: false,
@@ -697,7 +702,7 @@ describe('water and ice', () => {
     getGroceryList.mockResolvedValue({
       ...LIST,
       sections: [
-        { section: 'produce', items: [...LIST.sections[0].items, water] },
+        { section: 'produce', items: [...LIST.sections.flatMap((s) => s.items), water] },
         { section: 'other', items: [{ ...water, name: 'ice' }] },
       ],
     })

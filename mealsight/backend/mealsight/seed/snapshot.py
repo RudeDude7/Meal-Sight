@@ -14,6 +14,9 @@ update eval/baseline/baseline.json in the same change):
     uv run python -m mealsight.seed.snapshot export
 
 `resplit` rewrites only each recipe's `steps` (long paragraphs split on sentences); see split_long_step.
+`retag` re-derives only each recipe's `dietary_tags` from its ingredients with mealsight.matching.diet
+(the same rules that enforce the restriction); `retag-db` does the same to the live recipes.db. Neither
+re-fetches anything.
 """
 
 from __future__ import annotations
@@ -129,6 +132,53 @@ def resplit_snapshot(path: Path | None = None) -> dict[str, Any]:
     return {"recipes_changed": len(changed), "changed": changed, "sha256": payload["_meta"]["sha256"]}
 
 
+def _retag_rows(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Re-derives dietary_tags in place for each row; returns what changed (id, name, tags before/after)."""
+    from mealsight.matching.diet import derive_dietary_tags
+
+    changed: list[dict[str, Any]] = []
+    for row in rows:
+        names = [str(i["name"]) for i in json.loads(row["ingredients"])]
+        before = json.loads(row["dietary_tags"] or "[]")
+        after = derive_dietary_tags(names)
+        if sorted(after) != sorted(before):
+            changed.append(
+                {
+                    "id": row["id"],
+                    "name": row["name"].strip(),
+                    "removed": sorted(set(before) - set(after)),
+                    "added": sorted(set(after) - set(before)),
+                }
+            )
+            row["dietary_tags"] = json.dumps(after)
+    return changed
+
+
+def retag_snapshot(path: Path | None = None) -> dict[str, Any]:
+    """Re-derives every recipe's dietary_tags in the committed snapshot and rewrites it with a fresh
+    digest. Only `dietary_tags` changes. Returns the impact."""
+    target = path or snapshot_path()
+    payload = json.loads(target.read_text())
+    rows: list[dict[str, Any]] = payload["recipes"]
+    changed = _retag_rows(rows)
+    payload["_meta"]["sha256"] = digest_rows(rows)
+    target.write_text(json.dumps(payload, indent=1, ensure_ascii=False) + "\n")
+    return {"recipes_changed": len(changed), "changed": changed, "sha256": payload["_meta"]["sha256"]}
+
+
+async def retag_database(db: Database) -> dict[str, Any]:
+    """Re-derives dietary_tags in the live recipes table, writing only the rows whose tags change."""
+    rows = [dict(r) for r in await db.fetch_all("SELECT id, name, dietary_tags, ingredients FROM recipes")]
+    changed = _retag_rows(rows)
+    by_id = {r["id"]: r for r in rows}
+    for entry in changed:
+        await db.execute(
+            "UPDATE recipes SET dietary_tags = ? WHERE id = ?",
+            (by_id[entry["id"]]["dietary_tags"], entry["id"]),
+        )
+    return {"recipes_changed": len(changed), "changed": changed}
+
+
 async def _main(action: str) -> int:
     db = get_recipe_db()
     try:
@@ -136,6 +186,9 @@ async def _main(action: str) -> int:
         if action == "export":
             count = await export_snapshot(db)
             print(f"exported {count} recipes to {snapshot_path()}")
+        elif action == "retag-db":
+            impact = await retag_database(db)
+            print(json.dumps({k: v for k, v in impact.items() if k != "changed"}))
         else:
             print(f"loaded {await load_snapshot(db)} recipes")
     finally:
@@ -145,7 +198,7 @@ async def _main(action: str) -> int:
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("action", choices=["export", "load", "dedupe", "resplit"])
+    parser.add_argument("action", choices=["export", "load", "dedupe", "resplit", "retag", "retag-db"])
     action = parser.parse_args().action
     if action == "dedupe":
         impact = dedupe_snapshot()
@@ -153,6 +206,10 @@ def main() -> int:
         return 0
     if action == "resplit":
         impact = resplit_snapshot()
+        print(json.dumps({k: v for k, v in impact.items() if k != "changed"}))
+        return 0
+    if action == "retag":
+        impact = retag_snapshot()
         print(json.dumps({k: v for k, v in impact.items() if k != "changed"}))
         return 0
     return asyncio.run(_main(action))

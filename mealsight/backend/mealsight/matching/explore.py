@@ -16,7 +16,7 @@ Constraints are enforced HERE, not assumed from how the shortlist was built:
   dish is excluded, and the exclusion is reported. Its missing ingredients are never offered.
 - A ticked ingredient that would break a restriction is dropped with a reason, not ignored. For
   restrictions backed by a corpus tag the check is the corpus's own definition
-  (mealsight.seed.recipe_parsing.derive_dietary_tags): an ingredient breaks "vegetarian" exactly when a
+  (mealsight.matching.diet.derive_dietary_tags): an ingredient breaks "vegetarian" exactly when a
   recipe containing it would not have been tagged vegetarian.
 - Restrictions the system cannot check (see mealsight.matching.diet.UNENFORCED) are returned so the
   caller can say so.
@@ -38,6 +38,7 @@ from mealsight.matching.avoid import ingredient_hits as avoid_ingredient_hits
 from mealsight.matching.diet import (
     INGREDIENT_ENFORCED,
     TAG_BACKED,
+    derive_dietary_tags,
     split_restrictions,
     violated_ingredient_restrictions,
 )
@@ -52,7 +53,6 @@ from mealsight.matching.models import MatchResult
 from mealsight.matching.normalize import normalize_ingredient
 from mealsight.matching.synonyms import resolve_canonical
 from mealsight.pantry.sufficiency import Sufficiency, check_sufficiency
-from mealsight.seed.recipe_parsing import derive_dietary_tags
 
 MAX_POOL = 30
 MAX_PANTRY_NAMES = 500

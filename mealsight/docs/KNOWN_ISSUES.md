@@ -4,7 +4,11 @@ Deferred findings from prior verification passes. Each entry below was deliberat
 at the time it was found — recorded here instead of silently left implicit, so the reason it
 was deferred and what a real fix would involve isn't lost.
 
-## 1. `derive_dietary_tags`'s `EGG_TERMS` check uses raw substring matching
+## 1. `derive_dietary_tags`'s `EGG_TERMS` check uses raw substring matching (superseded 2026-12-26)
+
+> **Superseded.** The blocklists this entry describes were deleted. Tags are now derived by
+> `mealsight.matching.diet.derive_dietary_tags` from the same whole-word rules that enforce the restriction, so the
+> substring problem and the drift between two lists no longer exist. The entry is kept for the history.
 
 **Where:** `backend/mealsight/seed/recipe_parsing.py`, `_any_term_matches` / `EGG_TERMS`.
 
@@ -111,7 +115,14 @@ should treat as always available.
 **What a fix would involve:** either mark water `optional` at seeding (and re-derive the Dimension 3 cases that
 mention it), or a short always-available list in the matcher, applied before the missing-line count.
 
-## 5. Some recipes carry wrong dietary tags and implausible cook times
+## 5. Some recipes carry wrong dietary tags and implausible cook times (tags resolved 2026-12-26; cook times open)
+
+> **Tags: resolved 2026-12-26.** 36 recipes lost 45 tags that their ingredients contradicted (fish, oxtail, suet,
+> gelatin and anchovy tagged vegetarian or vegan; pastry, biscuits and pasta tagged gluten-free; feta and creme fraiche
+> tagged dairy-free; hazelnuts spelt "Hazlenuts" tagged nut-free). The seeder's own blocklist was deleted and tags now
+> come from the enforcement lexicon in `mealsight/matching/diet.py`. `tests/test_seed/test_corpus_tags.py` fails if any
+> tag contradicts its ingredients, and Dimension 2 now checks ingredients, not tags. The cook-time half of this entry
+> is still open.
 
 **Where:** `backend/mealsight/seed/recipe_parsing.py` (`derive_dietary_tags`, `estimate_cook_time_minutes`) and the corpus.
 

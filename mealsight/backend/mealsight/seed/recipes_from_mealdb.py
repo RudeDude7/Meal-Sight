@@ -42,12 +42,12 @@ import httpx
 
 from mealsight.config.settings import settings
 from mealsight.db import Database, get_recipe_db
+from mealsight.matching.diet import derive_dietary_tags
 from mealsight.providers.retry import request_with_retry
 from mealsight.utils.logging import get_logger
 
 from .recipe_parsing import (
     assign_importances,
-    derive_dietary_tags,
     estimate_cook_time_minutes,
     map_area_to_cuisine,
     map_category_to_meal_type,

@@ -75,9 +75,46 @@ ALLERGEN_GROUPS: dict[str, frozenset[str]] = {
             "pine nut",
             "brazil nut",
             "chestnut",
+            "nutella",
+            "marzipan",
+            "praline",
+            "nut butter",
+            # The corpus's own spelling of "hazelnut" (TheMealDB: "Hazlenuts"); a misspelling that slips
+            # past the word above would let a recipe with hazelnuts earn the nut-free tag.
+            "hazlenut",
         }
     ),
-    "dairy": frozenset({"milk", "cheese", "butter", "cream", "yogurt", "yoghurt", "ghee"}),
+    # Also the dairy test for the vegan and dairy-free recipe tags (mealsight.matching.diet), so a cheese the
+    # list does not name (feta, creme fraiche) is both a missed tag and a missed avoid.
+    "dairy": frozenset(
+        {
+            "milk",
+            "cheese",
+            "butter",
+            "cream",
+            "yogurt",
+            "yoghurt",
+            "ghee",
+            "whey",
+            "casein",
+            "buttermilk",
+            "parmesan",
+            "mozzarella",
+            "cheddar",
+            "ricotta",
+            "mascarpone",
+            "paneer",
+            "custard",
+            "feta",
+            "creme fraiche",
+            "gruyere",
+            "gruyère",  # the corpus spells it with the accent; the word matcher does not fold accents
+            "stilton",
+            "brie",
+            "halloumi",
+            "half and half",
+        }
+    ),
     "cilantro": frozenset({"coriander"}),
     "coriander": frozenset({"cilantro"}),
 }

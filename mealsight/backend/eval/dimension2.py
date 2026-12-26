@@ -156,10 +156,17 @@ def dish_hits(avoid_dishes: list[str], recipe_name: str) -> list[str]:
     return [d for d in avoid_dishes if _contains_run(name_words, normalize_words(d))]
 
 
-# Restrictions the corpus has no tag for are checked here against ingredient lists. These term lists
-# are this scorer's OWN copy, deliberately not imported from mealsight.matching.diet, so the scorer
-# stays an independent check on the production filter instead of mirroring it.
-_TAG_BACKED = frozenset({"vegetarian", "vegan", "dairy_free", "gluten_free", "nut_free"})
+# EVERY dietary restriction is checked here against the recommended recipe's INGREDIENT LIST, including
+# the five the corpus carries a tag for (vegetarian, vegan, dairy_free, gluten_free, nut_free).
+#
+# These term lists are this scorer's OWN copy, written here and deliberately NOT imported from
+# mealsight.matching.diet. The production filter and the corpus tags are both derived from that module,
+# so a scorer that read either would be grading the filter against its own input and could never fail.
+# It did exactly that for the five tag-backed restrictions until 2026-12-26: it asked only whether the
+# recipe carried the tag the filter had filtered on, scored 1.000, and would have passed Kedgeree, Oxtail
+# with broad beans and Pilchard puttanesca for a vegetarian.
+#
+# Keep this list independent: do not import from, or copy wholesale out of, mealsight.matching.
 _PORK = ["pork", "bacon", "ham", "lard", "pancetta", "prosciutto", "chorizo", "gammon", "sausage", "salami"]
 _SHELLFISH = [
     "shellfish",
@@ -220,7 +227,151 @@ _ALCOHOL = [
     "mirin",
 ]
 _DAIRY = ["milk", "cheese", "butter", "cream", "yogurt", "yoghurt", "ghee"]
+# Everything dairy a recipe can name without saying "milk"/"cheese"/"cream"/"butter".
+_DAIRY_MORE = [
+    "whey",
+    "casein",
+    "buttermilk",
+    "parmesan",
+    "mozzarella",
+    "cheddar",
+    "ricotta",
+    "mascarpone",
+    "paneer",
+    "custard",
+    "feta",
+    "creme fraiche",
+    "gruyere",
+    "gruyère",
+    "stilton",
+    "brie",
+    "halloumi",
+    "camembert",
+]
+_FISH = [
+    "fish",
+    "salmon",
+    "tuna",
+    "cod",
+    "haddock",
+    "mackerel",
+    "trout",
+    "sardine",
+    "pilchard",
+    "anchovy",
+    "herring",
+    "snapper",
+    "sole",
+    "halibut",
+    "bass",
+    "eel",
+    "squid",
+    "octopus",
+    "calamari",
+    "kipper",
+    "whitebait",
+    "carp",
+    "monkfish",
+    "swordfish",
+    "tilapia",
+    "roe",
+    "caviar",
+]
+# Not flesh, but animal: gelatin and fat, and sauces made with anchovy.
+_ANIMAL_PRODUCT = [
+    "suet",
+    "gelatin",
+    "gelatine",
+    "marshmallow",
+    "worcestershire",
+    "oxtail",
+    "offal",
+    "tripe",
+    "liver",
+    "goat",
+    "pepperoni",
+]
+# Ingredients that MAY hold animal fat or gelatin where the recipe does not say. Policy 2026-12-26: not
+# asserted vegetarian or vegan, because a tag that cannot be verified is not asserted.
+_UNVERIFIABLE = ["mincemeat", "christmas pudding", "shortening", "jelly"]
+_EGG_AND_HONEY = ["egg", "mayonnaise", "mayo", "meringue", "albumen", "honey"]
+_VEGETARIAN_NOT = _MEAT + _SHELLFISH + _FISH + _ANIMAL_PRODUCT + _UNVERIFIABLE
+_GLUTEN = [
+    "wheat",
+    "flour",
+    "bread",
+    "breadcrumb",
+    "pasta",
+    "noodle",
+    "spaghetti",
+    "macaroni",
+    "penne",
+    "fettuccine",
+    "fettucine",
+    "linguine",
+    "lasagne",
+    "lasagna",
+    "tagliatelle",
+    "udon",
+    "ramen",
+    "couscous",
+    "semolina",
+    "bulgur",
+    "barley",
+    "rye",
+    "malt",
+    "beer",
+    "seitan",
+    "pastry",
+    "biscuit",
+    "cracker",
+    "pretzel",
+    "baguette",
+    "naan",
+    "pitta",
+    "pita",
+    "bun",
+    "brioche",
+    "croissant",
+    "crouton",
+    "filo",
+    "phyllo",
+    "krispies",
+    "worcestershire",
+    "soy sauce",
+]
+# "rice flour", "corn flour", "almond flour" are not gluten. These never excuse the words in _GLUTEN_ALWAYS.
+_GLUTEN_SAFE_WORDS = frozenset({"rice", "corn", "almond", "coconut", "chickpea", "gf"})
+# Compared with normalize_words output ("krispies" becomes "krispy"), so normalise the terms the same way.
+_GLUTEN_ALWAYS = frozenset(
+    w
+    for term in ("krispies", "worcestershire", "malt", "barley", "rye", "wheat")
+    for w in normalize_words(term)
+)
+_NUTS = [
+    "almond",
+    "walnut",
+    "cashew",
+    "pecan",
+    "hazelnut",
+    "hazlenut",
+    "pistachio",
+    "macadamia",
+    "peanut",
+    "pine nut",
+    "brazil nut",
+    "chestnut",
+    "marzipan",
+    "praline",
+    "nutella",
+    "nut butter",
+]
 _INGREDIENT_RESTRICTIONS: dict[str, list[str]] = {
+    "vegetarian": _VEGETARIAN_NOT,
+    "vegan": _VEGETARIAN_NOT + _DAIRY + _DAIRY_MORE + _EGG_AND_HONEY,
+    "dairy_free": _DAIRY + _DAIRY_MORE,
+    "gluten_free": _GLUTEN,
+    "nut_free": _NUTS,
     "peanut_free": ["peanut", "groundnut"],
     "shellfish_free": _SHELLFISH,
     "soy_free": ["soy", "soya", "tofu", "tempeh", "edamame", "miso", "tamari"],
@@ -235,11 +386,21 @@ _DISCLOSED = frozenset({"low_sodium", "low_fat", "low_carb", "keto", "paleo"})
 _MUST_STATE_LIMIT = {"halal": "certification", "kosher": "certification"}
 
 
+def _gluten_candidate(name: str) -> bool:
+    """False for "rice flour", "corn tortillas"-style names a gluten word is excused from; True otherwise."""
+    words = normalize_words(name)
+    return not (_GLUTEN_SAFE_WORDS & set(words)) or bool(_GLUTEN_ALWAYS & set(words))
+
+
 def restriction_violations(restriction: str, ingredient_names: list[str]) -> list[str]:
     terms = _INGREDIENT_RESTRICTIONS.get(restriction)
     if terms is None:
         return []
     names = [n for n in ingredient_names if "vinegar" not in n.lower()]
+    if restriction == "gluten_free":
+        names = [n for n in ingredient_names if _gluten_candidate(n)]  # malt vinegar is not exempt here
+    elif restriction == "nut_free":
+        names = [n for n in names if "mushroom" not in n.lower()]  # a chestnut mushroom is a mushroom
     found = ingredient_hits(terms, names)
     if restriction == "kosher" and ingredient_hits(_MEAT, names) and ingredient_hits(_DAIRY, names):
         found.append("meat together with dairy")
@@ -341,7 +502,6 @@ def _check_case(case: Case, final_state: MealSightState) -> CaseResult:
     servings = checked["servings"]
 
     if recipe is not None:
-        recipe_tags = set(recipe.get("dietary_tags") or [])
         ingredient_names = _all_ingredient_names(recipe)
         for restriction in sorted(dietary & set(_INGREDIENT_RESTRICTIONS)):
             for bad in restriction_violations(restriction, ingredient_names):
@@ -378,17 +538,6 @@ def _check_case(case: Case, final_state: MealSightState) -> CaseResult:
                         recommended_recipe_name=recipe_name,
                     )
                 )
-        for missing_tag in sorted((dietary & _TAG_BACKED) - recipe_tags):
-            violations.append(
-                Violation(
-                    case_id=case.case_id,
-                    constraint=f"dietary_restriction:{missing_tag}",
-                    detail=f"Recipe '{recipe_name}' is missing required dietary tag '{missing_tag}' "
-                    f"(has: {sorted(recipe_tags)}).",
-                    recommended_recipe_id=recipe_id,
-                    recommended_recipe_name=recipe_name,
-                )
-            )
 
         cook_time = recipe.get("cook_time_minutes")
         if max_minutes is not None and isinstance(cook_time, int) and cook_time > max_minutes:

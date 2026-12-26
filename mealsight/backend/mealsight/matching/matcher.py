@@ -34,7 +34,6 @@ from mealsight.matching.normalize import normalize_ingredient
 from mealsight.matching.specificity import find_full_specificity_match, find_partial_specificity_match
 from mealsight.matching.substitutions import SubstitutionOption, load_substitution_map
 from mealsight.matching.synonyms import load_synonym_map, resolve_canonical
-from mealsight.seed.recipe_parsing import derive_dietary_tags
 
 # Lower rank sorts first — a "minimal" flavor-impact substitute is
 # preferred over "noticeable", which is preferred over "significant".
@@ -63,14 +62,19 @@ def substitute_satisfies_dietary_restrictions(
     """Whether a candidate substitute is safe to offer under every
     requested dietary restriction. Reuses the same rule-based, tested
     derive_dietary_tags logic the seed pipeline uses to tag whole recipes
-    (mealsight.seed.recipe_parsing) rather than duplicating its term
+    (mealsight.matching.diet) rather than duplicating its term
     lists here — a substitute that itself contains dairy fails a
     dairy_free restriction the same way a whole recipe containing dairy
     would fail to earn the dairy_free tag."""
     if not dietary_restrictions:
         return True
     # Imported here: mealsight.matching.diet imports mealsight.perception, which imports this package.
-    from mealsight.matching.diet import INGREDIENT_ENFORCED, TAG_BACKED, ingredient_violations
+    from mealsight.matching.diet import (
+        INGREDIENT_ENFORCED,
+        TAG_BACKED,
+        derive_dietary_tags,
+        ingredient_violations,
+    )
 
     substitute_tags = set(derive_dietary_tags([substitute_name]))
     for restriction in dietary_restrictions:

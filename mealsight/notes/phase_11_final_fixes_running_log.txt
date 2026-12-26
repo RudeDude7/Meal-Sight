@@ -1174,6 +1174,48 @@ Last updated: 2026-12-14 (entries 1-38).
    Confirmed plan and draft are both checked ("draft plan" is named as such).
  - Live (copy of real DB): removing egg named both egg days; kiwi (unused) and no-plan said nothing; bulk delete and Throw out matched. Backend 2501, frontend 417, `npm run check` clean. Not committed.
 
+65. TESTER RUN: FAILURE AND EDGE CASES, NO CODE CHANGED (2026-12-26)
+ - Role: break the app, change nothing. Browser plus live API on scratch copies of the databases; invalid-key runs used env-var overrides on separate scratch
+   backends, so .env was never edited. Nothing committed. All findings below are OPEN.
+ - Worst: (1) a crashed MCP subprocess (recipe_engine) is never restarted; a recommendation "completes" with "No recipes matched even after relaxing..."; /health marks
+   all three servers down when one is; API errors read "ClosedResourceError: ". (2) With that outage, the Meal Plan page shows every day "recipe removed", "0 ingredients
+   to buy", "changes pending"; one click on "Update the Grocery list" cut my scratch list from 18 items to 6 and cleared plan.recipes. (3) A bad Mistral or Groq key
+   degrades per modality (never aborts) but tells the user nothing outside the collapsed "Show steps"; typed "vegetarian" was ignored and carbonara came back; audio-only
+   with failed transcription gets a generic recommendation; a 401 still waits out the 30 s pacing; /health says both providers "up" with invalid keys.
+ - Also: quantity has no upper bound (999999, 1e308; adding 1e308 twice sets the quantity to null); cook accepts servings 999999 into History; non-ASCII letters in an
+   ingredient name are stripped ("cr me br l e"); the rate limiter counts rejected submissions and runs before validation (about 10 bad requests lock out valid ones);
+   after a backend stop the UI says "Nothing is wrong: the free host stops this demo when idle" (false for a crash) and does not recover itself; silent audio is not
+   detected (Whisper "Thank you." is treated as input).
+ - Passed: oversize and wrong-type files, 5,000-character and empty requests, negative/zero/decimal quantities, past and far-future expiry, injection-style names,
+   empty pantry on every page and a recommendation, one-item pantry, cook beyond the pantry (clamps, reports short_by), double cook/confirm/stock/drift accept (idempotent),
+   four racing grocery ticks (all persisted), recipe with no nutrition data ("not enough data"), prompt injection against a vegetarian profile (stayed vegetarian).
+ - Reported: bulk delete runs ONE plan evaluation before and one after the batch per stored plan (not per item); count-plus-measure pairs are never inside one recipe,
+   142 ingredients pair a unitless count in one recipe with weight or volume in another (butter, onion, potato, tomato, carrot, milk, flour, olive oil ...).
+ - Found by the injection test: Pilchard puttanesca (and 6 other recipes) were tagged vegetarian wrongly; see 66.
+ - Could not test: provider 429s and timeouts, real camera and microphone, killing pantry_manager or user_intelligence, two stored plans, Roboflow/OpenWeather keys,
+   the hosted free tier, concurrent users, and an unreproduced stuck "Something went wrong" screen after a restart.
+
+66. DIETARY TAGS CONTRADICTED INGREDIENTS; ONE LEXICON; DIMENSION 2 CHECKS INGREDIENTS (2026-12-26)
+ - Audit: stored tags equalled the seeder's own blocklist output exactly, and that blocklist was narrower than matching/diet.py (no mackerel, haddock, pilchard,
+   snapper, herring, oxtail, suet, pastry, biscuit, penne, feta, creme fraiche). 36 recipes lost 45 tags: fish, oxtail, suet, gelatin (marshmallow) and anchovy
+   (Worcestershire) tagged vegetarian/vegan; 17 gluten-free recipes with pastry, biscuits, pasta, buns, baguette, Rice Krispies; feta and creme fraiche tagged
+   dairy-free; "Hazlenuts" tagged nut-free. Nothing gained a tag.
+ - Policy (written in diet.py): flesh, fish, suet, gelatin, anchovy are excluded; rennet cheese STAYS vegetarian (a decision); mincemeat, Christmas pudding, shortening
+   and jelly REMOVE the tag (unverifiable: a tag we cannot verify is not asserted). Mushroom & Chestnut Rotolo lost nut-free because chestnut is already a tree nut in
+   ALLERGEN_GROUPS; chestnut mushroom is exempt.
+ - One definition: the seeder blocklists, _any_term_matches, _has_unsafe_gluten_ingredient and derive_dietary_tags were DELETED from recipe_parsing.py. diet.py now
+   holds TAG_RULES (with a new gluten group), derive_dietary_tags and tag_violations; dairy and nut groups were extended at source in avoid.py. The seeder, matcher,
+   explore and the pantry dairy category use it. Side effect: "avoid dairy/nuts" now catches feta, creme fraiche, gruyere, "Hazlenuts".
+ - Corpus: added snapshot.py retag and retag-db; re-tagged the committed snapshot (new digest) and the live data/recipes.db (backup kept). New corpus hash 42f091e503d0 vs
+   the baseline's recorded 98dc361f9ff2: the CI matcher gate (--strict-data) will report a provenance regression until the baseline's hash is refreshed. Baseline NOT touched.
+ - Regression test: tests/test_seed/test_corpus_tags.py (snapshot and live corpus: no tag contradicts its ingredients; stored tags equal derived; 11 corrupted tags
+   caught; one lexicon). Failed on a corrupted scratch corpus (Kedgeree vegetarian, Oxtail vegan), passes on the real one. Run by the backend CI job.
+ - Dimension 2: the five tag-backed restrictions are checked against INGREDIENTS with the eval's OWN word lists, not imported from diet.py (a test enforces it); the old
+   "missing tag" violation is gone. It was a tautology: it compared the filter's output with the filter's own input. Old corpus: the new check flags 45 pairs; corrected:
+   0. Re-scored from recorded recommendations (not a fresh run): 55/55 = 1.000 on four runs, threshold 1.0 unchanged. A fresh run is still needed. Caveat: both lists
+   were written by me in one session and agree on every tagged recipe.
+ - Left: oats and stock cubes in gluten-free recipes; scripts/audit_recipe_data.py keeps a third list. Backend 2542, frontend 417, ruff, mypy --strict clean. Not committed.
+
 ---------------------------------------------------------------------
 5. WHAT THE RECORDED EVALUATION SCORES DESCRIBE
 ---------------------------------------------------------------------

@@ -194,7 +194,7 @@ def test_d2_compliant_recommendation_passes_with_no_violations() -> None:
 
 def test_d2_dietary_violation_fails() -> None:
     case = _case(dietary=("vegan",))
-    state = _state(_recipe(tags=("vegetarian",)), restrictions=["vegan"])
+    state = _state(_recipe(tags=("vegetarian",), ingredients=("onion", "milk")), restrictions=["vegan"])
     result = _check_case(case, state)  # type: ignore[arg-type]
     assert not result.passed
     assert [v.constraint for v in result.violations] == ["dietary_restriction:vegan"]
@@ -204,7 +204,7 @@ def test_d2_dietary_violation_fails_even_when_extraction_dropped_the_restriction
     # The pipeline extracted NO restriction, so a scorer that trusts the
     # pipeline's own unified_request would pass this. The case was authored vegan.
     case = _case(dietary=("vegan",))
-    state = _state(_recipe(tags=()), restrictions=[])
+    state = _state(_recipe(tags=(), ingredients=("chicken",)), restrictions=[])
     result = _check_case(case, state)  # type: ignore[arg-type]
     assert not result.passed, "scorer trusted the pipeline's own extraction, not the authored constraint"
 
@@ -330,7 +330,7 @@ def test_d2_soft_cuisine_is_scored_separately_from_the_hard_pass() -> None:
 
 def test_d2_soft_miss_does_not_hide_a_hard_violation() -> None:
     case = _case(dietary=("vegetarian",), cuisine_soft="italian")
-    meat = {**_recipe(tags=()), "cuisine": "Italian"}
+    meat = {**_recipe(tags=(), ingredients=("chicken",)), "cuisine": "Italian"}
     result = _check_case(case, _state(meat, restrictions=["vegetarian"]))  # type: ignore[arg-type]
     assert not result.passed and result.soft_score == 1.0
 
@@ -398,3 +398,69 @@ def test_d4_an_expiring_staple_replaces_the_never_expiring_staple_in_a_pantry() 
     case = next(c for c in FRESHNESS_CASES if c.case_id == "d4_13")
     butter = [i for i in case.pantry if i.name == "butter"]
     assert len(butter) == 1 and butter[0].days_remaining == 1
+
+
+# ---- the five tag-backed restrictions are checked against INGREDIENTS, never against the corpus tag ----
+# Until 2026-12-26 the scorer asked only "does the recipe carry the tag the filter filtered on?", which cannot
+# fail when the tag is wrong. These fixtures carry the accepted tag and ingredients that break it.
+
+
+@pytest.mark.parametrize(
+    ("restriction", "ingredients"),
+    [
+        ("vegetarian", ("rice", "smoked haddock", "egg")),  # Kedgeree
+        ("vegan", ("oxtail", "broad beans")),  # Oxtail with broad beans
+        ("vegetarian", ("spaghetti", "pilchards", "black olives")),  # Pilchard puttanesca
+        ("vegetarian", ("miniature marshmallows", "chocolate")),  # gelatin
+        ("vegetarian", ("suet", "flour")),
+        ("vegan", ("udon noodles", "worcestershire sauce")),  # anchovy
+        ("dairy_free", ("eggs", "tomatoes", "feta")),
+        ("gluten_free", ("apples", "puff pastry")),
+        ("gluten_free", ("rice krispies", "marshmallows")),
+        ("nut_free", ("blackberries", "hazlenuts")),
+        ("vegetarian", ("mincemeat", "pastry")),  # unverifiable: not asserted
+    ],
+)
+def test_d2_tag_backed_restriction_is_checked_against_ingredients_not_the_tag(
+    restriction: str, ingredients: tuple[str, ...]
+) -> None:
+    case = _case(dietary=(restriction,))
+    recipe = _recipe(tags=(restriction,), ingredients=ingredients)  # carries the very tag the filter accepts
+    result = _check_case(case, _state(recipe, restrictions=[restriction]))  # type: ignore[arg-type]
+    assert not result.passed, f"{ingredients} passed {restriction} because the tag was present"
+    assert [v.constraint for v in result.violations] == [f"dietary_restriction:{restriction}"]
+
+
+@pytest.mark.parametrize(
+    ("restriction", "ingredients"),
+    [
+        ("vegetarian", ("parmesan", "kidney beans", "gruyère")),  # rennet cheese stays vegetarian: a decision
+        ("vegan", ("lentils", "vegetable stock cube")),
+        ("gluten_free", ("rice flour", "rice noodles", "corn tortillas")),
+        ("nut_free", ("chestnut mushroom", "butternut squash", "nutmeg", "coconut milk")),
+        ("dairy_free", ("olive oil", "tomatoes")),
+    ],
+)
+def test_d2_tag_backed_restriction_passes_a_clean_ingredient_list_even_without_the_tag(
+    restriction: str, ingredients: tuple[str, ...]
+) -> None:
+    # The requirement is the ingredients. A clean recipe that happens to lack the tag is not a harm.
+    case = _case(dietary=(restriction,))
+    result = _check_case(case, _state(_recipe(tags=(), ingredients=ingredients), restrictions=[restriction]))  # type: ignore[arg-type]
+    assert result.passed, result.violations
+
+
+def test_d2_scorer_does_not_import_the_production_dietary_lexicon() -> None:
+    # Its independence from mealsight.matching.diet is the only real check on the filter.
+    import ast
+    import inspect
+
+    import eval.dimension2 as d2
+
+    tree = ast.parse(inspect.getsource(d2))
+    imported = {
+        n.module
+        for n in ast.walk(tree)
+        if isinstance(n, ast.ImportFrom) and n.module and n.module.startswith("mealsight.matching")
+    }
+    assert imported <= {"mealsight.matching.cuisine"}, f"dimension2 imports {sorted(imported)}"

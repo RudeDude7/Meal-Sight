@@ -36,8 +36,9 @@ from __future__ import annotations
 import re
 from collections.abc import Mapping
 
+from mealsight.matching.avoid import ALLERGEN_GROUPS
 from mealsight.pantry.shelf_life import ShelfLifeEntry
-from mealsight.seed.recipe_parsing import DAIRY_TERMS, PROTEIN_TERMS
+from mealsight.seed.recipe_parsing import PROTEIN_TERMS
 
 Category = str  # protein | vegetable | fruit | dairy | grain | condiment | spice | other
 
@@ -258,13 +259,13 @@ SPICE_TERMS = frozenset(
     }
 )
 
-# Checked in this order — dairy and protein first (borrowed from
-# recipe_parsing, already hardened against substring bugs), then the
+# Checked in this order — dairy and protein first (dairy from the
+# one dietary lexicon, protein from recipe_parsing; both whole-word), then the
 # four category-specific lists above, spice last since flavoring words
 # ("extract", "seasoning") are the most generic and likeliest to
 # false-match something that's really one of the earlier categories.
 _KEYWORD_RULES: tuple[tuple[Category, frozenset[str]], ...] = (
-    ("dairy", DAIRY_TERMS),
+    ("dairy", ALLERGEN_GROUPS["dairy"]),
     ("protein", PROTEIN_TERMS),
     ("grain", GRAIN_TERMS),
     ("vegetable", VEGETABLE_TERMS),

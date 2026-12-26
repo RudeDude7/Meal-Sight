@@ -1,8 +1,9 @@
-"""Tests for mealsight.seed.recipe_parsing.derive_dietary_tags."""
+"""Tests for mealsight.matching.diet.derive_dietary_tags (the one dietary lexicon; the seeder and the
+request-time checks both use it)."""
 
 from __future__ import annotations
 
-from mealsight.seed.recipe_parsing import derive_dietary_tags
+from mealsight.matching.diet import derive_dietary_tags
 
 
 def test_recipe_with_butter_is_not_tagged_dairy_free() -> None:
@@ -119,10 +120,72 @@ def test_gelatine_british_spelling_still_blocks_vegetarian_tag() -> None:
     assert "vegetarian" not in tags
 
 
-def test_mincemeat_does_not_falsely_match_mince() -> None:
-    # A real corpus finding (Mince Pies): MEAT_TERMS' own "mince" no
-    # longer matches inside "mincemeat" once matching is whole-word —
-    # correct, since traditional mincemeat (the dessert filling) is a
-    # spiced dried-fruit preserve, not ground meat, despite the name.
+def test_mincemeat_is_not_asserted_vegetarian() -> None:
+    # Reversed 2026-12-26. It used to be tagged vegetarian because whole-word "mince" does not match
+    # "mincemeat", and the traditional filling is dried fruit. But traditional mincemeat contains suet,
+    # shop-bought jars often still do, and the recipe does not say. A tag we cannot verify is removed,
+    # not asserted: excluding a recipe by mistake costs one dinner option, including one by mistake fails
+    # the user's requirement.
     tags = derive_dietary_tags(["Mincemeat", "Flour", "Sugar", "Egg"])
+    assert "vegetarian" not in tags
+    assert "vegan" not in tags
+
+
+def test_other_unverifiable_animal_ingredients_are_not_asserted_vegetarian() -> None:
+    for name in ("Christmas Pudding", "Shortening", "Red Wine Jelly"):
+        assert "vegetarian" not in derive_dietary_tags([name, "Sugar"]), name
+
+
+def test_fish_suet_gelatin_and_anchovy_break_vegetarian() -> None:
+    for name in (
+        "Smoked Haddock",
+        "Red Snapper",
+        "Pilchards",
+        "Mackerel",
+        "Herring",
+        "Oxtail",
+        "Suet",
+        "Miniature Marshmallows",
+        "Worcestershire Sauce",
+        "Gelatine Leafs",
+    ):
+        assert "vegetarian" not in derive_dietary_tags([name, "Rice"]), name
+
+
+def test_rennet_cheese_stays_vegetarian() -> None:
+    # A decision, not a fact: whether a cheese used animal rennet cannot be read from a recipe.
+    tags = derive_dietary_tags(["Parmesan", "Gruyère", "Stilton Cheese", "Pasta"])
     assert "vegetarian" in tags
+    assert "vegan" not in tags
+
+
+def test_wheat_products_the_first_blocklist_missed_break_gluten_free() -> None:
+    for name in (
+        "Puff Pastry",
+        "Digestive Biscuits",
+        "Pretzels",
+        "Penne Rigate",
+        "Fettuccine",
+        "Lasagne Sheets",
+        "Sesame Seed Burger Buns",
+        "Baguette",
+        "Rice Krispies",
+        "Worcestershire Sauce",
+    ):
+        assert "gluten_free" not in derive_dietary_tags([name]), name
+
+
+def test_rice_krispies_are_not_excused_by_the_word_rice() -> None:
+    assert "gluten_free" not in derive_dietary_tags(["Rice Krispies"])
+    assert "gluten_free" in derive_dietary_tags(["Rice Flour", "Rice"])
+
+
+def test_feta_and_creme_fraiche_break_dairy_free() -> None:
+    for name in ("Feta", "Creme Fraiche", "Gruyère", "Halloumi"):
+        assert "dairy_free" not in derive_dietary_tags([name]), name
+
+
+def test_misspelt_hazelnut_breaks_nut_free_and_chestnut_mushroom_does_not() -> None:
+    assert "nut_free" not in derive_dietary_tags(["Hazlenuts"])
+    assert "nut_free" in derive_dietary_tags(["Chestnut Mushroom"])
+    assert "nut_free" not in derive_dietary_tags(["Chestnuts"])

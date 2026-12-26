@@ -19,6 +19,13 @@ of protection. Each restriction now belongs to exactly one group:
                       real corpus, calculate_nutrition is not reliable enough
                       to filter on (see the note on UNENFORCED below).
 
+THE FIVE TAGS HAVE ONE DEFINITION, HERE. TAG_BACKED restrictions are enforced by the corpus tag, and the
+tag is DERIVED by derive_dietary_tags below from the same TAG_RULES that tag_violations checks. The
+seeder calls that function; nothing else holds a list of what is meat, dairy, gluten or a nut. It used
+to: the seeder had its own blocklist, narrower than this module's, and the two drifted until a fish dish
+was tagged vegan. The regression test (tests/test_seed/test_corpus_tags.py) checks every stored tag
+against these rules.
+
 The module asserts at import that the four groups together are exactly the
 extraction vocabulary, with no overlap. Add a restriction to the vocabulary
 without classifying it here and the application fails to start, so a new
@@ -27,7 +34,9 @@ restriction can never quietly become a dead tag filter again.
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from dataclasses import dataclass
+from functools import lru_cache
 
 from mealsight.matching.avoid import ALLERGEN_GROUPS, ingredient_hits
 from mealsight.matching.protein import FISH, POULTRY, RED_MEAT, SHELLFISH
@@ -47,6 +56,12 @@ class IngredientRule:
     mixes: tuple[frozenset[str], frozenset[str]] | None = None
     # What the check does NOT cover. Empty when the ingredient check is the whole restriction.
     limitation: str = ""
+    # A hit is excused when the ingredient also names one of these ("rice flour", "corn flour", "gluten
+    # free").
+    safe_qualifiers: frozenset[str] = frozenset()
+    # Terms a safe qualifier never excuses ("rice krispies" is malted barley however much rice is in the
+    # name).
+    qualifier_immune: frozenset[str] = frozenset()
 
 
 _PORK = frozenset(
@@ -118,6 +133,103 @@ INGREDIENT_ENFORCED: dict[str, IngredientRule] = {
     ),
 }
 
+# --- the five tag-backed restrictions: the rules that GENERATE the corpus tags and CHECK them ---
+#
+# Policy (decided 2026-12-26, recorded here because it is a decision and not a fact about food):
+#   * Flesh, fish, shellfish, suet, gelatin and anchovy break vegetarian and vegan.
+#   * Rennet cheese (parmesan, gruyere, stilton) stays vegetarian. Whether a cheese was set with animal rennet
+#     cannot be read from a recipe, and treating all of it as meat would empty the vegetarian corpus. Strict
+#     vegetarians should know this; the profile page does not yet say so.
+#   * Ingredients that MAY hold animal fat or gelatin and whose recipe does not say (mincemeat, Christmas
+# pudding,     shortening, jelly) remove the vegetarian and vegan tags. A tag we cannot verify is not
+# asserted: excluding a     recipe by mistake costs one dinner option, including one by mistake fails the
+# user's actual requirement.
+_FISH_AND_SEAFOOD = (
+    FISH | SHELLFISH | ALLERGEN_GROUPS["seafood"] | {"calamari", "scampi", "eel", "roe", "caviar"}
+)
+_ANIMAL_EXTRA = frozenset(
+    {
+        "goat",
+        "pepperoni",
+        "oxtail",
+        "offal",
+        "tripe",
+        "liver",
+        "gelatine",  # British spelling of gelatin, already in _MEAT; the word matcher does not fold the e
+        "marshmallow",  # set with gelatin
+        "worcestershire",  # made with anchovy
+    }
+)
+_UNVERIFIABLE_ANIMAL = frozenset({"mincemeat", "christmas pudding", "shortening", "jelly"})
+_VEGETARIAN_EXCLUDE = _MEAT | _FISH_AND_SEAFOOD | _ANIMAL_EXTRA | _UNVERIFIABLE_ANIMAL
+_EGG = INGREDIENT_ENFORCED["egg-free"].exclude
+_GLUTEN = frozenset(
+    {
+        "flour",
+        "bread",
+        "breadcrumb",
+        "pasta",
+        "noodle",
+        "soy sauce",
+        "wheat",
+        "barley",
+        "rye",
+        "couscous",
+        "cracker",
+        "beer",
+        "malt",
+        "seitan",
+        "spaghetti",
+        "macaroni",
+        "udon",
+        "ramen",
+        # Found by auditing the corpus against its own tags (2026-12-26): wheat products the first list
+        # lacked.
+        "pastry",
+        "biscuit",
+        "pretzel",
+        "penne",
+        "fettuccine",
+        "fettucine",
+        "linguine",
+        "lasagne",
+        "lasagna",
+        "tagliatelle",
+        "baguette",
+        "naan",
+        "pitta",
+        "pita",
+        "bun",
+        "brioche",
+        "croissant",
+        "semolina",
+        "bulgur",
+        "spelt",
+        "farro",
+        "tortellini",
+        "ravioli",
+        "crouton",
+        "filo",
+        "phyllo",
+        "krispies",  # Rice Krispies are malted barley
+        "worcestershire",  # malt vinegar
+    }
+)
+
+TAG_RULES: dict[str, IngredientRule] = {
+    "vegetarian": IngredientRule(_VEGETARIAN_EXCLUDE),
+    "vegan": IngredientRule(_VEGETARIAN_EXCLUDE | ALLERGEN_GROUPS["dairy"] | _EGG | frozenset({"honey"})),
+    "dairy-free": IngredientRule(ALLERGEN_GROUPS["dairy"]),
+    "gluten-free": IngredientRule(
+        _GLUTEN,
+        safe_qualifiers=frozenset({"rice", "corn", "almond", "coconut", "chickpea", "gluten free", "gf"}),
+        qualifier_immune=frozenset({"krispies", "worcestershire", "malt", "barley", "rye", "wheat"}),
+    ),
+    # Chestnut is a tree nut in ALLERGEN_GROUPS; a chestnut MUSHROOM is a mushroom.
+    "nut-free": IngredientRule(ALLERGEN_GROUPS["nut"], exempt_words=frozenset({"mushroom"})),
+}
+TAG_ORDER: tuple[str, ...] = ("vegetarian", "vegan", "dairy-free", "gluten-free", "nut-free")
+
 # --- group 3: not enforced, with the reason that is shown to the user ---
 #
 # Why the nutritional restrictions are here and not filtered on calculate_nutrition. Measured over
@@ -150,6 +262,8 @@ assert frozenset().union(*_ALL) == DIETARY_RESTRICTION_VOCABULARY, (
     f"not in the vocabulary: {sorted(frozenset().union(*_ALL) - DIETARY_RESTRICTION_VOCABULARY)}"
 )
 
+assert frozenset(TAG_RULES) == TAG_BACKED == frozenset(TAG_ORDER), "every tag-backed restriction needs a rule"
+
 PARTIAL = frozenset(name for name, rule in INGREDIENT_ENFORCED.items() if rule.limitation)
 
 
@@ -172,24 +286,53 @@ def split_restrictions(restrictions: list[str]) -> SplitRestrictions:
     return SplitRestrictions(tag, ingredient, unenforced)
 
 
-def ingredient_violations(restriction: str, ingredient_names: list[str]) -> list[str]:
-    """Human-readable reasons the ingredient list breaks the restriction ('peanut (peanut butter)')."""
-    rule = INGREDIENT_ENFORCED.get(restriction)
+def _rule_for(restriction: str) -> IngredientRule | None:
+    return INGREDIENT_ENFORCED.get(restriction) or TAG_RULES.get(restriction)
+
+
+@lru_cache(maxsize=32768)
+def _term_hits(restriction: str, name: str) -> tuple[str, ...]:
+    """The rule's terms one ingredient name contains. Cached: the same names recur across the whole corpus."""
+    rule = _rule_for(restriction)
+    if rule is None or rule.exempt_words & set(name.lower().replace("-", " ").split()):
+        return ()
+    hits = ingredient_hits(sorted(rule.exclude), [name])
+    if hits and rule.safe_qualifiers and ingredient_hits(sorted(rule.safe_qualifiers), [name]):
+        hits = [h for h in hits if h in rule.qualifier_immune]
+    return tuple(hits)
+
+
+def ingredient_violations(restriction: str, ingredient_names: Sequence[str]) -> list[str]:
+    """Human-readable reasons the ingredient list breaks the restriction ('peanut (peanut butter)').
+
+    Works for the ingredient-enforced restrictions and for the five tag-backed ones (the rules the corpus tags
+    are derived from)."""
+    rule = _rule_for(restriction)
     if rule is None:
         return []
-    names = [
-        n for n in ingredient_names if not (rule.exempt_words & set(n.lower().replace("-", " ").split()))
-    ]
-    found: list[str] = []
-    for name in names:
-        for term in ingredient_hits(sorted(rule.exclude), [name]):
-            found.append(f"{term} ({name})")
+    found = [f"{term} ({name})" for name in ingredient_names for term in _term_hits(restriction, name)]
     if rule.mixes:
+        names = [
+            n for n in ingredient_names if not (rule.exempt_words & set(n.lower().replace("-", " ").split()))
+        ]
         meat = [n for n in names if ingredient_hits(sorted(rule.mixes[0]), [n])]
         dairy = [n for n in names if ingredient_hits(sorted(rule.mixes[1]), [n])]
         if meat and dairy:
             found.append(f"meat and dairy together ({meat[0]} with {dairy[0]})")
     return found
+
+
+def tag_violations(tag: str, ingredient_names: Sequence[str]) -> list[str]:
+    """Why a recipe with these ingredients may NOT carry this tag (gluten_free or gluten-free)."""
+    return ingredient_violations(tag.replace("_", "-"), ingredient_names)
+
+
+def derive_dietary_tags(ingredient_names: Sequence[str]) -> list[str]:
+    """The corpus tags a recipe with these ingredients earns, in a fixed order (vegetarian, vegan, dairy_free,
+    gluten_free, nut_free). A tag is granted only when NO ingredient breaks it: an ingredient this module
+    does not recognise blocks nothing and proves nothing. The seeder calls this; so does the check on every
+    substitute and every ticked what-if ingredient, so there is one answer to "is this vegetarian"."""
+    return [t.replace("-", "_") for t in TAG_ORDER if not ingredient_violations(t, ingredient_names)]
 
 
 def violated_ingredient_restrictions(restrictions: list[str], ingredient_names: list[str]) -> list[str]:
@@ -219,8 +362,12 @@ __all__ = [
     "TAG_BACKED",
     "UNENFORCED",
     "SplitRestrictions",
+    "TAG_ORDER",
+    "TAG_RULES",
+    "derive_dietary_tags",
     "describe_enforcement",
     "ingredient_violations",
     "split_restrictions",
+    "tag_violations",
     "violated_ingredient_restrictions",
 ]

@@ -9,7 +9,7 @@ be unsatisfiable, where honest refusal is the correct, passing outcome.
 expect_refusal is an authored judgment about whether a case COULD be
 satisfied by the real 250-recipe corpus, not a guess: the two
 gluten_free/nut_free/vegan-stacked cases below are unsatisfiable
-because mealsight.seed.recipe_parsing.derive_dietary_tags only ever
+because mealsight.matching.diet.derive_dietary_tags only ever
 produces 5 corpus tags (vegetarian, vegan, dairy_free, gluten_free,
 nut_free) and stacking three of them against a tight cook-time ceiling
 was already confirmed empty against the real corpus in an earlier

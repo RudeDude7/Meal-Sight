@@ -199,3 +199,20 @@ canonical cuisine label where they are stored (`scoring.py`) and read (`profile.
 a default a stated protein overrides; and the freshness flag compares canonical forms and honours specificity. `cooking_skill`
 and `budget_sensitivity` still reach only the model as prompt text, and the learned protein scores are still not read by ranking.
 Dimension 5 gained d5_16 to d5_18 (recorded in `cases5.py`; the original 15 are unchanged), 18 cases at the same 0.80 threshold. d5_19 and d5_20 were added on 2026-12-12 for per-recipe rating feedback (20 cases, same threshold).
+
+
+## Dimension 2 checks ingredients for ALL dietary restrictions, including the five with a corpus tag (2026-12-26)
+
+Until this date the five tag-backed restrictions (vegetarian, vegan, dairy-free, gluten-free, nut-free) were verified by
+asking whether the recommended recipe CARRIED THE TAG. The filter selects on that tag, so the check compared the filter's
+output with the filter's own input and could not fail: it scored 1.000 while Kedgeree, Oxtail with broad beans and
+Pilchard puttanesca were tagged vegetarian. The scorer now reads the recipe's ingredient list for those five as it already
+did for the other twelve.
+
+The word lists it uses are the scorer's OWN (`eval/dimension2.py`), deliberately not imported from
+`mealsight.matching.diet`. The corpus tags and the production filter are both derived from that module, so pointing the
+scorer at it would make the check circular again. `tests/test_eval/test_scorer_fixtures.py` asserts that `eval.dimension2`
+imports nothing from `mealsight.matching` except the cuisine table. A term added to one list does not reach the other:
+when the lexicon learns a new ingredient, add it here too, by hand, after thinking about it separately.
+
+The tag-presence violation (`missing required dietary tag`) was removed. A clean recipe that lacks a tag is not a harm.

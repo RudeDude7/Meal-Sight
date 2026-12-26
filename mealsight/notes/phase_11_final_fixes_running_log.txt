@@ -1164,6 +1164,16 @@ Last updated: 2026-12-14 (entries 1-38).
    recompute live (an inconsistency with the live add-warning, not a design decision).
  - Two old tests faked drift by editing only pantry_fingerprint; they now change something the plan shows. Frontend 404, backend 2486 (no backend change), `npm run check` clean. Not committed.
 
+64. A COUNT LOST ITS NOUN; A WARNING WHEN YOU REMOVE WHAT THE PLAN USES (2026-12-26)
+ - "Butter reads 2 plus 6.25 g": inferred cause was the rounding change; ACTUAL cause was describe_amount (my amount_text split) returning a bare "2" for a count beside a measure. quantity_text was always right
+   ("2 butters plus 6.25 g"). In a mix the count now keeps its noun in the amount; a count alone stays a bare number beside its name. Startup migration rewrites stored amounts from the totals (test starts from a
+   stored "2 plus 6.25 g"). Every count + measure pair checked and tested: g, kg, ml, l, tbsp, tsp, cup, oz, lb, clove, pinch, handful. Awkward-but-pre-existing: "1 milk plus 250 ml".
+ - Removal note (Pantry page): when something is removed (single, bulk, Throw out, Throw out all) the plan(s) held in this browser are evaluated BEFORE and AFTER, and the days whose per-day fingerprint changed are named:
+   "Sat Dec 26 and Sun Dec 27 of your plan use egg." A note, never a question; adds one plan check only when a plan is stored; nothing when none, when the plan is over, when the check fails, or when no day changes.
+   Before-vs-after (not stored-vs-now) so earlier unacted-on pantry drift is not blamed on this removal. planDayDependency is the SAME per-day function the drift notice uses: one definition of "the plan depends on it".
+   Confirmed plan and draft are both checked ("draft plan" is named as such).
+ - Live (copy of real DB): removing egg named both egg days; kiwi (unused) and no-plan said nothing; bulk delete and Throw out matched. Backend 2501, frontend 417, `npm run check` clean. Not committed.
+
 ---------------------------------------------------------------------
 5. WHAT THE RECORDED EVALUATION SCORES DESCRIBE
 ---------------------------------------------------------------------

@@ -258,10 +258,13 @@ export interface PlanDrift {
  * moved?), needs no list of what a plan depends on that could fall out of date, and also notices a plan saved in an
  * older form (its shopping list is written differently), which is what refreshes it.
  */
-export function planDependencies(plan: MealPlanResult): string {
-  const gone = (runs: RunsOut[] | undefined): (string | number)[][] =>
-    (runs ?? []).map((r) => [r.name, r.need, r.left])
-  const days = plan.days.map((day) =>
+const gone = (runs: RunsOut[] | undefined): (string | number)[][] =>
+  (runs ?? []).map((r) => [r.name, r.need, r.left])
+
+/** One day's part of that fingerprint: what a day shows that comes from the pantry. Also how a removal is tied to
+ * the days it touches (see lib/planImpact), so "the plan depends on this" has ONE definition. */
+export function planDayDependency(day: MealPlanDay): string {
+  return JSON.stringify(
     day.state === 'planned'
       ? [
           day.day_index,
@@ -278,6 +281,18 @@ export function planDependencies(plan: MealPlanResult): string {
         ]
       : [day.day_index, day.state],
   )
+}
+
+/** The days (by index) that read differently in `after` than in `before`: the same plan evaluated twice. */
+export function daysThatChanged(before: MealPlanResult, after: MealPlanResult): number[] {
+  const was = new Map(before.days.map((d) => [d.day_index, planDayDependency(d)]))
+  return after.days.flatMap((d) =>
+    was.get(d.day_index) === planDayDependency(d) ? [] : [d.day_index],
+  )
+}
+
+export function planDependencies(plan: MealPlanResult): string {
+  const days = plan.days.map((day) => planDayDependency(day))
   const list = (plan.grocery_list?.sections ?? []).map((section) =>
     section.items.map((item) => [
       item.name,

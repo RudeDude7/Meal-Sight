@@ -181,8 +181,11 @@ def _describe(
     if not pieces:
         return _number(counted_n), counted
     if counted:
-        # "2 potatoes plus 200 g": the count already names the thing
-        return " plus ".join([_number(counted_n), *pieces]), " plus ".join([counted, *pieces])
+        # "2 potatoes plus 200 g": the count already names the thing. In a mix the count keeps its noun in
+        # the amount too, because beside "200 g" a bare "2" does not say what is being counted. (Alone, "2"
+        # does: the name stands next to it.)
+        both = " plus ".join([counted, *pieces])
+        return both, both
     if len(pieces) == 1:
         return f"{pieces[0]}{suffix}", f"{pieces[0]} {name}{suffix}"
     joined = " plus ".join(pieces)

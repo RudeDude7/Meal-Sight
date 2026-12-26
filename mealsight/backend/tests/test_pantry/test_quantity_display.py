@@ -80,7 +80,7 @@ def test_the_amount_reads_without_the_name() -> None:
     assert describe_amount("avocado", [(5, "units")], {}) == "5 units"
     assert describe_amount("potato", [(2, None)], {}) == "2"
     assert describe_amount("butter", [(1, "cup"), (200, "g")], {}) == "427 g (about 2 cups)"
-    assert describe_amount("potato", [(2, None), (200, "g")], {}) == "2 plus 200 g"
+    assert describe_amount("potato", [(2, None), (200, "g")], {}) == "2 potatoes plus 200 g"
     assert describe_amount("saffron", [(None, None)], {}) is None
 
 
@@ -106,4 +106,34 @@ def test_two_amounts_of_the_same_dimension_combine_into_one(
 def test_only_amounts_that_cannot_be_added_stay_as_x_plus_y() -> None:
     # a weight and a volume with no density between them, and a count beside a weight
     assert describe_amount("lentil", [(100, "g"), (1, "cup")], {}) == "100 g plus 1 cup"
-    assert describe_amount("potato", [(2, None), (200, "g")], {}) == "2 plus 200 g"
+    assert describe_amount("potato", [(2, None), (200, "g")], {}) == "2 potatoes plus 200 g"
+
+
+@pytest.mark.parametrize(
+    ("name", "quantities", "amount"),
+    [
+        ("butter", [(1.5, None), (6.25, "g")], "2 butters plus 6.25 g"),
+        ("yeast", [(0.5, None), (3.75, "g")], "1 yeast plus 3.75 g"),
+        ("potato", [(2, None), (0.5, "kg")], "2 potatoes plus 0.5 kg"),
+        ("milk", [(1, None), (250, "ml")], "1 milk plus 250 ml"),
+        ("milk", [(1, None), (0.5, "l")], "1 milk plus 0.5 l"),
+        ("cacao", [(2, None), (1, "tbsp")], "2 cacaos plus 1 tbsp"),
+        ("cacao", [(2, None), (1, "tsp")], "2 cacaos plus 1 tsp"),
+        ("flour", [(1, None), (1, "cup")], "1 flour plus 1 cup"),
+        ("beef", [(1, None), (2, "oz")], "1 beef plus 2 oz"),
+        ("beef", [(1, None), (1, "lb")], "1 beef plus 1 lb"),
+        ("garlic", [(1, None), (2, "clove")], "1 garlic plus 2 cloves"),
+        ("saffron", [(1, None), (1, "pinch")], "1 saffron plus 1 pinch"),
+        ("parsley", [(1, None), (1, "handful")], "1 parsley plus 1 handful"),
+    ],
+)
+def test_a_count_beside_a_measure_keeps_its_noun_in_the_amount_as_it_does_in_the_line(
+    name: str, quantities: list[tuple[float, str | None]], amount: str
+) -> None:
+    assert describe_amount(name, quantities, {}) == amount
+    assert describe_quantities(name, quantities, {}) == amount  # one wording for both
+
+
+def test_a_count_alone_is_still_a_bare_number_beside_its_name() -> None:
+    assert describe_amount("onion", [(1, None)], {}) == "1"
+    assert describe_amount("egg", [(2, None), (1, "count")], {}) == "3"

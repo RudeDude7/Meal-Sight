@@ -193,3 +193,22 @@ async def test_no_countable_line_is_left_fractional_after_migrating(pantry_db: D
 
     quantity = _lines(await get_grocery_list(pantry_db=pantry_db))[name].quantities[0].quantity
     assert quantity is not None and quantity == int(quantity)
+
+
+async def test_a_count_beside_a_weight_gets_its_noun_back_in_a_list_already_stored_the_old_way(
+    pantry_db: Database,
+) -> None:
+    """An older write left "2 plus 6.25 g" beside the name; migrating rewrites it from the totals."""
+    butter = _old_line(
+        "butter",
+        [{"quantity": 1.5, "unit": None}, {"quantity": 6.25, "unit": "g"}],
+        "1.5 butters plus 6.25 g",
+        amount_text="2 plus 6.25 g",
+    )
+    await _store(pantry_db, [butter])
+
+    await migrate_stored_lists(pantry_db, _SYN)
+
+    stored = _lines(await get_grocery_list(pantry_db=pantry_db))["butter"]
+    assert stored.amount_text == "2 butters plus 6.25 g"
+    assert stored.quantity_text == "2 butters plus 6.25 g"

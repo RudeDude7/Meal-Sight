@@ -23,6 +23,7 @@ import { PantryItemRow } from '@/components/pantry/PantryItemRow'
 import { RememberedCorrections } from '@/components/pantry/RememberedCorrections'
 import { WhatCanIMake } from '@/components/pantry/WhatCanIMake'
 import { isExpired } from '@/lib/expiry'
+import { describePlanImpact, probePlans } from '@/lib/planImpact'
 import { isStale } from '@/lib/pantryStatus'
 import type {
   ExpiringItem,
@@ -112,6 +113,8 @@ export function Pantry() {
   const [confirmingThrowAll, setConfirmingThrowAll] = useState(false)
   const [throwingAll, setThrowingAll] = useState(false)
   const [notice, setNotice] = useState<Notice | null>(null)
+  // Which days of a plan this browser holds use what was just taken out. A note, never a question.
+  const [planNotes, setPlanNotes] = useState<string[]>([])
 
   const load = useCallback(async () => {
     setLoading(true)
@@ -150,8 +153,21 @@ export function Pantry() {
     await load()
   }
 
+  /**
+   * Takes something out of the pantry, and then says which days of the plan(s) held in this browser used it. The
+   * plan is checked before and after, so only what THIS removal changed is named. It adds a moment only when a plan
+   * is stored, never asks, and never stops the removal: the user may delete their own food.
+   */
+  async function removingFromPantry<T>(what: string, action: () => Promise<T>): Promise<T> {
+    setPlanNotes([])
+    const probe = await probePlans()
+    const result = await action()
+    void describePlanImpact(probe, what).then(setPlanNotes)
+    return result
+  }
+
   async function handleRemove(item: PantryItem): Promise<void> {
-    await deletePantryItem(item.id)
+    await removingFromPantry(item.name, () => deletePantryItem(item.id))
     setNotice(null)
     await load()
   }
@@ -173,7 +189,7 @@ export function Pantry() {
   }
 
   async function handleWasteItem(item: PantryItem): Promise<void> {
-    const insight = await throwOut(item)
+    const insight = await removingFromPantry(item.name, () => throwOut(item))
     setWasteInsight(insight)
     setNotice({ tone: 'info', text: `Threw out ${item.name} and logged it as wasted (expired).` })
     await load()
@@ -184,13 +200,15 @@ export function Pantry() {
     setNotice(null)
     const failed: string[] = []
     let insight: string | null = null
-    for (const item of expiredItems) {
-      try {
-        insight = (await throwOut(item)) ?? insight
-      } catch {
-        failed.push(item.name)
+    await removingFromPantry('what you threw out', async () => {
+      for (const item of expiredItems) {
+        try {
+          insight = (await throwOut(item)) ?? insight
+        } catch {
+          failed.push(item.name)
+        }
       }
-    }
+    })
     setWasteInsight(insight)
     const done = expiredItems.length - failed.length
     setNotice(
@@ -230,7 +248,10 @@ export function Pantry() {
     setBulkDeleting(true)
     setNotice(null)
     try {
-      const result = await deletePantryItems(ids)
+      const result = await removingFromPantry(
+        selectedNames.length === 1 ? (selectedNames[0] ?? 'what you removed') : 'what you removed',
+        () => deletePantryItems(ids),
+      )
       setNotice(describeBulkDelete(result, ids.length))
       // Rows that were deleted leave the selection; rows that failed stay in it, ready to retry.
       setSelected(new Set(result.outcomes.filter((o) => o.status === 'failed').map((o) => o.id)))
@@ -319,6 +340,18 @@ export function Pantry() {
           }}
         />
       </div>
+
+      {planNotes.length > 0 && (
+        <div className="mt-6" role="status" data-testid="plan-impact">
+          <Ticket padding="compact" className="border-signal-info">
+            {planNotes.map((line) => (
+              <p key={line} className="text-body-lg text-ink-900">
+                {line}
+              </p>
+            ))}
+          </Ticket>
+        </div>
+      )}
 
       {notice && (
         <div className="mt-6">

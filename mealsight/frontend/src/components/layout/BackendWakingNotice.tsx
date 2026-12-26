@@ -49,8 +49,8 @@ export function BackendWakingNotice() {
     health?.status === 'starting'
       ? 'The server is up but still starting; the free host gives it little CPU, so this can take several minutes.'
       : secondsWaiting < LONGER_THAN_USUAL_AFTER_SECONDS
-        ? 'Nothing is wrong: the free host stops this demo when idle and is starting it again, which takes about a minute.'
-        : 'Still starting: with so little CPU, a cold start can take several minutes. No need to reload.'
+        ? "The demo backend isn't answering yet. If it was idle, the free host stops it and starts it again on the next request, which takes about a minute; if it was running a moment ago, it may have restarted or stopped. This page keeps checking."
+        : "Still not answering. A cold start on this free host can take several minutes; if it stays down, the demo may need a restart. This page keeps checking, so there's no need to reload."
   return (
     <Well className="mb-6 px-3 py-1">
       <div role="status">

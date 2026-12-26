@@ -29,7 +29,7 @@ from mealsight.pantry import ConfirmItem, DetectedItem, propose_items
 from mealsight.pantry.amounts import to_package_amount
 from mealsight.pantry.expiry import ExpiryInputError, resolve_timezone
 from mealsight.perception.processor import VISION_UNAVAILABLE_NOTE, analyze_fridge_photo
-from mealsight.perception.validation import ImageValidationError, validate_image
+from mealsight.perception.validation import BYTES_PER_MB, ImageValidationError, validate_image
 from mealsight.utils.images import normalize_image
 
 router = APIRouter(prefix="/api/pantry", tags=["pantry"])
@@ -248,7 +248,7 @@ async def scan_groceries(
     with rate_limiter.admitted(
         client_ip, too_many="Too many photos in a minute. Wait a moment and try again."
     ):
-        limit = int((settings.max_image_size_mb + 1) * 1024 * 1024)
+        limit = int((settings.max_image_size_mb + 1) * BYTES_PER_MB)
         declared = request.headers.get("content-length")
         if declared is not None and int(declared) > limit:
             raise APIError(
@@ -262,6 +262,8 @@ async def scan_groceries(
 
         raw = await image.read()
         if not raw:
+            if image.filename:
+                raise APIError(400, "empty_image", "The photo you sent is empty (0 bytes). Choose it again.")
             raise APIError(400, "no_image", "No photo was sent.")
         try:
             validate_image(raw)

@@ -32,6 +32,7 @@ from mealsight.db import get_recipe_db
 from mealsight.matching.explore import MAX_TICKED, ExploreContext, explore
 from mealsight.pantry.expiry import ExpiryInputError, resolve_timezone
 from mealsight.perception.validation import (
+    BYTES_PER_MB,
     AudioValidationError,
     ImageValidationError,
     TextValidationError,
@@ -56,7 +57,7 @@ router = APIRouter(prefix="/api/recommend", tags=["recommend"])
 # ever touching request.form(), without the gate itself being so tight
 # it rejects a legitimate, fully within-limits multipart body.
 _MAX_AUDIO_MB = 25
-MAX_REQUEST_BYTES = int((settings.max_image_size_mb + _MAX_AUDIO_MB + 1) * 1024 * 1024)
+MAX_REQUEST_BYTES = int((settings.max_image_size_mb + _MAX_AUDIO_MB + 1) * BYTES_PER_MB)
 
 # Public fields of MealSightState a client should actually see — never
 # the raw perception objects (VisionPerception etc.), which aren't
@@ -92,8 +93,8 @@ def _reject_oversized(request: Request) -> None:
         raise APIError(
             413,
             "payload_too_large",
-            f"Request body is {int(content_length) / (1024 * 1024):.1f}MB, over the "
-            f"{MAX_REQUEST_BYTES / (1024 * 1024):.0f}MB limit.",
+            f"Request body is {int(content_length) / BYTES_PER_MB:.1f}MB, over the "
+            f"{MAX_REQUEST_BYTES / BYTES_PER_MB:.0f}MB limit.",
         )
 
 
@@ -206,6 +207,14 @@ async def start_recommendation(
         image_bytes = await image.read() if image is not None else None
         audio_bytes = await audio.read() if audio is not None else None
         text_input = text if text and text.strip() else None
+
+        # A file that arrived but holds nothing is not "no input": say what happened to the file.
+        if image is not None and image.filename and not image_bytes:
+            raise APIError(400, "empty_image", "The photo you sent is empty (0 bytes). Choose it again.")
+        if audio is not None and audio.filename and not audio_bytes:
+            raise APIError(
+                400, "empty_audio", "The voice memo you sent is empty (0 bytes). Record or choose it again."
+            )
 
         if image_bytes:
             try:

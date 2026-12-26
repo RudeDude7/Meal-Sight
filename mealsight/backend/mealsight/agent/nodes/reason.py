@@ -597,9 +597,9 @@ def _no_cookable_explanation(candidates: list[dict[str, Any]]) -> dict[str, Any]
         "available": False,
         "explanation": (
             "None of the top candidates are actually cookable with what's on hand right now. "
-            f"The closest is {closest.get('name')} (ingredient match {closest.get('match_score')}), "
-            f"missing: {shopping_list}. Buy those, or relax the cook-time/cuisine constraints to find "
-            "something that better matches what's already available."
+            f"The closest is {closest.get('name')}, but it needs {shopping_list}. "
+            "Buy those, or relax the cook-time/cuisine constraints to find something closer to what you "
+            "already have."
         ),
     }
 

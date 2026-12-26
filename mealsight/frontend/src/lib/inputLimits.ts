@@ -7,6 +7,13 @@
 /** validation.py's own SUPPORTED_IMAGE_FORMATS, as browser MIME types. */
 export const SUPPORTED_IMAGE_MIME_TYPES = ['image/jpeg', 'image/png', 'image/webp'] as const
 
+/**
+ * A megabyte is 1,000,000 bytes: what Finder, phones and cloud providers show, and what the server counts
+ * (validation.py's BYTES_PER_MB). Dividing by 1,048,576 and printing "MB" once reported a file Finder calls
+ * 18.8 MB as "17.9MB".
+ */
+export const BYTES_PER_MB = 1_000_000
+
 /** settings.py's own max_image_size_mb. */
 export const MAX_IMAGE_SIZE_MB = 10
 
@@ -50,7 +57,10 @@ export interface ValidationResult {
  * and cheap to report after the fact.
  */
 export function validateImageFile(file: File): ValidationResult {
-  const sizeMb = file.size / (1024 * 1024)
+  if (file.size === 0) {
+    return { valid: false, message: 'This photo is empty (0 bytes). Choose it again.' }
+  }
+  const sizeMb = file.size / BYTES_PER_MB
   if (sizeMb > MAX_IMAGE_SIZE_MB) {
     return {
       valid: false,
@@ -88,7 +98,13 @@ export function unsupportedImageMessage(file: File): string {
 }
 
 export function validateAudioFile(file: File): ValidationResult {
-  const sizeMb = file.size / (1024 * 1024)
+  if (file.size === 0) {
+    return {
+      valid: false,
+      message: 'This voice memo is empty (0 bytes). Record or choose it again.',
+    }
+  }
+  const sizeMb = file.size / BYTES_PER_MB
   if (sizeMb > MAX_AUDIO_SIZE_MB) {
     return {
       valid: false,

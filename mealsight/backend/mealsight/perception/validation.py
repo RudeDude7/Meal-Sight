@@ -62,10 +62,10 @@ def validate_image(image_bytes: bytes) -> None:
     primary frame is what gets checked), and that both dimensions are at least
     MIN_IMAGE_DIMENSION_PX.
     """
-    size_mb = len(image_bytes) / (1024 * 1024)
+    size_mb = len(image_bytes) / BYTES_PER_MB
     if size_mb > settings.max_image_size_mb:
         raise ImageValidationError(
-            f"Image is {size_mb:.1f}MB, over the {settings.max_image_size_mb}MB limit."
+            f"Image is {size_mb:.1f}MB, over the {settings.max_image_size_mb:g}MB limit."
         )
 
     # An iPhone MPO is a JPEG; judge (and measure) its primary frame, which is what will be sent.
@@ -85,6 +85,11 @@ def validate_image(image_bytes: bytes) -> None:
             f"Image is {width}x{height}px — below the {MIN_IMAGE_DIMENSION_PX}px minimum on each side."
         )
 
+
+# File sizes are in MB as people read them: a megabyte is 1,000,000 bytes (what Finder, phones and cloud
+# providers show). It used to divide by 1,048,576 (a MiB) and print "MB", so a file Finder called 18.8 MB was
+# reported as "17.9MB over the 10MB limit".
+BYTES_PER_MB = 1_000_000
 
 SUPPORTED_AUDIO_FORMATS: frozenset[str] = frozenset({"WAV", "MP3", "M4A", "WEBM"})
 
@@ -157,7 +162,7 @@ def validate_audio(audio_bytes: bytes) -> None:
     deliberately does not parse (see _WEBM_MAGIC's own comment) —
     duration against settings.max_audio_duration_seconds.
     """
-    size_mb = len(audio_bytes) / (1024 * 1024)
+    size_mb = len(audio_bytes) / BYTES_PER_MB
     if size_mb > MAX_AUDIO_FILE_SIZE_MB:
         raise AudioValidationError(f"Audio is {size_mb:.1f}MB, over the {MAX_AUDIO_FILE_SIZE_MB}MB limit.")
 

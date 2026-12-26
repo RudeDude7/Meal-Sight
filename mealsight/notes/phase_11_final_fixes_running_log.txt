@@ -1299,6 +1299,23 @@ Last updated: 2026-12-14 (entries 1-38).
    quantity. Real pantry rows 92-95 are "TEST ..." fixtures from earlier verification; left for the user to decide.
  - Backend 2651, frontend 422, ruff, mypy --strict, npm run check clean. Not committed.
 
+71. WORDING FIXES FROM THE TESTER REPORT; A STALE-STATE BUG UNDER THE "STUCK" HEADING (2026-12-26)
+ - "Nothing is wrong": the line was BackendWakingNotice, shown whenever the health poller cannot reach the backend, so it stated a cause it could not know. Now: "isn't answering yet.
+   If it was idle, the free host stops it ... about a minute; if it was running a moment ago, it may have restarted or stopped"; after 90 s "if it stays down, the demo may need a
+   restart". The lost-stream message now says the server may have restarted or stopped and that a restart discards the run.
+ - Automatic reconnection: NOT cheap, left alone. The socket already retries 5x (~15 s); a restart discards the run (sessions are in memory, "No such session"), so reconnecting cannot
+   resume it; the only recovery is silently resubmitting, which repeats LLM calls and pantry writes. The "isn't answering" notice does clear by itself.
+ - The stuck "Something went wrong" IS reachable (reproduced in the browser on the old code): crash mid-run, restart, Start new, submit: the heading stays on the error over a run that
+   finishes on the server. Cause: useWebSocket cleared error/result in an effect that runs AFTER the render where the session changes (and not at all for a null session), so the first
+   render of the next run received the previous run's error; Home moved to 'error' and its transition effect only acts from 'streaming'. Fix: the hook returns nothing for a session
+   that is not its own and clears on null. New hook tests (one fails if the guard is removed). Verified on the fixed code: same sequence ends at "No match this time".
+ - "ingredient match 0.0": no-cookable text is now "The closest is X, but it needs a, b, c. ... closer to what you already have." (the score is gone).
+ - 0-byte upload: server returns empty_image / empty_audio ("The photo you sent is empty (0 bytes). Choose it again."), also on /api/pantry/scan; the page catches it before upload; sending
+   nothing is still no_input_provided.
+ - MB vs MiB: fixed the MATHS, not the label: a megabyte is 1,000,000 bytes (BYTES_PER_MB), server and client; "Image is 18.8MB, over the 10MB limit." (was 17.9MB). Limits are now exactly
+   10,000,000 bytes (photo) and 25,000,000 (audio), about 5% tighter than before.
+ - Backend 2659, frontend 433, ruff, mypy --strict, npm run check clean. Not committed.
+
 ---------------------------------------------------------------------
 5. WHAT THE RECORDED EVALUATION SCORES DESCRIBE
 ---------------------------------------------------------------------

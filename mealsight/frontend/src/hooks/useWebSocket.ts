@@ -44,6 +44,11 @@ export function useWebSocket(sessionId: string | null): UseWebSocketResult {
   const [status, setStatus] = useState<WebSocketConnectionStatus>('idle')
   const [result, setResult] = useState<RecommendationResult | null>(null)
   const [error, setError] = useState<string | null>(null)
+  // Which session the four values above belong to. They are cleared by an effect, which runs AFTER the render in
+  // which the session changed, so for one render the previous run's error or result would be handed to the new
+  // run. A page that acted on it (Home moved to "Something went wrong" and stayed there while the new run
+  // finished on the server) is the bug this guards against: values of another session are never returned.
+  const [owner, setOwner] = useState<string | null>(sessionId)
 
   const reconnectAttemptRef = useRef(0)
   const reconnectTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
@@ -52,8 +57,12 @@ export function useWebSocket(sessionId: string | null): UseWebSocketResult {
   const unmountedRef = useRef(false)
 
   useEffect(() => {
+    setOwner(sessionId)
     if (!sessionId) {
       setStatus('idle')
+      setMessages([])
+      setResult(null)
+      setError(null)
       return
     }
 
@@ -121,7 +130,11 @@ export function useWebSocket(sessionId: string | null): UseWebSocketResult {
 
         if (reconnectAttemptRef.current >= MAX_RECONNECT_ATTEMPTS) {
           setStatus('error')
-          setError((current) => current ?? 'Lost connection to the recommendation stream.')
+          setError(
+            (current) =>
+              current ??
+              'Lost connection to the server before this recommendation finished. It may have restarted or stopped (the free demo host also stops when idle), and a restart discards the run. Start a new recommendation to try again.',
+          )
           return
         }
 
@@ -145,5 +158,7 @@ export function useWebSocket(sessionId: string | null): UseWebSocketResult {
     }
   }, [sessionId])
 
+  if (owner !== sessionId)
+    return { messages: [], status: sessionId ? 'connecting' : 'idle', result: null, error: null }
   return { messages, status, result, error }
 }

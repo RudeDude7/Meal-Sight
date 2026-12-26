@@ -35,6 +35,7 @@ from mealsight.pantry.amounts import container_count, to_package_amount
 from mealsight.pantry.category import PANTRY_CATEGORIES, resolve_category
 from mealsight.pantry.edit import PantryEditError, edit_pantry_item, validate_expiry_changes
 from mealsight.pantry.expiry import ExpiryInputError, resolve_timezone, today_in
+from mealsight.pantry.limits import quantity_problem, total_problem
 from mealsight.pantry.models import PantryItemInput
 from mealsight.pantry.shelf_life import load_shelf_life_map, resolve_shelf_life
 from mealsight.pantry.update import update_pantry
@@ -264,6 +265,8 @@ def _check(item: ConfirmItem) -> tuple[str, float | None, str | None, str]:
         raise PantryEditError(
             "invalid", "Quantity must be more than 0 (leave it blank if you don't know).", "quantity"
         )
+    if quantity is not None and (problem := quantity_problem(quantity)):
+        raise PantryEditError("invalid", problem, "quantity")
     unit = " ".join((item.unit or "").split()) or None
     if unit is not None and len(unit) > MAX_UNIT_LENGTH:
         raise PantryEditError("invalid", f"Keep the unit under {MAX_UNIT_LENGTH} characters.", "unit")
@@ -281,6 +284,8 @@ def _package(item: ConfirmItem) -> tuple[float, str] | None:
         return None
     if not math.isfinite(item.package_amount) or item.package_amount <= 0:
         raise PantryEditError("invalid", "The amount must be more than 0.", "package_amount")
+    if problem := quantity_problem(item.package_amount, "The amount"):
+        raise PantryEditError("invalid", problem, "package_amount")
     converted = to_package_amount(item.package_amount, item.package_amount_unit)
     if converted is None:
         raise PantryEditError(
@@ -288,6 +293,8 @@ def _package(item: ConfirmItem) -> tuple[float, str] | None:
             "Give the amount in a weight or volume unit (g, kg, oz, lb, ml, l, cup).",
             "package_amount_unit",
         )
+    if problem := quantity_problem(converted[0], "The amount"):  # after conversion: 1,000 kg is 1,000,000 g
+        raise PantryEditError("invalid", problem, "package_amount")
     return converted
 
 
@@ -310,6 +317,8 @@ async def _add_package(
         if abs(old_size - size) < 1e-9
         else (old_size * old_containers + size * containers) / new_containers
     )
+    if problem := total_problem(existing["remaining_amount"], containers * size, "amount"):
+        raise PantryEditError("conflict", problem)
     remaining = float(existing["remaining_amount"]) + containers * size
     await pantry_db.execute(
         "UPDATE pantry SET quantity = ?, package_amount = ?, remaining_amount = ?, "
@@ -359,6 +368,12 @@ async def _confirm_one(
     package = _package(item)
     if package is not None and quantity is None:
         quantity = 1.0
+    if (
+        package is not None
+        and quantity is not None
+        and (problem := quantity_problem(quantity * package[0], "The amount"))
+    ):
+        raise PantryEditError("invalid", problem, "quantity")  # containers times their size, in g or ml
     canonical = resolve_canonical(normalize_ingredient(name), synonyms)
     if not canonical:
         raise PantryEditError("invalid", "That name does not contain an ingredient.", "name")
@@ -423,6 +438,8 @@ async def _confirm_one(
         status = "increased"
         row_id = int(existing["id"])
     else:
+        if quantity is not None and (problem := total_problem(existing["quantity"], quantity)):
+            raise PantryEditError("conflict", problem)  # never write a sum a row cannot hold
         counted_both = quantity is not None and existing["quantity"] is not None
         if counted_both and unit and existing["unit"] and unit.lower() != str(existing["unit"]).lower():
             raise PantryEditError(

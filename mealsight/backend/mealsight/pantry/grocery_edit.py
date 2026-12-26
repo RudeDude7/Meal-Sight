@@ -32,6 +32,7 @@ from mealsight.pantry.grocery import (
 )
 from mealsight.pantry.grocery_dismissals import record_dismissals
 from mealsight.pantry.grocery_retention import prune_replaced_lists
+from mealsight.pantry.limits import quantity_problem
 from mealsight.pantry.models import GroceryList, GroceryListItem, GroceryPlanInfo, GroceryQuantity
 from mealsight.pantry.quantity_display import describe_amount, describe_quantities
 from mealsight.pantry.shelf_life import ShelfLifeEntry, load_shelf_life_map
@@ -57,6 +58,8 @@ def _clean_amount(quantity: Any, unit: Any) -> tuple[float | None, str | None]:
                 "The quantity must be more than 0. Leave it blank if you don't know it.",
                 "quantity",
             )
+        if problem := quantity_problem(float(quantity)):
+            raise PantryEditError("invalid", problem, "quantity")
     cleaned_unit: str | None = None
     if unit is not None:
         if not isinstance(unit, str):

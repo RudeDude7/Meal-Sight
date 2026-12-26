@@ -74,6 +74,7 @@ from mealsight.matching.specificity import find_full_specificity_match
 from mealsight.matching.synonyms import load_synonym_map, resolve_canonical
 from mealsight.pantry.amounts import convert_to_package_unit
 from mealsight.pantry.density import density_g_per_ml
+from mealsight.pantry.limits import MAX_SERVINGS_MADE
 from mealsight.pantry.sufficiency import scale_factor as servings_scale
 from mealsight.pantry.sufficiency import scaled_quantity
 from mealsight.pantry.unit_compat import is_discrete, units_comparable
@@ -93,8 +94,13 @@ class CookRequest(BaseModel):
 
 
 def _validate_request(body: CookRequest) -> None:
-    if body.servings_made <= 0:
-        raise APIError(400, "invalid_servings", "servings_made must be a positive integer.")
+    if not 1 <= body.servings_made <= MAX_SERVINGS_MADE:
+        raise APIError(
+            400,
+            "invalid_servings",
+            f"servings_made must be a whole number from 1 to {MAX_SERVINGS_MADE}: that is how many portions "
+            "you made.",
+        )
     if body.rating is not None and not (1 <= body.rating <= 5):
         raise APIError(400, "invalid_rating", "rating must be an integer from 1 to 5.")
 

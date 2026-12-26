@@ -38,6 +38,7 @@ from mealsight.pantry.expiry import (
     resolve_timezone,
     today_in,
 )
+from mealsight.pantry.limits import quantity_problem, total_problem
 from mealsight.pantry.models import DeleteItemOutcome, DeleteItemsResult, EditItemResult
 from mealsight.pantry.query import row_to_item
 from mealsight.pantry.shelf_life import load_shelf_life_map, resolve_shelf_life
@@ -101,6 +102,8 @@ def _clean_changes(changes: Mapping[str, Any]) -> dict[str, Any]:
                     "quantity",
                 )
             quantity = float(quantity)
+            if problem := quantity_problem(quantity):
+                raise PantryEditError("invalid", problem, "quantity")
         cleaned["quantity"] = quantity
     if "unit" in changes:
         unit = " ".join(str(changes["unit"] or "").split())
@@ -117,6 +120,8 @@ def _clean_changes(changes: Mapping[str, Any]) -> dict[str, Any]:
                 or value <= 0
             ):
                 raise PantryEditError("invalid", "An amount must be a number above 0.", field)
+            if value is not None and (problem := quantity_problem(float(value), "The amount")):
+                raise PantryEditError("invalid", problem, field)
             cleaned[field] = None if value is None else float(value)
     if "package_unit" in changes:
         package_unit = changes["package_unit"]
@@ -242,6 +247,8 @@ def _resolve_amounts(
                 f"{package:g} {unit}, not {containers:g}. Change one so they agree.",
                 "remaining_amount",
             )
+        if problem := quantity_problem(float(remaining), "The amount"):
+            raise PantryEditError("invalid", problem, "remaining_amount")
         return float(containers), float(package), unit, float(remaining)
     if package is not None and "quantity" in cleaned:
         if quantity is None:
@@ -253,6 +260,8 @@ def _resolve_amounts(
         remaining = (
             remaining + (quantity - old) * package if quantity > old else min(remaining, quantity * package)
         )
+        if problem := quantity_problem(float(remaining), "The amount"):
+            raise PantryEditError("invalid", problem, "quantity")
         return quantity, float(package), unit, remaining
     return quantity, package, unit, remaining
 
@@ -362,6 +371,8 @@ async def edit_pantry_item(
                 f"Your pantry already has {new_name} counted in {other['unit'] or 'no unit'}, and this "
                 f"one is counted in {unit or 'no unit'}. Change the unit so they match, then rename.",
             )
+        if quantity is not None and (problem := total_problem(other["quantity"], quantity)):
+            raise PantryEditError("conflict", problem)
         merged_quantity = (
             (quantity or 0.0) + (other["quantity"] or 0.0)
             if (quantity is not None or other["quantity"] is not None)

@@ -6,6 +6,8 @@ real ASGI transport, no real MCP subprocesses.
 
 from __future__ import annotations
 
+import pytest
+
 from mealsight.agent.mcp_client import ToolCallResult
 from tests.test_api.test_app import FakeManager, running_client
 
@@ -281,3 +283,21 @@ async def test_pantry_failure_after_log_meal_still_returns_200() -> None:
     assert body["meal"]["id"] == 42
     assert body["pantry_deduction_error"] is not None
     assert body["deducted"] == []
+
+
+@pytest.mark.parametrize("servings", [0, -3, 101, 999999])
+async def test_servings_made_outside_one_to_a_hundred_is_refused_with_a_reason(servings: int) -> None:
+    manager = _base_manager()
+    async with running_client(manager) as (client, _manager):
+        response = await client.post("/api/cook", json={"recipe_id": "recipe-1", "servings_made": servings})
+    body = response.json()
+    assert response.status_code == 400 and body["code"] == "invalid_servings"
+    assert "from 1 to 100" in body["message"]
+    assert manager.calls == []  # nothing was logged, nothing was deducted
+
+
+async def test_a_hundred_servings_made_is_the_largest_accepted() -> None:
+    manager = _base_manager()
+    async with running_client(manager) as (client, _manager):
+        response = await client.post("/api/cook", json={"recipe_id": "recipe-1", "servings_made": 100})
+    assert response.status_code == 200

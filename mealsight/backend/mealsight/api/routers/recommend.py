@@ -193,49 +193,48 @@ async def start_recommendation(
     profile: str | None = Form(default=None),
     timezone: str | None = Form(default=None),
 ) -> RecommendationAccepted:
-    _reject_oversized(request)
-
     client_ip = request.client.host if request.client else "unknown"
-    if not rate_limiter.check(client_ip):
-        raise APIError(
-            429,
-            "rate_limited",
-            f"Too many recommendations submitted — limit is "
-            f"{settings.max_submissions_per_minute} per minute per client.",
-        )
+    # The slot is taken first (so a burst of valid requests is really limited) and handed back if the request
+    # is refused below: someone who mistypes three uploads must not be locked out of the app for it.
+    with rate_limiter.admitted(
+        client_ip,
+        too_many=f"Too many recommendations submitted — limit is "
+        f"{settings.max_submissions_per_minute} per minute per client.",
+    ):
+        _reject_oversized(request)
 
-    image_bytes = await image.read() if image is not None else None
-    audio_bytes = await audio.read() if audio is not None else None
-    text_input = text if text and text.strip() else None
+        image_bytes = await image.read() if image is not None else None
+        audio_bytes = await audio.read() if audio is not None else None
+        text_input = text if text and text.strip() else None
 
-    if image_bytes:
-        try:
-            validate_image(image_bytes)
-        except ImageValidationError as exc:
-            raise APIError(400, "invalid_image", str(exc)) from exc
-        # An iPhone MPO becomes its primary frame as plain JPEG here, once, so every later stage (the graph
-        # state, the vision call) handles single-frame bytes and never the multi-frame container.
-        image_bytes = normalize_image(image_bytes)
-    if audio_bytes:
-        try:
-            validate_audio(audio_bytes)
-        except AudioValidationError as exc:
-            raise APIError(400, "invalid_audio", str(exc)) from exc
-    if text_input:
-        try:
-            validate_text(text_input)
-        except TextValidationError as exc:
-            raise APIError(400, "invalid_text", str(exc)) from exc
+        if image_bytes:
+            try:
+                validate_image(image_bytes)
+            except ImageValidationError as exc:
+                raise APIError(400, "invalid_image", str(exc)) from exc
+            # An iPhone MPO becomes its primary frame as plain JPEG here, once, so every later stage (the
+            # graph state, the vision call) handles single-frame bytes and never the multi-frame container.
+            image_bytes = normalize_image(image_bytes)
+        if audio_bytes:
+            try:
+                validate_audio(audio_bytes)
+            except AudioValidationError as exc:
+                raise APIError(400, "invalid_audio", str(exc)) from exc
+        if text_input:
+            try:
+                validate_text(text_input)
+            except TextValidationError as exc:
+                raise APIError(400, "invalid_text", str(exc)) from exc
 
-    if not image_bytes and not audio_bytes and not text_input:
-        raise APIError(400, "no_input_provided", "Provide at least one of image, audio, or text.")
+        if not image_bytes and not audio_bytes and not text_input:
+            raise APIError(400, "no_input_provided", "Provide at least one of image, audio, or text.")
 
-    client_profile = _parse_client_profile(profile)
-    if timezone:
-        try:
-            resolve_timezone(timezone)
-        except ExpiryInputError as exc:
-            raise APIError(400, "invalid_timezone", str(exc)) from exc
+        client_profile = _parse_client_profile(profile)
+        if timezone:
+            try:
+                resolve_timezone(timezone)
+            except ExpiryInputError as exc:
+                raise APIError(400, "invalid_timezone", str(exc)) from exc
 
     session = sessions.create()
 

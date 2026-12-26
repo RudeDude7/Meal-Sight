@@ -19,6 +19,7 @@ from mealsight.db.connection import Database
 from mealsight.matching.normalize import normalize_ingredient
 from mealsight.matching.synonyms import load_synonym_map, resolve_canonical
 from mealsight.pantry._datetime_utils import parse_sqlite_timestamp
+from mealsight.pantry.limits import total_problem
 from mealsight.pantry.models import FlaggedPantryItem, PantryChangeDetail, PantryItemInput, PantryUpdateResult
 from mealsight.pantry.shelf_life import load_shelf_life_map, resolve_shelf_life
 from mealsight.utils.logging import get_logger
@@ -149,6 +150,14 @@ async def update_pantry(
                 # the item exists, not how old it is. freshness_status is
                 # only overwritten by an actual observation.
                 new_quantity = (existing["quantity"] or 0.0) + (item.quantity or 0.0)
+                if total_problem(existing["quantity"], item.quantity):
+                    # Never write a sum a row cannot hold (it would read back as null or infinity). The typed
+                    # path refuses before it gets here; a photo count cannot reach this, so keep what was
+                    # there.
+                    logger.warning(
+                        "pantry_quantity_sum_refused", name=canonical, existing=existing["quantity"]
+                    )
+                    new_quantity = existing["quantity"]
                 status = item.freshness_status if item.freshness_observed else existing["freshness_status"]
                 await pantry_db.execute(
                     "UPDATE pantry SET quantity = ?, freshness_status = ?, "

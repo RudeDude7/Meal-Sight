@@ -184,3 +184,12 @@ async def test_a_name_made_only_of_packaging_words_is_skipped_not_stored_as_a_na
     assert result.added_count == 1
     names = [r["name"] for r in await pantry_db.fetch_all("SELECT name FROM pantry")]
     assert names == ["salt"]
+
+
+async def test_a_photo_sighting_never_writes_a_sum_the_row_cannot_hold(pantry_db: Database) -> None:
+    # Defensive: the typed path refuses first, but update_pantry is shared and must not write infinity.
+    item = PantryItemInput(name="flour", quantity=99_999, unit=None, category="grain")
+    await update_pantry([item], pantry_db=pantry_db, synonym_map={})
+    await update_pantry([item], pantry_db=pantry_db, synonym_map={})
+    row = await pantry_db.fetch_one("SELECT quantity FROM pantry WHERE name = 'flour'")
+    assert row is not None and row["quantity"] == 99_999

@@ -193,6 +193,10 @@ class Settings(BaseSettings):
     # cascade of MCP tool calls), not a cheap read, so this is
     # deliberately much tighter than a general request-rate limit.
     max_submissions_per_minute: int = 10
+    # Refused submissions (too large, wrong type, empty) are free for the person who mistyped, but not
+    # unlimited: this much looser cap stops a stream of garbage uploads from making the server read and
+    # decode files forever.
+    max_rejected_submissions_per_minute: int = 60
     # Local dev origins plus a placeholder Vercel domain — override via
     # the CORS_ALLOWED_ORIGINS env var (a JSON array string, e.g.
     # '["https://real-app.vercel.app"]' — pydantic-settings' own default

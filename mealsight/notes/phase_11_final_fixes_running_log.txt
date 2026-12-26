@@ -1283,6 +1283,22 @@ Last updated: 2026-12-14 (entries 1-38).
  - The test suite's app startup added the nullable display_name column to the real data/pantry.db (57 rows, no data changed). Backend 2618, frontend 422, ruff, mypy --strict,
    npm run check clean. Not committed.
 
+70. REFUSED REQUESTS NO LONGER USE UP THE RATE LIMIT; QUANTITIES AND SERVINGS ARE BOUNDED (2026-12-26)
+ - Limiter: it ran BEFORE validation and counted refused uploads (about ten in a minute locked a user out, valid requests included). Chosen: REFUND, not move-after. The slot is
+   taken first (SubmissionRateLimiter.admitted; a burst of valid requests is genuinely limited) and handed back if the block raises APIError. Moving it after validation would leave
+   refused uploads unthrottled although validation reads up to 36 MB and decodes the image, so refusals count against a separate looser cap (max_rejected_submissions_per_minute
+   = 60). A request refused by the limit itself no longer extends the lockout. POST /api/pantry/scan had the same bug and uses the same context manager. check() removed (dead).
+ - Quantity: MAX_QUANTITY = 100,000 (100 kg or 100 L in g or ml: more than a home kitchen or restaurant walk-in holds of one thing; far below float exactness ~9e15) in
+   pantry/limits.py, applied to a count, an amount after unit conversion, containers x size, every sum, edit, rename-into-existing, and typed grocery lines. Sums that are not
+   finite or exceed the bound are REFUSED with a reason (add: conflict "would make 120,000 ... choose Replace"); update_pantry (shared with photos) keeps the old value and logs
+   instead of writing infinity. Cause of the null: 1e308 + 1e308 = inf, stored by the database, serialised as null. servings_made is 1..100 (matches scaled-recipe and what-if).
+ - Verified (scratch copy, bad Mistral key so valid runs cost nothing): 10 refused then a valid request 202 (committed code: 429); 13 valid in a row = ten 202 then 429; 63 refused =
+   cut off at the 61st; 1e308/999999 refused with the kg/l hint, -5 refused, 60,000 twice leaves the row at 60,000, PATCH 1e308 refused, servings 999999/101/0/-2 refused, 100 ok;
+   the Pantry form shows the message.
+ - Real databases (read-only, nothing deleted): History 7 meals, max servings 4, no 999999 record (the tester ran on a scratch copy); pantry 57 rows, no null/NaN/oversized
+   quantity. Real pantry rows 92-95 are "TEST ..." fixtures from earlier verification; left for the user to decide.
+ - Backend 2651, frontend 422, ruff, mypy --strict, npm run check clean. Not committed.
+
 ---------------------------------------------------------------------
 5. WHAT THE RECORDED EVALUATION SCORES DESCRIBE
 ---------------------------------------------------------------------

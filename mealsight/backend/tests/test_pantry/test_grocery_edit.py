@@ -283,3 +283,12 @@ async def test_a_typed_fractional_count_is_shown_as_typed_not_rounded(pantry_db:
 
     (line,) = [i for s in first.sections for i in s.items]
     assert line.amount_text == "2.5" and line.quantities[0].quantity == 2.5
+
+
+def test_a_manual_grocery_line_quantity_is_bounded_like_the_pantry() -> None:
+    from mealsight.pantry.grocery_edit import _clean_amount
+
+    with pytest.raises(PantryEditError) as caught:
+        _clean_amount(1e308, None)
+    assert "at most 100,000" in caught.value.message
+    assert _clean_amount(100_000, "g")[0] == 100_000

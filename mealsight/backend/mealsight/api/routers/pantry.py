@@ -242,29 +242,32 @@ async def scan_groceries(
     "Found nothing" and "could not be read" are told apart: `vision_failed` is true only when the vision
         provider was unreachable or its answer unusable; `note` carries whichever explanation applies.
     """
-    limit = int((settings.max_image_size_mb + 1) * 1024 * 1024)
-    declared = request.headers.get("content-length")
-    if declared is not None and int(declared) > limit:
-        raise APIError(
-            413, "payload_too_large", f"The photo is over the {settings.max_image_size_mb}MB limit."
-        )
     client_ip = request.client.host if request.client else "unknown"
-    if not rate_limiter.check(client_ip):
-        raise APIError(429, "rate_limited", "Too many photos in a minute. Wait a moment and try again.")
-    if timezone:
-        try:
-            resolve_timezone(timezone)
-        except ExpiryInputError as exc:
-            raise APIError(400, "invalid_timezone", str(exc)) from exc
+    # A refused photo (too large, not an image, no photo) hands its slot back; see
+    # SubmissionRateLimiter.admitted.
+    with rate_limiter.admitted(
+        client_ip, too_many="Too many photos in a minute. Wait a moment and try again."
+    ):
+        limit = int((settings.max_image_size_mb + 1) * 1024 * 1024)
+        declared = request.headers.get("content-length")
+        if declared is not None and int(declared) > limit:
+            raise APIError(
+                413, "payload_too_large", f"The photo is over the {settings.max_image_size_mb}MB limit."
+            )
+        if timezone:
+            try:
+                resolve_timezone(timezone)
+            except ExpiryInputError as exc:
+                raise APIError(400, "invalid_timezone", str(exc)) from exc
 
-    raw = await image.read()
-    if not raw:
-        raise APIError(400, "no_image", "No photo was sent.")
-    try:
-        validate_image(raw)
-    except ImageValidationError as exc:
-        raise APIError(400, "invalid_image", str(exc)) from exc
-    photo = normalize_image(raw)
+        raw = await image.read()
+        if not raw:
+            raise APIError(400, "no_image", "No photo was sent.")
+        try:
+            validate_image(raw)
+        except ImageValidationError as exc:
+            raise APIError(400, "invalid_image", str(exc)) from exc
+        photo = normalize_image(raw)
 
     perception = await analyze_fridge_photo(photo)
     detected = [

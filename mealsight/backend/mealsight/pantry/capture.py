@@ -24,7 +24,7 @@ from dataclasses import dataclass
 from datetime import date, timedelta
 from typing import Any, Literal
 
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, field_validator
 
 from mealsight.db import get_pantry_db, get_recipe_db
 from mealsight.db.connection import Database
@@ -39,6 +39,7 @@ from mealsight.pantry.models import PantryItemInput
 from mealsight.pantry.shelf_life import load_shelf_life_map, resolve_shelf_life
 from mealsight.pantry.update import update_pantry
 from mealsight.utils.logging import get_logger
+from mealsight.utils.names import clean_name
 from mealsight.utils.vision_uncertainty import analyse_vision_name
 
 logger = get_logger("mealsight.pantry.capture")
@@ -134,6 +135,13 @@ class ConfirmItem(BaseModel):
     # With it, `quantity` is how many containers (1 when left blank).
     package_amount: float | None = None
     package_amount_unit: str | None = None
+
+    @field_validator("name", mode="before")
+    @classmethod
+    def _clean_typed_name(cls, value: object) -> object:
+        # Control characters (a null byte) are never part of a name: stripped here, so what is echoed back,
+        # stored and shown is already clean. Everything else is kept exactly as typed.
+        return clean_name(value) if isinstance(value, str) else value
 
 
 class ConfirmOutcome(BaseModel):

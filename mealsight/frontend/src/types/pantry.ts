@@ -11,6 +11,10 @@ export type GrocerySection =
   'produce' | 'protein' | 'dairy' | 'bakery' | 'pantry' | 'frozen' | 'spices' | 'other'
 
 /** The input shape for PATCH /api/pantry. */
+/** What to show for a pantry item: the name as typed when there is one, else the stored name. */
+export const itemLabel = (item: { name: string; display_name?: string | null }): string =>
+  item.display_name ?? item.name
+
 export interface PantryItemInput {
   name: string
   quantity: number | null
@@ -25,7 +29,10 @@ export interface PantryItemInput {
  */
 export interface PantryItem {
   id: number
+  /** The match key (normalised). Shown as typed via display_name when that is set. */
   name: string
+  /** The name exactly as the user typed it; null when the typed name is the key itself or it came from a photo. */
+  display_name?: string | null
   quantity: number | null
   unit: string | null
   category: string

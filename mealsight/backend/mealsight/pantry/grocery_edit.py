@@ -35,6 +35,7 @@ from mealsight.pantry.grocery_retention import prune_replaced_lists
 from mealsight.pantry.models import GroceryList, GroceryListItem, GroceryPlanInfo, GroceryQuantity
 from mealsight.pantry.quantity_display import describe_amount, describe_quantities
 from mealsight.pantry.shelf_life import ShelfLifeEntry, load_shelf_life_map
+from mealsight.utils.names import clean_name
 
 MAX_NAME_LENGTH = 80
 MAX_UNIT_LENGTH = 20
@@ -67,7 +68,7 @@ def _clean_amount(quantity: Any, unit: Any) -> tuple[float | None, str | None]:
 
 
 def _canonical(name: str, synonyms: Mapping[str, str]) -> str:
-    text = " ".join(name.split())
+    text = clean_name(name)
     if not text:
         raise PantryEditError("invalid", "Give the item a name.", "name")
     if len(text) > MAX_NAME_LENGTH:

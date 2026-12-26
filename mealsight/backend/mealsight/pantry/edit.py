@@ -42,6 +42,7 @@ from mealsight.pantry.models import DeleteItemOutcome, DeleteItemsResult, EditIt
 from mealsight.pantry.query import row_to_item
 from mealsight.pantry.shelf_life import load_shelf_life_map, resolve_shelf_life
 from mealsight.utils.logging import get_logger
+from mealsight.utils.names import clean_name
 
 logger = get_logger("mealsight.pantry.edit")
 
@@ -77,7 +78,7 @@ def _clean_changes(changes: Mapping[str, Any]) -> dict[str, Any]:
     _check_expiry_shape(changes)
     cleaned: dict[str, Any] = {field: changes[field] for field in EXPIRY_FIELDS if field in changes}
     if "name" in changes:
-        name = " ".join(str(changes["name"] or "").split())
+        name = clean_name(str(changes["name"] or ""))
         if not name:
             raise PantryEditError("invalid", "A name is required.", "name")
         if len(name) > MAX_NAME_LENGTH:
@@ -312,6 +313,10 @@ async def edit_pantry_item(
     if typed_name is not None and not new_name:
         raise PantryEditError("invalid", "That name does not contain an ingredient.", "name")
     renamed = new_name != previous_name
+    # The name as typed is shown back as typed; the match key (new_name) is what everything else looks up.
+    new_display = (
+        (typed_name if typed_name != new_name else None) if typed_name is not None else row["display_name"]
+    )
     quantity_after, package_amount, package_unit, remaining_amount = _resolve_amounts(
         row, cleaned, cleaned["quantity"] if "quantity" in cleaned else row["quantity"]
     )
@@ -418,6 +423,7 @@ async def edit_pantry_item(
         and quantity == row["quantity"]
         and unit == row["unit"]
         and category == row["category"]
+        and new_display == row["display_name"]
         and (package_amount, package_unit, remaining_amount)
         == (row["package_amount"], row["package_unit"], row["remaining_amount"])
         and own_expiry == {key: row[key] for key in ESTIMATED_COLUMNS}
@@ -426,7 +432,8 @@ async def edit_pantry_item(
         await pantry_db.execute(
             "UPDATE pantry SET name = ?, quantity = ?, unit = ?, category = ?, estimated_shelf_days = ?, "
             "expiry_date = ?, expiry_source = ?, manufactured_date = ?, duration_value = ?, "
-            "duration_unit = ?, package_amount = ?, package_unit = ?, remaining_amount = ? WHERE id = ?",
+            "duration_unit = ?, package_amount = ?, package_unit = ?, remaining_amount = ?, display_name = ? "
+            "WHERE id = ?",
             (
                 new_name,
                 quantity,
@@ -441,6 +448,7 @@ async def edit_pantry_item(
                 package_amount,
                 package_unit,
                 remaining_amount,
+                new_display,
                 item_id,
             ),
         )

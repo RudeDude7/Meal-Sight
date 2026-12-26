@@ -50,7 +50,9 @@ class PantryItem(BaseModel):
     model_config = ConfigDict(frozen=True)
 
     id: int
+    # The match key (normalised). Shown as typed via display_name when that is set.
     name: str
+    display_name: str | None = None
     quantity: float | None
     unit: str | None
     category: str

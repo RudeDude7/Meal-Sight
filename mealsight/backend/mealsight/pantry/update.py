@@ -22,6 +22,7 @@ from mealsight.pantry._datetime_utils import parse_sqlite_timestamp
 from mealsight.pantry.models import FlaggedPantryItem, PantryChangeDetail, PantryItemInput, PantryUpdateResult
 from mealsight.pantry.shelf_life import load_shelf_life_map, resolve_shelf_life
 from mealsight.utils.logging import get_logger
+from mealsight.utils.names import clean_name
 
 logger = get_logger(__name__)
 
@@ -106,6 +107,7 @@ async def update_pantry(
             # A name of only packaging words ("fresh", "canned") names no food: never store a nameless row.
             logger.warning("pantry_item_without_ingredient_skipped", name=item.name)
             continue
+        typed = clean_name(item.name)
         existing = await pantry_db.fetch_one(
             "SELECT id, quantity, estimated_shelf_days, added_date, freshness_status, expiry_source, "
             "package_amount "
@@ -172,8 +174,8 @@ async def update_pantry(
                 INSERT INTO pantry (
                     name, quantity, unit, category, freshness_status,
                     estimated_shelf_days, added_date, last_seen_date, source,
-                    vision_text, vision_confidence, vision_uncertain
-                ) VALUES (?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, 'photo', ?, ?, ?)
+                    vision_text, vision_confidence, vision_uncertain, display_name
+                ) VALUES (?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, 'photo', ?, ?, ?, ?)
                 """,
                 (
                     canonical,
@@ -185,6 +187,8 @@ async def update_pantry(
                     item.vision_text,
                     item.vision_confidence,
                     int(item.vision_uncertain),
+                    # The name as typed, shown back as typed. The match key above is untouched.
+                    typed if typed != canonical else None,
                 ),
             )
             added_count += 1

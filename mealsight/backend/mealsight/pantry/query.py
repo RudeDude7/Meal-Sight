@@ -34,6 +34,7 @@ def _row_to_item(row: Any, today: date, tz: ZoneInfo) -> PantryItem:
     return PantryItem(
         id=row["id"],
         name=row["name"],
+        display_name=row["display_name"],
         quantity=row["quantity"],
         unit=row["unit"],
         category=row["category"],

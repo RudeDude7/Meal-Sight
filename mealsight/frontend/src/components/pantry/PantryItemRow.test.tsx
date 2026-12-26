@@ -90,6 +90,15 @@ describe('PantryItemRow', () => {
     expect(el.textContent).toContain('quantity unknown')
   })
 
+  it('shows the name exactly as typed, accents and all, and edits that text', () => {
+    const el = mount(row({ ...ITEM, name: 'cr me br l e', display_name: 'crème brûlée' }))
+    expect(el.textContent).toContain('crème brûlée')
+    expect(el.textContent).not.toContain('cr me br l e')
+    act(() => button(el, 'Edit').click())
+    const input = el.querySelector('[aria-label="Name for crème brûlée"]') as HTMLInputElement
+    expect(input.value).toBe('crème brûlée')
+  })
+
   it('removes a row with no quantity like any other', async () => {
     const onRemove = vi.fn(async () => undefined)
     const el = mount(row({ ...ITEM, quantity: null }, { onRemove }))

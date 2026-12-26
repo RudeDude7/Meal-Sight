@@ -208,8 +208,15 @@ async def test_a_merge_of_two_quantities_in_different_units_is_refused_and_chang
 
 async def test_a_rename_that_changes_nothing_is_unchanged(pantry_db: Database) -> None:
     item_id = await _add(pantry_db, "pork", 1.0, "pack", "protein")
+    result = await edit_pantry_item(item_id, {"name": "pork"}, pantry_db=pantry_db, synonym_map=SYNONYMS)
+    assert result.action == "unchanged" and result.name == "pork" and result.item.display_name is None
+
+
+async def test_retyping_a_name_in_other_capitals_changes_only_how_it_is_shown(pantry_db: Database) -> None:
+    # The match key is the same ("pork"); the typed name is what the user sees, so it is kept as typed.
+    item_id = await _add(pantry_db, "pork", 1.0, "pack", "protein")
     result = await edit_pantry_item(item_id, {"name": "PORK"}, pantry_db=pantry_db, synonym_map=SYNONYMS)
-    assert result.action == "unchanged" and result.name == "pork"
+    assert result.action == "updated" and result.name == "pork" and result.item.display_name == "PORK"
 
 
 def test_the_frontend_category_list_matches_the_backends() -> None:

@@ -40,7 +40,11 @@ CREATE TABLE IF NOT EXISTS pantry (
     -- drops when a container is used up. See mealsight/pantry/amounts.py.
     package_amount REAL,
     package_unit TEXT,
-    remaining_amount REAL
+    remaining_amount REAL,
+    -- The name exactly as the user typed it, shown instead of `name` when set. `name` is the MATCH KEY (the
+    -- normalised, canonical form every lookup uses: "Sweet Potatoes" is stored as "sweet potato"). NULL means the
+    -- typed name is the key itself, or the row came from a photo.
+    display_name TEXT
 );
 
 -- Per-installation corrections: "when vision writes THIS hedged phrase, the user meant THAT". Applied when a

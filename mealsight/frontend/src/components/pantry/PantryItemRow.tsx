@@ -13,7 +13,12 @@ import { describeExpiry, isExpired } from '@/lib/expiry'
 import { expiryChangesFrom, expiryDraftFrom, type ExpiryDraft } from '@/lib/expiryDraft'
 import { amountError, fullnessView, type AmountDraft } from '@/lib/packageAmount'
 import { daysSinceLastSeen, isStale } from '@/lib/pantryStatus'
-import type { ExpiringItem, PantryEditChanges, PantryItem } from '@/types/pantry'
+import {
+  itemLabel,
+  type ExpiringItem,
+  type PantryEditChanges,
+  type PantryItem,
+} from '@/types/pantry'
 
 interface PantryItemRowProps {
   item: PantryItem
@@ -95,7 +100,8 @@ export function PantryItemRow({
   onWaste,
 }: PantryItemRowProps) {
   const [editing, setEditing] = useState(false)
-  const [nameDraft, setNameDraft] = useState(item.name)
+  const label = itemLabel(item)
+  const [nameDraft, setNameDraft] = useState(label)
   const [quantityDraft, setQuantityDraft] = useState(
     item.quantity === null ? '' : String(item.quantity),
   )
@@ -121,7 +127,7 @@ export function PantryItemRow({
   const fullness = fullnessView(item)
 
   function startEditing(): void {
-    setNameDraft(item.name)
+    setNameDraft(label)
     setQuantityDraft(item.quantity === null ? '' : String(item.quantity))
     setUnitDraft(item.unit ?? '')
     setCategoryDraft(item.category)
@@ -134,7 +140,7 @@ export function PantryItemRow({
 
   async function handleSave(): Promise<void> {
     const changes: PantryEditChanges = {}
-    if (nameDraft.trim() !== item.name) changes.name = nameDraft.trim()
+    if (nameDraft.trim() !== label) changes.name = nameDraft.trim()
     const quantity = quantityDraft.trim() === '' ? null : Number(quantityDraft)
     if (quantity !== null && (Number.isNaN(quantity) || quantity <= 0)) {
       setEditError('Quantity must be more than 0. Leave it blank if you don’t know it.')
@@ -221,7 +227,7 @@ export function PantryItemRow({
                 onChange={(event) => setNameDraft(event.target.value)}
                 disabled={saving}
                 className={`${fieldClass} w-56`}
-                aria-label={`Name for ${item.name}`}
+                aria-label={`Name for ${label}`}
               />
             </label>
             <label className="flex flex-col gap-1">
@@ -235,7 +241,7 @@ export function PantryItemRow({
                 placeholder="unknown"
                 disabled={saving}
                 className={`${fieldClass} w-24 font-mono`}
-                aria-label={`Quantity for ${item.name}`}
+                aria-label={`Quantity for ${label}`}
               />
             </label>
             <label className="flex flex-col gap-1">
@@ -247,7 +253,7 @@ export function PantryItemRow({
                 placeholder="optional"
                 disabled={saving}
                 className={`${fieldClass} w-24`}
-                aria-label={`Unit for ${item.name}`}
+                aria-label={`Unit for ${label}`}
               />
             </label>
             <label className="flex flex-col gap-1">
@@ -257,7 +263,7 @@ export function PantryItemRow({
                 onChange={(event) => setCategoryDraft(event.target.value)}
                 disabled={saving}
                 className={fieldClass}
-                aria-label={`Category for ${item.name}`}
+                aria-label={`Category for ${label}`}
               >
                 {PANTRY_CATEGORIES.map((cat) => (
                   <option key={cat} value={cat}>
@@ -280,7 +286,7 @@ export function PantryItemRow({
               draft={amountDraft}
               onChange={setAmountDraft}
               disabled={saving}
-              label={item.name}
+              label={label}
               heading="Amount in each"
             />
             {amountDraft.size.trim() !== '' && (
@@ -295,7 +301,7 @@ export function PantryItemRow({
                   placeholder="all of it"
                   disabled={saving}
                   className={`${fieldClass} w-28 font-mono`}
-                  aria-label={`Amount left for ${item.name}`}
+                  aria-label={`Amount left for ${label}`}
                 />
               </label>
             )}
@@ -304,7 +310,7 @@ export function PantryItemRow({
             draft={expiryDraft}
             onChange={setExpiryDraft}
             disabled={saving}
-            label={item.name}
+            label={label}
           />
           <p className="text-label text-steel-400">
             Renaming changes its category, shelf life and recipe matching, and merges it into an
@@ -327,12 +333,16 @@ export function PantryItemRow({
               onChange={(event) => onSelectedChange(item, event.target.checked)}
               disabled={busy}
               className="mt-1.5 h-4 w-4 accent-ink-900"
-              aria-label={`Select ${item.name}`}
+              aria-label={`Select ${label}`}
             />
           )}
           <div className="flex flex-col gap-1">
             <div className="flex flex-wrap items-center gap-2">
-              <span className="text-body-lg capitalize text-ink-900">{item.name}</span>
+              <span
+                className={`text-body-lg text-ink-900${item.display_name ? '' : ' capitalize'}`}
+              >
+                {label}
+              </span>
               {expired && <Stamp signal="negative">expired</Stamp>}
               {expiringSoon && <Stamp signal="active">expiring soon</Stamp>}
               {onPack && (

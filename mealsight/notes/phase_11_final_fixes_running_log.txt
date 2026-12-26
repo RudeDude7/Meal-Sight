@@ -1263,6 +1263,26 @@ Last updated: 2026-12-14 (entries 1-38).
  - Test audio fixture is now a loud tone (silence is correctly not a memo); added tests/fixtures/audio/chrome_silence.webm. Backend 2590, frontend 421, ruff, mypy --strict,
    npm run check clean. Not committed.
 
+69. NAMES ARE STORED AS TYPED; ONLY THE MATCH KEY IS NORMALISED (2026-12-26)
+ - Report: pantry.name held the NORMALISED KEY, not the typed name (capture.py and update.py store resolve_canonical(normalize_ingredient(name))). "Crème Fraîche" listed as
+   "cr me fra che", "fideuà" as "fideu", "Sweet Potatoes" as "sweet potato"; _NON_WORD_RE [^a-z0-9\s] turns every non-ASCII letter into a space. Recipe ingredient names are stored
+   intact and normalised at match time with the same function, so both sides are stripped identically and matching works despite it (changing one side alone would break it).
+   Only 2 corpus ingredient names are non-ASCII (Gruyere, Tomato Puree); no recipe ingredient normalises to empty. Gruyere is bridged by the synonym table; Tomato Puree,
+   Creme Fraiche and fideua are NOT (accent-less typing does not match the accented form): a separate defect, accent folding would fix it but moves Latin keys and the eval.
+   A name with no Latin letters normalises to "" and every write path refuses it with a reason (pantry 422, rename 400, grocery 400); update_pantry (photo path) drops it with
+   only a log line. Existing mangled rows ("cream demi ecr me") in the real pantry cannot be recovered.
+ - Fix (safe part): new nullable pantry.display_name (schema + additive migration) = the name as typed, set on insert and on rename, kept as first typed when more is added, NULL
+   when typed == key. name stays the key. API returns both; the Pantry page shows display_name (no CSS title-casing of a typed name), also in edit and notices. Other pages still
+   show the key. utils/names.clean_name at the input boundary (add, rename, typed grocery lines): NFC, whitespace to one space, strips control/surrogate/private-use/unassigned code
+   points (a null byte is no longer echoed or stored); keeps accents, CJK, Hebrew, emoji, Persian ZWNJ. One key change: names containing control characters ("bad\x00name" was "bad
+   name", now "badname"). Grocery manual lines are cleaned but still store the key.
+ - Verified (scratch copies of the real DBs, committed code vs new, same 12 typed names): cookable 2, score sum 33.1835, per-recipe hash b08b4dd854356ee9 identical; pantry.name
+   identical for all 68 rows; corpus hash unchanged 42f091e503d0. Browser: "crème brûlée plate" shown intact after reload; "寿司 (sushi)" matches sushi, "עברית hebrew" matches hebrew.
+ - SECOND (proposal only, not done): pure CJK/Hebrew names are still refused. Recommended: keep refusing with a better reason ("add an English word so recipes can match it, e.g.
+   寿司 (sushi)"). Not recommended: store with an unmatchable key. Separate: accent folding. Awaiting the user's decision.
+ - The test suite's app startup added the nullable display_name column to the real data/pantry.db (57 rows, no data changed). Backend 2618, frontend 422, ruff, mypy --strict,
+   npm run check clean. Not committed.
+
 ---------------------------------------------------------------------
 5. WHAT THE RECORDED EVALUATION SCORES DESCRIBE
 ---------------------------------------------------------------------

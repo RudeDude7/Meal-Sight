@@ -25,13 +25,14 @@ import { WhatCanIMake } from '@/components/pantry/WhatCanIMake'
 import { isExpired } from '@/lib/expiry'
 import { describePlanImpact, probePlans } from '@/lib/planImpact'
 import { isStale } from '@/lib/pantryStatus'
-import type {
-  ExpiringItem,
-  PantryDeleteResult,
-  PantryEditChanges,
-  PantryEditResult,
-  PantryItem,
-  ConfirmItemInput,
+import {
+  itemLabel,
+  type ExpiringItem,
+  type PantryDeleteResult,
+  type PantryEditChanges,
+  type PantryEditResult,
+  type PantryItem,
+  type ConfirmItemInput,
 } from '@/types/pantry'
 
 interface Notice {
@@ -167,7 +168,7 @@ export function Pantry() {
   }
 
   async function handleRemove(item: PantryItem): Promise<void> {
-    await removingFromPantry(item.name, () => deletePantryItem(item.id))
+    await removingFromPantry(itemLabel(item), () => deletePantryItem(item.id))
     setNotice(null)
     await load()
   }
@@ -189,9 +190,12 @@ export function Pantry() {
   }
 
   async function handleWasteItem(item: PantryItem): Promise<void> {
-    const insight = await removingFromPantry(item.name, () => throwOut(item))
+    const insight = await removingFromPantry(itemLabel(item), () => throwOut(item))
     setWasteInsight(insight)
-    setNotice({ tone: 'info', text: `Threw out ${item.name} and logged it as wasted (expired).` })
+    setNotice({
+      tone: 'info',
+      text: `Threw out ${itemLabel(item)} and logged it as wasted (expired).`,
+    })
     await load()
   }
 
@@ -205,7 +209,7 @@ export function Pantry() {
         try {
           insight = (await throwOut(item)) ?? insight
         } catch {
-          failed.push(item.name)
+          failed.push(itemLabel(item))
         }
       }
     })
@@ -323,7 +327,7 @@ export function Pantry() {
 
   const allSelected = sortedItems.length > 0 && sortedItems.every((item) => selected.has(item.id))
   const someSelected = selected.size > 0 && !allSelected
-  const selectedNames = sortedItems.filter((item) => selected.has(item.id)).map((item) => item.name)
+  const selectedNames = sortedItems.filter((item) => selected.has(item.id)).map(itemLabel)
 
   return (
     <section className="rounded-sm bg-paper-raised p-8">

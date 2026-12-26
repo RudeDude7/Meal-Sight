@@ -173,3 +173,59 @@ async def test_extraction_failure_preserves_the_transcript_with_empty_constraint
     assert result.dietary_restrictions == []
     assert result.additional_context is not None
     assert "unavailable" in result.additional_context.lower()
+
+
+# ---- no speech, and a rejected key ----
+
+
+async def test_silent_audio_is_not_transcribed_and_is_reported_as_no_speech(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    audio = FakeAudioProvider(text="Thank you.")  # what Whisper says about silence
+    text = FakeTextProvider(result=RawExtractedConstraints())
+    _patch_providers(monkeypatch, audio, text)
+
+    result = await analyze_voice_memo(make_wav_bytes(silent=True), synonym_map={})
+
+    assert result.failure == "no_speech"
+    assert result.raw_transcript == ""
+    assert audio.calls == [] and text.calls == []  # no call was spent on, and nothing acted on, a silent clip
+
+
+async def test_a_transcript_that_comes_back_empty_is_no_speech(monkeypatch: pytest.MonkeyPatch) -> None:
+    _patch_providers(
+        monkeypatch, FakeAudioProvider(text="  "), FakeTextProvider(result=RawExtractedConstraints())
+    )
+
+    result = await analyze_voice_memo(make_wav_bytes(), synonym_map={})
+
+    assert result.failure == "no_speech" and result.raw_transcript == ""
+
+
+async def test_a_rejected_key_is_its_own_cause_and_an_outage_is_another(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from mealsight.providers.exceptions import ProviderAuthError, ProviderUnavailable
+
+    for error, expected in (
+        (ProviderAuthError("rejected", provider="groq", model_id="m"), "credentials"),
+        (ProviderUnavailable("down", provider="groq", model_id="m"), "unavailable"),
+    ):
+        _patch_providers(
+            monkeypatch, FakeAudioProvider(error=error), FakeTextProvider(result=RawExtractedConstraints())
+        )
+        result = await analyze_voice_memo(make_wav_bytes(), synonym_map={})
+        assert result.failure == expected and result.raw_transcript == ""
+
+
+async def test_extraction_failing_after_a_good_transcript_keeps_the_words_and_says_partial(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from mealsight.providers.exceptions import ProviderUnavailable
+
+    text = FakeTextProvider(error=ProviderUnavailable("down", provider="mistral", model_id="m"))
+    _patch_providers(monkeypatch, FakeAudioProvider(text="vegetarian pasta"), text)
+
+    result = await analyze_voice_memo(make_wav_bytes(), synonym_map={})
+
+    assert result.failure == "partial" and result.raw_transcript == "vegetarian pasta"

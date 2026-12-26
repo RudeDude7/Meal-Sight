@@ -115,8 +115,10 @@ async def run_recommendation(
                 )
         raise_if_unavailable(failures)
         notices = optional_service_notices(failures)
-    if notices:
-        final_state["service_notices"] = notices
+    # One notice channel: what perception could not read, and the optional services a run could not reach.
+    combined = [*final_state.get("service_notices", []), *notices]
+    if combined:
+        final_state["service_notices"] = combined
 
     logger.info("recommendation_finished", trace_id=trace_id)
     return final_state

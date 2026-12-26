@@ -25,8 +25,9 @@ import httpx
 from pydantic import BaseModel, ValidationError
 
 from mealsight.config.settings import settings
+from mealsight.providers import credentials
 from mealsight.providers.base import SchemaT, TextProvider, TextResponse, VisionProvider
-from mealsight.providers.exceptions import InvalidResponse, ProviderUnavailable
+from mealsight.providers.exceptions import InvalidResponse, ProviderAuthError, ProviderUnavailable
 from mealsight.providers.rate_limiter import RateLimiter
 from mealsight.providers.retry import request_with_retry
 from mealsight.utils.images import normalize_image
@@ -183,7 +184,11 @@ class MistralProvider(TextProvider, VisionProvider):
         return {"Authorization": f"Bearer {settings.mistral_api_key.get_secret_value()}"}
 
     async def _send_chat(self, body: dict[str, Any], model_id: str, estimated_tokens: int) -> TextResponse:
-        await self._rate_limiter.acquire(model_id, estimated_tokens)
+        # A known-bad key must not queue behind the pacing, and a call already queued stops waiting if a
+        # sibling call learns the key is rejected.
+        await credentials.acquire_unless_rejected(
+            "mistral", model_id, lambda: self._rate_limiter.acquire(model_id, estimated_tokens)
+        )
         started = time.monotonic()
 
         async def make_request() -> httpx.Response:
@@ -196,6 +201,10 @@ class MistralProvider(TextProvider, VisionProvider):
         )
         latency_ms = (time.monotonic() - started) * 1000
 
+        if response.status_code == 401:
+            raise ProviderAuthError(
+                "Mistral rejected its API key (HTTP 401)", provider="mistral", model_id=model_id
+            )
         if response.status_code >= 400:
             raise ProviderUnavailable(
                 f"Mistral returned HTTP {response.status_code}", provider="mistral", model_id=model_id

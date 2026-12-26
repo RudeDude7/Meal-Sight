@@ -20,8 +20,9 @@ from typing import Any
 import httpx
 
 from mealsight.config.settings import settings
+from mealsight.providers import credentials
 from mealsight.providers.base import AudioProvider, TranscriptionResponse
-from mealsight.providers.exceptions import InvalidResponse, ProviderUnavailable
+from mealsight.providers.exceptions import InvalidResponse, ProviderAuthError, ProviderUnavailable
 from mealsight.providers.rate_limiter import RateLimiter
 from mealsight.providers.retry import request_with_retry
 from mealsight.utils.logging import current_trace_id, get_logger
@@ -50,7 +51,10 @@ class GroqProvider(AudioProvider):
     async def transcribe(self, audio_bytes: bytes, filename: str, model_id: str) -> TranscriptionResponse:
         # Whisper's limit on this account is RPS-only (see settings.MODEL_RATE_LIMITS,
         # tpm=0), so the estimate here only ever affects the request-rate bucket.
-        await self._rate_limiter.acquire(model_id, estimated_tokens=0)
+        # A known-bad key must not queue behind the pacing (see providers.credentials).
+        await credentials.acquire_unless_rejected(
+            "groq", model_id, lambda: self._rate_limiter.acquire(model_id, estimated_tokens=0)
+        )
         started = time.monotonic()
 
         content_type = mimetypes.guess_type(filename)[0] or "application/octet-stream"
@@ -79,6 +83,10 @@ class GroqProvider(AudioProvider):
                 model_id=model_id,
             )
 
+        if response.status_code == 401:
+            raise ProviderAuthError(
+                "Groq rejected its API key (HTTP 401)", provider="groq", model_id=model_id
+            )
         if response.status_code >= 400:
             raise ProviderUnavailable(
                 f"Groq returned HTTP {response.status_code}", provider="groq", model_id=model_id

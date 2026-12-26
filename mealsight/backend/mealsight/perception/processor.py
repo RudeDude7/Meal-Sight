@@ -40,6 +40,7 @@ from mealsight.perception.dietary import normalize_dietary_restriction
 from mealsight.perception.models import (
     AudioPerception,
     IdentifiedItem,
+    PerceptionFailure,
     RawExtractedConstraints,
     RawVisionPerception,
     TextPerception,
@@ -47,6 +48,7 @@ from mealsight.perception.models import (
 )
 from mealsight.perception.prompt import VISION_PERCEPTION_PROMPT, build_extraction_prompt
 from mealsight.perception.restrictions import detect_dietary_restrictions
+from mealsight.perception.speech import measure_speech
 from mealsight.perception.units import sanitize_quantity_unit
 from mealsight.perception.validation import (
     AudioValidationError,
@@ -58,6 +60,7 @@ from mealsight.perception.validation import (
     validate_text,
 )
 from mealsight.providers import ProviderError, get_audio_provider, get_text_provider, get_vision_provider
+from mealsight.providers.exceptions import ProviderAuthError
 from mealsight.providers.mistral import strip_code_fences
 from mealsight.utils.images import normalize_image
 from mealsight.utils.logging import get_logger
@@ -87,8 +90,15 @@ _UNAVAILABLE_NOTE = "Vision analysis was unavailable — continuing without phot
 VISION_UNAVAILABLE_NOTE = _UNAVAILABLE_NOTE
 
 
-def _empty_perception(note: str) -> VisionPerception:
-    return VisionPerception(identified_items=[], total_items_found=0, photo_quality="unknown", notes=note)
+def _empty_perception(note: str, failure: PerceptionFailure | None = None) -> VisionPerception:
+    return VisionPerception(
+        identified_items=[], total_items_found=0, photo_quality="unknown", notes=note, failure=failure
+    )
+
+
+def _failure_for(exc: ProviderError) -> PerceptionFailure:
+    """A rejected key is its own cause (nothing the user can fix); everything else is "unavailable"."""
+    return "credentials" if isinstance(exc, ProviderAuthError) else "unavailable"
 
 
 def _parse_raw_response(text: str) -> RawVisionPerception:
@@ -155,7 +165,7 @@ async def analyze_fridge_photo(
         validate_image(image_bytes)
     except ImageValidationError as exc:
         logger.warning("vision_perception_image_rejected", reason=str(exc))
-        return _empty_perception(str(exc))
+        return _empty_perception(str(exc), "rejected")
     # Whatever reached this point (the API edge already normalizes, but this function is also called
     # directly), the provider receives single-frame JPEG bytes and never an MPO container.
     image_bytes = normalize_image(image_bytes)
@@ -170,13 +180,13 @@ async def analyze_fridge_photo(
         _consecutive_parse_failures = 0
     except ProviderError as exc:
         logger.warning("vision_perception_provider_failed", error=str(exc))
-        return _empty_perception(_UNAVAILABLE_NOTE)
+        return _empty_perception(_UNAVAILABLE_NOTE, _failure_for(exc))
     except (json.JSONDecodeError, ValidationError) as exc:
         _record_parse_failure(response_text, exc)
-        return _empty_perception(_UNAVAILABLE_NOTE)
+        return _empty_perception(_UNAVAILABLE_NOTE, "unavailable")
     except Exception:
         logger.error("vision_perception_unexpected_failure", exc_info=True)
-        return _empty_perception(_UNAVAILABLE_NOTE)
+        return _empty_perception(_UNAVAILABLE_NOTE, "unavailable")
 
     pantry_db = pantry_db or get_pantry_db()
     if synonym_map is None:
@@ -265,13 +275,14 @@ def to_pantry_item_inputs(perception: VisionPerception) -> list[PantryItemInput]
     return inputs
 
 
+_NO_SPEECH_NOTE = "No speech was detected in the recording."
 _TRANSCRIPTION_UNAVAILABLE_NOTE = (
     "Transcription was unavailable — continuing without audio-derived constraints."
 )
 _EXTRACTION_UNAVAILABLE_NOTE = "Extraction was unavailable — continuing with the transcript only."
 
 
-def _empty_audio_perception(note: str) -> AudioPerception:
+def _empty_audio_perception(note: str, failure: PerceptionFailure | None = None) -> AudioPerception:
     return AudioPerception(
         raw_transcript="",
         servings=None,
@@ -284,6 +295,7 @@ def _empty_audio_perception(note: str) -> AudioPerception:
         protein_preference=None,
         occasion=None,
         additional_context=note,
+        failure=failure,
     )
 
 
@@ -300,6 +312,7 @@ def _transcript_only_perception(transcript: str, note: str) -> AudioPerception:
         protein_preference=None,
         occasion=None,
         additional_context=note,
+        failure="partial",
     )
 
 
@@ -405,21 +418,38 @@ async def analyze_voice_memo(
         validate_audio(audio_bytes)
     except AudioValidationError as exc:
         logger.warning("audio_perception_rejected", reason=str(exc))
-        return _empty_audio_perception(str(exc))
+        return _empty_audio_perception(str(exc), "rejected")
+
+    # Did anyone speak? Answered from the audio itself BEFORE spending a transcription call, and never
+    # from the transcript: Whisper turns silence into a stock phrase ("Thank you.") that is
+    # indistinguishable from a real answer by anything it reports (mealsight.perception.speech). A format
+    # that cannot be measured without a decoder is not judged here, and its transcript is trusted as before.
+    evidence = measure_speech(audio_bytes)
+    if evidence.has_speech is False:
+        logger.warning(
+            "audio_perception_no_speech", kind=evidence.kind, speech_seconds=evidence.speech_seconds
+        )
+        return _empty_audio_perception(_NO_SPEECH_NOTE, "no_speech")
 
     try:
         audio_provider = get_audio_provider()
         audio_format = detect_audio_format(audio_bytes)
         filename = f"memo.{_AUDIO_FORMAT_TO_EXTENSION[audio_format]}"
         transcription = await audio_provider.transcribe(audio_bytes, filename, settings.AUDIO_MODEL)
-    except (ProviderError, AudioValidationError) as exc:
+    except ProviderError as exc:
         logger.warning("audio_perception_transcription_failed", error=str(exc))
-        return _empty_audio_perception(_TRANSCRIPTION_UNAVAILABLE_NOTE)
+        return _empty_audio_perception(_TRANSCRIPTION_UNAVAILABLE_NOTE, _failure_for(exc))
+    except AudioValidationError as exc:
+        logger.warning("audio_perception_transcription_failed", error=str(exc))
+        return _empty_audio_perception(_TRANSCRIPTION_UNAVAILABLE_NOTE, "unavailable")
     except Exception:
         logger.error("audio_perception_transcription_unexpected_failure", exc_info=True)
-        return _empty_audio_perception(_TRANSCRIPTION_UNAVAILABLE_NOTE)
+        return _empty_audio_perception(_TRANSCRIPTION_UNAVAILABLE_NOTE, "unavailable")
 
     transcript = transcription.text
+    if not transcript.strip():
+        # A real answer from the model, and it is "nothing was said".
+        return _empty_audio_perception(_NO_SPEECH_NOTE, "no_speech")
 
     try:
         text_provider = get_text_provider()
@@ -461,7 +491,7 @@ _TEXT_EXTRACTION_UNAVAILABLE_NOTE = (
 )
 
 
-def _empty_text_perception(note: str) -> TextPerception:
+def _empty_text_perception(note: str, failure: PerceptionFailure | None = None) -> TextPerception:
     return TextPerception(
         servings=None,
         max_cook_time_minutes=None,
@@ -473,6 +503,7 @@ def _empty_text_perception(note: str) -> TextPerception:
         protein_preference=None,
         occasion=None,
         additional_context=note,
+        failure=failure,
     )
 
 
@@ -511,7 +542,7 @@ async def analyze_text_input(
         validate_text(text)
     except TextValidationError as exc:
         logger.warning("text_perception_rejected", reason=str(exc))
-        return _empty_text_perception(str(exc))
+        return _empty_text_perception(str(exc), "rejected")
 
     try:
         text_provider = get_text_provider()
@@ -520,10 +551,10 @@ async def analyze_text_input(
         )
     except ProviderError as exc:
         logger.warning("text_perception_extraction_failed", error=str(exc))
-        return _empty_text_perception(_TEXT_EXTRACTION_UNAVAILABLE_NOTE)
+        return _empty_text_perception(_TEXT_EXTRACTION_UNAVAILABLE_NOTE, _failure_for(exc))
     except Exception:
         logger.error("text_perception_extraction_unexpected_failure", exc_info=True)
-        return _empty_text_perception(_TEXT_EXTRACTION_UNAVAILABLE_NOTE)
+        return _empty_text_perception(_TEXT_EXTRACTION_UNAVAILABLE_NOTE, "unavailable")
 
     if synonym_map is None:
         synonym_map = await load_synonym_map(recipe_db or get_recipe_db())

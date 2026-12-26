@@ -120,6 +120,9 @@ def _serialize_result(final_state: MealSightState) -> dict[str, object]:
             # UnifiedMealRequest is a pydantic model (what the system understood from the request); the raw
             # perception objects stay out. It holds no transcript, bytes or other visitor's data.
             result[field] = value.model_dump(mode="json") if hasattr(value, "model_dump") else value
+    if final_state.get("terminal"):
+        # Refused: nothing the user sent could be used. A reason, never a recommendation.
+        result["refusal"] = final_state.get("terminal_reason") or "Nothing you sent could be used."
     explore_context = build_explore_context(final_state)
     if explore_context is not None:
         result["explore"] = explore_context

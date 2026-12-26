@@ -129,6 +129,23 @@ describe('a finished recommendation comes back', () => {
     expect(text(page, 'service-notices')).toContain('profile and history service was unavailable')
   })
 
+  it('shows a refusal with its reason, and no recommendation, when nothing sent could be used', async () => {
+    keep(
+      stored({
+        result: {
+          refusal:
+            "I couldn't use what you sent. No speech was detected in your voice memo, so it was not used.",
+          final_response: 'x',
+        } as RecommendationResult,
+      }),
+    )
+    const page = await mount()
+
+    expect(text(page, 'refusal')).toContain('No speech was detected in your voice memo')
+    expect(page.querySelector('[data-testid="result-view"]')).toBeNull()
+    expect(page.textContent).toContain('Couldn’t use what you sent')
+  })
+
   it('says so when the pantry has changed since it was made', async () => {
     getPantry.mockResolvedValue({ items: [{ name: 'egg', quantity: 1 }], count: 1 })
     keep(stored())

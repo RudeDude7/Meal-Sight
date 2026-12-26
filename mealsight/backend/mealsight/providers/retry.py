@@ -24,7 +24,7 @@ from typing import Any
 import httpx
 
 from mealsight.config.settings import settings
-from mealsight.providers import outcomes
+from mealsight.providers import credentials, outcomes
 from mealsight.providers.exceptions import ProviderTimeout, ProviderUnavailable, RateLimitExceeded
 
 RETRYABLE_STATUS_CODES = frozenset({429, 500, 502, 503, 504})
@@ -107,8 +107,11 @@ async def request_with_retry(
         if response.status_code not in RETRYABLE_STATUS_CODES:
             if response.status_code < 300:
                 outcomes.record(provider, outcomes.OK)
+                credentials.clear(provider)
             elif response.status_code in (401, 403):
                 outcomes.record(provider, outcomes.AUTH_ERROR)
+                if response.status_code == 401:
+                    credentials.mark_rejected(provider)
             return response
 
         if attempt >= max_retries:

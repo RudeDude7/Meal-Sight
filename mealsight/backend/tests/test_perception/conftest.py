@@ -6,6 +6,8 @@ Groq calls — no live API call anywhere in this test package.
 
 from __future__ import annotations
 
+import math
+import struct
 import wave
 from collections.abc import AsyncIterator
 from io import BytesIO
@@ -80,18 +82,27 @@ def make_webp_bytes(width: int = 400, height: int = 400) -> bytes:
     return buffer.getvalue()
 
 
-def make_wav_bytes(duration_seconds: float = 2.0, frame_rate: int = 16000) -> bytes:
-    """A real, minimal, valid WAV file (silence), built with the
-    standard library's own wave module — so mutagen's decode step in
-    validate_audio actually succeeds against it, rather than a
-    hand-rolled byte stub that only looks like audio."""
+def make_wav_bytes(duration_seconds: float = 2.0, frame_rate: int = 16000, *, silent: bool = False) -> bytes:
+    """A real, minimal, valid WAV file, built with the standard library's own wave module, so mutagen's decode
+    step in validate_audio actually succeeds against it.
+
+    By default it carries a loud tone: the perception pipeline measures whether anyone spoke before it
+    transcribes (mealsight.perception.speech), and pure silence is, correctly, not treated as a voice memo.
+    silent=True gives digital silence."""
     buffer = BytesIO()
     frame_count = int(duration_seconds * frame_rate)
+    if silent:
+        frames = b"\x00\x00" * frame_count
+    else:
+        frames = b"".join(
+            struct.pack("<h", int(9000 * math.sin(2 * math.pi * 220 * i / frame_rate)))
+            for i in range(frame_count)
+        )
     with wave.open(buffer, "wb") as w:
         w.setnchannels(1)
         w.setsampwidth(2)
         w.setframerate(frame_rate)
-        w.writeframes(b"\x00\x00" * frame_count)
+        w.writeframes(frames)
     return buffer.getvalue()
 
 

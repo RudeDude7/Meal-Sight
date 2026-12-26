@@ -32,6 +32,14 @@ class ProviderUnavailable(ProviderError):
     Cloudflare bot fingerprinting) after exhausting retries."""
 
 
+class ProviderAuthError(ProviderUnavailable):
+    """The provider rejected the API key (HTTP 401).
+
+    Not transient: retrying, or waiting for a rate-limit slot, cannot fix it. A subclass of
+    ProviderUnavailable
+    so callers that only care "it did not answer" keep working."""
+
+
 class InvalidResponse(ProviderError):
     """The provider responded successfully at the HTTP level, but the body
     could not be parsed or did not validate against the expected shape.

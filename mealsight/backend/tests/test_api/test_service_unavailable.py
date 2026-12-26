@@ -134,3 +134,23 @@ async def test_a_resolved_plan_still_updates_the_list() -> None:
     async with running_client(manager) as (client, _m):
         response = await client.put("/api/grocery-list/plan", json=body)
     assert response.status_code == 200
+
+
+def test_a_refused_run_is_serialized_as_a_refusal_with_its_reason() -> None:
+    from mealsight.api.routers.recommend import _serialize_result
+
+    result = _serialize_result(
+        {  # type: ignore[arg-type]
+            "terminal": True,
+            "terminal_reason": "I couldn't use what you sent. No speech was detected in your voice memo.",
+            "final_response": "I couldn't use what you sent. No speech was detected in your voice memo.",
+        }
+    )
+    assert result["refusal"] == "I couldn't use what you sent. No speech was detected in your voice memo."
+    assert "top_recommendation" not in result
+
+
+def test_a_normal_run_has_no_refusal() -> None:
+    from mealsight.api.routers.recommend import _serialize_result
+
+    assert "refusal" not in _serialize_result({"final_response": "Cook the pierogi"})  # type: ignore[arg-type]

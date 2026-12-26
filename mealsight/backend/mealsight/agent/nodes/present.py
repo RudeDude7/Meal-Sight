@@ -205,7 +205,10 @@ async def present(state: MealSightState, runtime: Runtime[AgentContext]) -> dict
             runtime,
             final_response=state.get("terminal_reason") or "No usable input was provided this run.",
         )
-        return {"stream_messages": [f"[{NODE_NAME}] Skipped — no usable input."]}
+        return {
+            "final_response": state.get("terminal_reason") or "No usable input was provided this run.",
+            "stream_messages": [f"[{NODE_NAME}] Skipped — no usable input."],
+        }
 
     try:
         mcp_calls = runtime.context.mcp.get_call_log()

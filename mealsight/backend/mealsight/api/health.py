@@ -27,6 +27,7 @@ from mealsight.agent.mcp_client import EXPECTED_TOOLS, MCPClientManager
 from mealsight.api.sessions import SessionStore
 from mealsight.api.startup import McpStartup
 from mealsight.config.settings import settings
+from mealsight.providers import credentials
 from mealsight.providers.groq import BASE_URL as GROQ_BASE_URL
 from mealsight.providers.mistral import BASE_URL as MISTRAL_BASE_URL
 from mealsight.utils.logging import get_logger
@@ -53,16 +54,33 @@ async def _check_mcp_servers(manager: MCPClientManager) -> dict[str, Any]:
     return dict(zip(names, probes, strict=True))
 
 
+def _credentials_status(status_code: int) -> dict[str, Any]:
+    """What the provider's own models-list endpoint (an authenticated, free call) says about the key."""
+    if status_code == 401:
+        return {"status": "down", "detail": "API key rejected (HTTP 401)"}
+    if status_code == 403:
+        return {
+            "status": "down",
+            "detail": "forbidden (HTTP 403): the key lacks access or the request was blocked",
+        }
+    return {"status": "up" if status_code < 500 else "down"}
+
+
 async def _probe_provider(
     client: httpx.AsyncClient, name: str, url: str, headers: dict[str, str]
 ) -> dict[str, Any]:
+    if credentials.is_rejected(name):
+        # A real call was just refused with a 401: that is more recent than any cached "up".
+        return {"status": "down", "detail": "API key rejected (HTTP 401 on a real request)"}
+    if headers.get("Authorization", "").strip() in ("Bearer", "Bearer "):
+        return {"status": "down", "detail": "no API key is configured"}
     cached = _provider_cache.get(name)
     if cached is not None and (time.monotonic() - cached[0]) < HEALTH_CACHE_SECONDS:
         return cached[1]
 
     try:
         response = await client.get(url, headers=headers, timeout=PROBE_TIMEOUT_SECONDS)
-        status_result = {"status": "up" if response.status_code < 500 else "down"}
+        status_result = _credentials_status(response.status_code)
     except Exception as exc:
         status_result = {"status": "down", "detail": str(exc)}
 

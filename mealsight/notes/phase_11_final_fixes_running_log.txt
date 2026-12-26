@@ -1240,6 +1240,29 @@ Last updated: 2026-12-14 (entries 1-38).
    a live kill; the optional-notice line was not seen live (merge aborts first with the profile service dead); the Pantry removal warning is still silent on failure.
  - Test doubles gained the required argument and probe. Backend 2557, frontend 420, ruff, mypy --strict, npm run check clean. Not committed.
 
+68. A FAILED MODALITY IS VISIBLE; NOTHING-TO-WORK-FROM IS REFUSED; SILENCE IS NOT TRANSCRIBED; A 401 FAILS FAST (2026-12-26)
+ - Bug: a bad key dropped the failed modality and returned "complete", the only trace in collapsed steps; "quick vegetarian pasta" came back as carbonara; audio-only
+   with a bad key got a generic recommendation; Whisper turned silence into "Thank you." and it was treated as the user's words; /health said both providers up with
+   invalid keys; a 401 on the second Mistral call waited out the 30 s pacing. Degrading stays; answering a question nobody asked is the bug.
+ - Silence signals measured against Groq whisper-large-v3-turbo (synthetic audio): no_speech_prob 0.000 for digital silence, room noise and real speech alike; avg
+   log-prob and compression ratio identical for hallucinated and real "Thank you" (-0.293 vs -0.310, 0.58 both); words-per-second only separates long silences; the
+   non-turbo model scores silence 0.70 but misses noise 0.17 and the project is tied to turbo. So the audio itself is measured (perception/speech.py): WAV by 20 ms
+   window energy above -45 dBFS (>= 0.3 s); WebM/Opus by packet size (>= 20 bytes per 20 ms) read from the container with no codec; MP3/M4A unmeasured (None, trusted as
+   before; ffmpeg is deliberately not in the image). It runs BEFORE transcription, so silence costs no Groq call. No phrase list anywhere.
+ - Reporting: structured `failure` on Vision/Audio/TextPerception (credentials, unavailable, rejected, no_speech, partial). perceive builds plain sentences into
+   `service_notices` (the same channel as the optional-MCP notices; the runner merges both). If everything the user sent failed or was empty the run goes terminal
+   with a refusal (applied to text-only and photo-only as well as audio-only); the page shows "Couldn't use what you sent" with the reason and no recommendation.
+ - 401: ProviderAuthError, remembered 300 s (providers/credentials.py); a call already queued behind the pacing aborts when a sibling call learns the key is bad (first
+   version missed this: photo and text start together). Only 401 counts; a 403 can be Cloudflare. Health uses the existing free models-list call, reports 401/403 as down
+   with a reason, and reports down after a real 401. No paid call per health check.
+ - Live (scratch backends, env-var overrides, .env untouched): bad Mistral text refused with reason; bad Groq audio-only refused; bad Groq audio+text recommended with the
+   notice; silent WAV and a real Chrome-recorded silent WebM refused, no transcription call; real speech and a real "Thank you" accepted; health accurate. Timing, photo+text
+   with a bad Mistral key: 30.9 s before (committed code, same machine) to 0.4 s after (0.1 s once known bad); the tester saw 55 s on a warmer backend.
+ - Limits: Opus speech side calibrated on synthetic libopus audio (headless Chrome's fake mic ignored my file; Chrome silence is 8-byte packets); loud room noise reads as
+   speech; MP3/M4A silence still gets transcribed; the page rejects a .webm file chosen from disk (typed video/webm; recorder blobs are audio/webm) - existing behaviour.
+ - Test audio fixture is now a loud tone (silence is correctly not a memo); added tests/fixtures/audio/chrome_silence.webm. Backend 2590, frontend 421, ruff, mypy --strict,
+   npm run check clean. Not committed.
+
 ---------------------------------------------------------------------
 5. WHAT THE RECORDED EVALUATION SCORES DESCRIBE
 ---------------------------------------------------------------------

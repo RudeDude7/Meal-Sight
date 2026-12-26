@@ -86,6 +86,16 @@ class IdentifiedItem(BaseModel):
     corrected_from: str | None = None
 
 
+# Why a modality produced nothing, when it did not simply find nothing. None means it was read.
+#   credentials  the provider rejected its API key (a configuration problem, not the user's doing)
+#   unavailable  the provider could not be reached or its answer could not be used
+#   rejected     the input itself was refused before any call (too large, not a photo, not audio)
+#   no_speech    the audio held no speech, so it was not transcribed (see mealsight.perception.speech)
+#   partial      audio only: transcribed, but its constraints could not be extracted, so only the words
+# are used
+PerceptionFailure = Literal["credentials", "unavailable", "rejected", "no_speech", "partial"]
+
+
 class VisionPerception(BaseModel):
     """What analyze_fridge_photo returns. An empty identified_items list
     with total_items_found=0 is a normal, valid result — both when the
@@ -99,6 +109,7 @@ class VisionPerception(BaseModel):
     total_items_found: int
     photo_quality: str
     notes: str | None
+    failure: PerceptionFailure | None = None
 
 
 class RawExtractedConstraints(BaseModel):
@@ -158,6 +169,7 @@ class AudioPerception(BaseModel):
     occasion: str | None
     additional_context: str | None
     ingredients_on_hand: list[str] = []
+    failure: PerceptionFailure | None = None
 
 
 class TextPerception(BaseModel):
@@ -181,6 +193,7 @@ class TextPerception(BaseModel):
     occasion: str | None
     additional_context: str | None
     ingredients_on_hand: list[str] = []
+    failure: PerceptionFailure | None = None
 
 
 ModalityName = Literal["vision", "audio", "text"]

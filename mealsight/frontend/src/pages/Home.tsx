@@ -355,9 +355,11 @@ export function Home() {
           <div className="flex items-center justify-between">
             <h2 className="text-heading text-ink-900">
               {appState === 'complete'
-                ? recommendationAvailable === false
-                  ? 'No match this time'
-                  : 'Recommendation ready'
+                ? result?.refusal
+                  ? 'Couldn’t use what you sent'
+                  : recommendationAvailable === false
+                    ? 'No match this time'
+                    : 'Recommendation ready'
                 : appState === 'error'
                   ? 'Something went wrong'
                   : 'Working on it…'}
@@ -386,6 +388,15 @@ export function Home() {
                 pantryChanged={recheck?.pantryChanged ?? null}
                 recipeGone={recheck?.recipeGone ?? false}
               />
+            </div>
+          )}
+
+          {appState === 'complete' && result?.refusal && (
+            <div
+              className="mt-4 rounded-sm border border-signal-negative/20 bg-signal-negative/10 px-3 py-2 text-body-lg text-signal-negative"
+              data-testid="refusal"
+            >
+              {result.refusal}
             </div>
           )}
 
@@ -425,7 +436,7 @@ export function Home() {
             </div>
           )}
 
-          {keepOffer && !recheck?.recipeGone && sessionId && (
+          {keepOffer && !result?.refusal && !recheck?.recipeGone && sessionId && (
             <div className="mt-4">
               <KeepRecommendation
                 result={result as NonNullable<typeof result>}
@@ -439,7 +450,7 @@ export function Home() {
             </div>
           )}
 
-          {appState === 'complete' && result && !recheck?.recipeGone && (
+          {appState === 'complete' && result && !result.refusal && !recheck?.recipeGone && (
             <div className="mt-4">
               <RecommendationResultView
                 result={result}

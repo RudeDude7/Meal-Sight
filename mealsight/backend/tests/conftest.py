@@ -24,3 +24,12 @@ def pytest_sessionstart(session: pytest.Session) -> None:
             "Seed it before running the suite; refusing to continue with the corpus tests silently skipped.",
             returncode=2,
         )
+
+
+@pytest.fixture(autouse=True)
+def _forget_rejected_credentials() -> None:
+    """A 401 is remembered process-wide so the next call fails fast (providers.credentials). Tests must
+    not inherit each other's rejections."""
+    from mealsight.providers import credentials
+
+    credentials.reset()

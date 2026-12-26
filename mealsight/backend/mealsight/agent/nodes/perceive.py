@@ -242,6 +242,74 @@ async def _run_text(
         return None, message
 
 
+_WHAT = {"vision": "photo", "audio": "voice memo", "text": "typed request"}
+_SERVICE = {
+    "vision": "photo-reading service",
+    "audio": "speech-to-text service",
+    "text": "language service",
+}
+
+
+def _failure_sentence(modality: str, failure: str | None, note: str | None) -> str | None:
+    """What went wrong with one modality, written for the person, or None when it was read."""
+    what = _WHAT[modality]
+    service = _SERVICE[modality]
+    if failure is None:
+        return None
+    if failure == "no_speech":
+        return (
+            f"No speech was detected in your {what}, so it was not used. "
+            "Try recording again, closer to the microphone."
+        )
+    if failure == "rejected":
+        return f"Your {what} was not used: {note or 'it could not be read'}"
+    if failure == "credentials":
+        return (
+            f"Your {what} could not be read: the {service} rejected its credentials. That is a "
+            f"configuration problem, not something you did. Your {what} was not used."
+        )
+    if failure == "partial":
+        return (
+            f"Your {what} was transcribed, but its details (such as dietary needs) could not be extracted, "
+            "so only its words were used."
+        )
+    extra = " The recommendation does not reflect what you typed." if modality == "text" else ""
+    return f"Your {what} could not be read: the {service} is unavailable. It was not used.{extra}"
+
+
+def assess_perception(
+    *,
+    vision: VisionPerception | None,
+    audio: AudioPerception | None,
+    text: TextPerception | None,
+    supplied: dict[str, bool],
+) -> tuple[list[str], str | None]:
+    """(notices for the result, refusal reason or None).
+
+    Degrading when one modality fails is right and stays. What is not right is answering a question the
+    user did not ask: a failed or empty modality is said so on the result, and when NOTHING the user sent
+    could be used
+    the request is refused with the reasons, instead of recommending from an empty request."""
+    outcomes: list[tuple[str, str | None, str | None]] = []
+    for modality, result in (("vision", vision), ("audio", audio), ("text", text)):
+        if not supplied.get(modality):
+            continue
+        if result is None:  # the step itself failed unexpectedly (perceive caught it)
+            outcomes.append((modality, "unavailable", None))
+        else:
+            note = getattr(result, "notes", None) or getattr(result, "additional_context", None)
+            outcomes.append((modality, result.failure, note))
+    sentences: list[str] = []
+    for modality, failure, note in outcomes:
+        sentence = _failure_sentence(modality, failure, note)
+        if sentence is not None:
+            sentences.append(sentence)
+    usable = [m for m, failure, _ in outcomes if failure in (None, "partial")]
+    if outcomes and not usable:
+        return [], "I couldn't use what you sent. " + " ".join(sentences)
+    return sentences, None
+
+
 async def perceive(state: MealSightState, runtime: Runtime[AgentContext]) -> dict[str, Any]:
     logger.info("node_started", node=NODE_NAME)
 
@@ -267,6 +335,22 @@ async def perceive(state: MealSightState, runtime: Runtime[AgentContext]) -> dic
     update: dict[str, Any] = {
         "stream_messages": [m for m in (vision_message, text_message, audio_message) if m is not None]
     }
+    notices, refusal = assess_perception(
+        vision=vision_result,
+        audio=audio_result,
+        text=text_result,
+        supplied={
+            "vision": bool(image_bytes),
+            "audio": bool(audio_bytes),
+            "text": bool(text_input and text_input.strip()),
+        },
+    )
+    if refusal is not None:
+        update["terminal"] = True
+        update["terminal_reason"] = refusal
+        update["stream_messages"] = [*update["stream_messages"], f"[{NODE_NAME}] {refusal}"]
+    elif notices:
+        update["service_notices"] = notices
     if vision_result is not None:
         update["vision_result"] = vision_result
     if audio_result is not None:

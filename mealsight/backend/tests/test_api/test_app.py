@@ -1263,3 +1263,31 @@ async def test_add_item_refused_by_the_checks_says_why() -> None:
     assert reply.status_code == 422
     assert reply.json()["code"] == "invalid_item"
     assert "does not contain an ingredient" in reply.json()["message"]
+
+
+# --------------------------------------------------------------------
+# /health: a provider whose key is rejected is not "up"
+# --------------------------------------------------------------------
+
+
+async def test_health_says_a_provider_is_down_when_its_key_is_rejected() -> None:
+    manager = FakeManager(responses={("recipe_engine", "search_recipes"): _search_recipes_ok()})
+    async with running_client(manager, http_status=401) as (client, _manager):
+        response = await client.get("/health")
+    body = response.json()
+    assert response.status_code == 503
+    assert body["providers"]["mistral"]["status"] == "down"
+    assert "rejected" in body["providers"]["mistral"]["detail"]
+    assert body["providers"]["groq"]["status"] == "down"
+
+
+async def test_health_says_a_provider_is_down_after_a_real_call_was_refused_with_401() -> None:
+    from mealsight.providers import credentials
+
+    credentials.mark_rejected("groq")
+    manager = FakeManager(responses={("recipe_engine", "search_recipes"): _search_recipes_ok()})
+    async with running_client(manager) as (client, _manager):
+        body = (await client.get("/health")).json()
+    assert body["providers"]["groq"]["status"] == "down"
+    assert "real request" in body["providers"]["groq"]["detail"]
+    assert body["providers"]["mistral"]["status"] == "up"

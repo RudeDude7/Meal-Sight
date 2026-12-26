@@ -32,6 +32,7 @@ class RecommendationSession:
     trace_id: str | None = None
     result: dict[str, Any] | None = None
     error: str | None = None
+    error_code: str = "run_failed"
 
 
 class SessionStore:
@@ -67,10 +68,11 @@ class SessionStore:
         session.status = "complete"
         session.result = result
 
-    def mark_failed(self, session_id: str, error: str) -> None:
+    def mark_failed(self, session_id: str, error: str, code: str = "run_failed") -> None:
         session = self._sessions[session_id]
         session.status = "failed"
         session.error = error
+        session.error_code = code
 
     def sweep_expired(self, ttl_seconds: float) -> int:
         """Deletes every session whose created_at is older than

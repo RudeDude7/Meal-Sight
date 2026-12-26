@@ -20,6 +20,7 @@ from typing import Any, Literal
 from fastapi import APIRouter
 from pydantic import BaseModel, Field
 
+from mealsight.agent.mcp_client import optional_service_notices, raise_if_unavailable, record_failures
 from mealsight.agent.meal_planner import generate_meal_plan, list_recipe_options
 from mealsight.api.dependencies import MCPManagerDep
 from mealsight.api.errors import APIError
@@ -125,35 +126,44 @@ async def create_meal_plan(body: MealPlanRequest, manager: MCPManagerDep) -> dic
     for seen in body.recently_planned or []:
         if seen.recipe_id not in seen_plans or seen.shown_on > seen_plans[seen.recipe_id]:
             seen_plans[seen.recipe_id] = seen.shown_on
-    try:
-        plan = await generate_meal_plan(
-            days=body.days,
-            servings=body.servings,
-            dietary_restrictions=restrictions,
-            max_cook_time_minutes=body.max_cook_time_minutes,
-            avoid_ingredients=body.avoid_ingredients,
-            disliked_ingredients=body.disliked_ingredients,
-            start_date=body.start_date,
-            day_specs=[PlanDaySpec(**spec.model_dump()) for spec in body.day_specs]
-            if body.day_specs
-            else None,
-            exclude_recipe_ids=body.exclude_recipe_ids,
-            manager=manager,
-            timezone=body.timezone or None,
-            today=today,
-            allow_partial=body.allow_partial,
-            recently_planned=seen_plans,
-            pinned_days=body.pinned_days,
-        )
-    except ValueError as exc:
-        raise APIError(400, "validation_error", str(exc)) from exc
-    except PlanConstraintsUnsatisfiable as exc:
-        raise APIError(
-            422,
-            "plan_unsatisfiable",
-            str(exc),
-            details={"day_index": exc.day_index, "relaxations": exc.suggestions},
-        ) from exc
+    with record_failures() as failures:
+        try:
+            plan = await generate_meal_plan(
+                days=body.days,
+                servings=body.servings,
+                dietary_restrictions=restrictions,
+                max_cook_time_minutes=body.max_cook_time_minutes,
+                avoid_ingredients=body.avoid_ingredients,
+                disliked_ingredients=body.disliked_ingredients,
+                start_date=body.start_date,
+                day_specs=[PlanDaySpec(**spec.model_dump()) for spec in body.day_specs]
+                if body.day_specs
+                else None,
+                exclude_recipe_ids=body.exclude_recipe_ids,
+                manager=manager,
+                timezone=body.timezone or None,
+                today=today,
+                allow_partial=body.allow_partial,
+                recently_planned=seen_plans,
+                pinned_days=body.pinned_days,
+            )
+        except (ValueError, PlanConstraintsUnsatisfiable) as exc:
+            # An unreachable service explains the failure better than "nothing fits": say that instead.
+            raise_if_unavailable(failures)
+            if isinstance(exc, PlanConstraintsUnsatisfiable):
+                raise APIError(
+                    422,
+                    "plan_unsatisfiable",
+                    str(exc),
+                    details={"day_index": exc.day_index, "relaxations": exc.suggestions},
+                ) from exc
+            raise APIError(400, "validation_error", str(exc)) from exc
+        # A day whose recipe could not be fetched because the service was unreachable is NOT a removed recipe,
+        # and a plan built on a service we could not reach is not a plan: refuse the whole evaluation.
+        raise_if_unavailable(failures)
+        notices = optional_service_notices(failures)
+    if notices:
+        plan["service_notices"] = notices
     context = plan.pop("readiness_context")
     readiness = plan["readiness"]
     if context["recipe_ids"]:
@@ -180,12 +190,15 @@ async def meal_plan_options(body: OptionsRequest, manager: MCPManagerDep) -> dic
         resolve_timezone(body.timezone)
     except ExpiryInputError as exc:
         raise APIError(400, "invalid_timezone", str(exc)) from exc
-    return await list_recipe_options(
-        dietary_restrictions=_restrictions(body.dietary_restrictions),
-        max_cook_time_minutes=body.max_cook_time_minutes,
-        avoid_ingredients=body.avoid_ingredients,
-        disliked_ingredients=body.disliked_ingredients,
-        exclude_recipe_ids=body.exclude_recipe_ids,
-        manager=manager,
-        timezone=body.timezone or None,
-    )
+    with record_failures() as failures:
+        options = await list_recipe_options(
+            dietary_restrictions=_restrictions(body.dietary_restrictions),
+            max_cook_time_minutes=body.max_cook_time_minutes,
+            avoid_ingredients=body.avoid_ingredients,
+            disliked_ingredients=body.disliked_ingredients,
+            exclude_recipe_ids=body.exclude_recipe_ids,
+            manager=manager,
+            timezone=body.timezone or None,
+        )
+        raise_if_unavailable(failures)
+    return options

@@ -10,7 +10,12 @@ from typing import Any, cast
 
 from mealsight.agent.context import AgentContext, StreamSink
 from mealsight.agent.graph import build_graph
-from mealsight.agent.mcp_client import MCPClientManager
+from mealsight.agent.mcp_client import (
+    MCPClientManager,
+    optional_service_notices,
+    raise_if_unavailable,
+    record_failures,
+)
 from mealsight.agent.state import MealSightState
 from mealsight.utils.logging import bind_trace_id, get_logger
 
@@ -90,17 +95,28 @@ async def run_recommendation(
 
     graph = build_graph()
 
-    if manager is not None:
-        final_state = cast(
-            MealSightState,
-            await graph.ainvoke(initial_state, context=AgentContext(mcp=manager, stream=stream)),
-        )
-    else:
-        async with MCPClientManager() as owned_manager:
+    # Every exhausted MCP call in this run is recorded. A REQUIRED one aborts the run at the next node
+    # boundary (graph._timed) with ServiceUnavailable instead of letting an unreachable service read as
+    # "nothing found";
+    # an OPTIONAL one (history, habits) only produces a notice on the result.
+    with record_failures() as failures:
+        if manager is not None:
             final_state = cast(
                 MealSightState,
-                await graph.ainvoke(initial_state, context=AgentContext(mcp=owned_manager, stream=stream)),
+                await graph.ainvoke(initial_state, context=AgentContext(mcp=manager, stream=stream)),
             )
+        else:
+            async with MCPClientManager() as owned_manager:
+                final_state = cast(
+                    MealSightState,
+                    await graph.ainvoke(
+                        initial_state, context=AgentContext(mcp=owned_manager, stream=stream)
+                    ),
+                )
+        raise_if_unavailable(failures)
+        notices = optional_service_notices(failures)
+    if notices:
+        final_state["service_notices"] = notices
 
     logger.info("recommendation_finished", trace_id=trace_id)
     return final_state

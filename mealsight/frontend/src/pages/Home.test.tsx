@@ -113,6 +113,22 @@ describe('a finished recommendation comes back', () => {
     expect(useWebSocket.mock.calls.every((call) => call[0] === null)).toBe(true)
   })
 
+  it('says which service was left out of a result, instead of hiding it', async () => {
+    keep(
+      stored({
+        result: {
+          ...RESULT,
+          service_notices: [
+            'The profile and history service was unavailable, so recent meals, ratings and habits were not taken into account.',
+          ],
+        } as RecommendationResult,
+      }),
+    )
+    const page = await mount()
+
+    expect(text(page, 'service-notices')).toContain('profile and history service was unavailable')
+  })
+
   it('says so when the pantry has changed since it was made', async () => {
     getPantry.mockResolvedValue({ items: [{ name: 'egg', quantity: 1 }], count: 1 })
     keep(stored())

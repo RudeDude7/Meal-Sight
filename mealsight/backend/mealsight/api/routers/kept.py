@@ -36,7 +36,9 @@ async def get_kept(manager: MCPManagerDep) -> dict[str, Any]:
         return {"kept": None}
 
     recipe = await manager.call_tool("recipe_engine", "get_recipe", {"recipe_id": kept["recipe_id"]})
-    exists = recipe.success and isinstance(recipe.data, dict) and "error" not in recipe.data
+    if not recipe.success:
+        raise recipe.service_error()  # unreachable is not "no longer in the recipe database"
+    exists = isinstance(recipe.data, dict) and "error" not in recipe.data
     age_days = (datetime.now(UTC) - datetime.fromisoformat(kept["kept_at"]).replace(tzinfo=UTC)).days
     base: dict[str, Any] = {"kept": kept, "recipe_exists": exists, "age_days": max(age_days, 0)}
     if not exists:

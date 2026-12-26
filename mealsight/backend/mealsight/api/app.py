@@ -99,6 +99,8 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         return MCPClientManager(
             call_timeout_seconds=settings.mcp_call_timeout_seconds,
             startup_timeout_seconds=settings.mcp_startup_timeout_seconds,
+            max_respawns=settings.mcp_max_respawns,
+            respawn_window_seconds=settings.mcp_respawn_window_seconds,
         )
 
     app.state.mcp_manager = None

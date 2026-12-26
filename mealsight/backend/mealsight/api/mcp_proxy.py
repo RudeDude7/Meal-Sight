@@ -6,8 +6,8 @@ knowledge duplicated across them.
 
 Two failure layers to translate, not one: ToolCallResult.success=False
 is a TRANSPORT failure (the call never completed, even after
-MCPClientManager's own retry) — reported as 502, this API's own fault
-for depending on an upstream that didn't respond. result.data itself
+MCPClientManager's own retry and respawn) — raised as ServiceUnavailable and answered 503
+service_unavailable with a message a person can read; never as a 404 or an empty result. result.data itself
 being one of mealsight.mcp_servers.errors' structured shapes
 (not_found/validation_error/internal_error) is a SUCCESSFUL call that
 reports a business-level problem — not_found becomes 404,
@@ -26,7 +26,7 @@ from mealsight.api.errors import APIError
 
 def unwrap_mcp_result(result: ToolCallResult) -> dict[str, Any]:
     if not result.success:
-        raise APIError(502, "mcp_call_failed", result.error or "The MCP server call failed.")
+        raise result.service_error()
 
     data = result.data
     if not isinstance(data, dict):

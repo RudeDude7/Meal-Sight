@@ -189,6 +189,7 @@ async def _record_interaction(
                 "top_match_score": top_match_score,
                 "final_response": final_response,
             },
+            required=False,
         )
     except Exception:
         logger.error("present_record_interaction_failed", exc_info=True)

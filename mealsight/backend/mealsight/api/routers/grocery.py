@@ -11,6 +11,7 @@ from fastapi import APIRouter
 from pydantic import BaseModel, Field
 
 from mealsight.api.dependencies import MCPManagerDep
+from mealsight.api.errors import APIError
 from mealsight.api.mcp_proxy import unwrap_mcp_result
 from mealsight.pantry.capture import ConfirmItem
 from mealsight.pantry.models import GroceryListItem, GroceryListSection, GroceryPlanInfo
@@ -35,11 +36,27 @@ class PlanListBody(BaseModel):
     sections: list[GroceryListSection] = Field(max_length=8)
     # Names ticked on the plan before it was confirmed (used only when this replaces a different list).
     checked_names: list[str] = Field(default_factory=list, max_length=300)
+    # How many of the plan's days could not be resolved to a recipe when the client built this list. A list
+    # built from days nobody could read is built from nothing, so it is refused (see put_plan_grocery_list).
+    unresolved_days: int = Field(default=0, ge=0, le=14)
 
 
 @router.put("/plan")
 async def put_plan_grocery_list(body: PlanListBody, manager: MCPManagerDep) -> dict[str, Any]:
-    """Makes the plan's shopping list the active grocery list (updating it in place for the same plan_id)."""
+    """Makes the plan's shopping list the active grocery list (updating it in place for the same plan_id).
+
+    Refused (409) when any day of the plan could not be resolved: the list would be missing what those days
+    need, and updating in place would remove what the real list already holds for them. The list is left as it
+    was. This guards every cause (a recipe that was removed, a service that could not be reached)."""
+    if body.unresolved_days:
+        days = "day" if body.unresolved_days == 1 else "days"
+        raise APIError(
+            409,
+            "plan_unresolved",
+            f"{body.unresolved_days} {days} of this plan could not be read (the recipe is unavailable or the "
+            "recipe service could not be reached), so the Grocery list was not changed. Swap or remove "
+            "those days, or try again in a moment.",
+        )
     plan = GroceryPlanInfo(
         plan_id=body.plan_id,
         start_date=body.start_date.isoformat(),

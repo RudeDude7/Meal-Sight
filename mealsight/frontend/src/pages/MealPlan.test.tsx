@@ -621,6 +621,55 @@ describe('persistence', () => {
     expect(button('Remove', dayEl(1))).toBeDefined()
   })
 
+  it('says the recipe service is unreachable when the stored plan cannot be re-checked, and keeps the plan', async () => {
+    createMealPlan.mockResolvedValueOnce(FIRST)
+    const page = await mount()
+    await click(button('Generate plan', page))
+    act(() => root?.unmount())
+    host?.remove()
+    createMealPlan.mockRejectedValue(
+      new ApiError(503, {
+        code: 'service_unavailable',
+        message: 'The recipe service is unavailable right now, so this could not be done.',
+        trace_id: null,
+      }),
+    )
+
+    const again = await mount()
+
+    // The stored days still show (nothing was changed to "recipe removed"), and the page says what happened.
+    expect(dayEl(1).textContent).not.toContain('recipe removed')
+    const notice = again.querySelector('[data-testid="plan-unreachable"]')
+    expect(notice?.textContent).toContain('recipe service is unavailable')
+    expect(notice?.textContent).toContain('could not be checked')
+  })
+
+  it('tells the server how many days could not be read, so an update built from nothing is refused', async () => {
+    createMealPlan.mockResolvedValueOnce(
+      planOf([
+        day(0),
+        {
+          state: 'unavailable',
+          day_index: 1,
+          date: '2026-12-16',
+          locked: true,
+          recipe_id: 'r1',
+          recipe_name: 'Recipe r1',
+          reason: 'This recipe is no longer in the recipe database. Swap the day or remove it.',
+        },
+        day(2),
+        day(3),
+        day(4),
+      ]),
+    )
+    const page = await mount()
+    await click(button('Generate plan', page))
+    await click(button('Confirm this plan', page))
+
+    const body = putPlanGroceryList.mock.calls[0]?.[0]
+    expect(body.unresolved_days).toBe(1)
+  })
+
   it('a stored plan that is not a plan is ignored, and the page still opens', async () => {
     localStorage.setItem(PLAN_STORAGE_KEY, '{"version":1,"plan":{"days":[{"state":"nope"}]}}')
 

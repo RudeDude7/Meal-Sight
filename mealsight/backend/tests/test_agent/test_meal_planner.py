@@ -25,7 +25,7 @@ class FakeManager:
         self.calls: list[tuple[str, str, dict[str, Any]]] = []
 
     async def call_tool(
-        self, server: str, tool_name: str, arguments: dict[str, Any] | None = None
+        self, server: str, tool_name: str, arguments: dict[str, Any] | None = None, *, required: bool = True
     ) -> ToolCallResult:
         arguments = arguments or {}
         self.calls.append((server, tool_name, arguments))

@@ -36,8 +36,8 @@ async def get_context(state: MealSightState, runtime: Runtime[AgentContext]) -> 
     )
 
     signals_result, history_result = await asyncio.gather(
-        runtime.context.mcp.call_tool("user_intelligence", "get_context_signals", {}),
-        runtime.context.mcp.call_tool("user_intelligence", "get_meal_history", {}),
+        runtime.context.mcp.call_tool("user_intelligence", "get_context_signals", {}, required=False),
+        runtime.context.mcp.call_tool("user_intelligence", "get_meal_history", {}, required=False),
     )
 
     update: dict[str, Any] = {}

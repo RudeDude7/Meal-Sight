@@ -22,6 +22,8 @@ export interface PlanListRequest {
   sections: GroceryListSection[]
   /** Names ticked on the plan before it was confirmed (used when this replaces a different list). */
   checked_names: string[]
+  /** Days of the plan that could not be resolved to a recipe. The server refuses the update when this is above 0. */
+  unresolved_days?: number
 }
 
 /** PUT /api/grocery-list/plan: makes the plan's shopping list the active list (updated in place for the same plan). */

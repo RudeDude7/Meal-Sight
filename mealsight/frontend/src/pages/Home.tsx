@@ -389,6 +389,16 @@ export function Home() {
             </div>
           )}
 
+          {appState === 'complete' && (result?.service_notices ?? []).length > 0 && (
+            <div className="mt-4 space-y-1" data-testid="service-notices">
+              {(result?.service_notices ?? []).map((notice) => (
+                <p key={notice} className="text-label text-signal-info">
+                  {notice}
+                </p>
+              ))}
+            </div>
+          )}
+
           {keptNote && (
             <p className="mt-4 text-label text-signal-info" data-testid="storage-note">
               {keptNote}

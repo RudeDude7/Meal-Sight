@@ -46,22 +46,11 @@ def reset_provider_cache() -> None:
 
 
 async def _check_mcp_servers(manager: MCPClientManager) -> dict[str, Any]:
-    try:
-        inventory = await manager.list_tool_inventory()
-    except Exception as exc:
-        logger.error("health_mcp_inventory_failed", exc_info=True)
-        return {name: {"status": "down", "detail": str(exc)} for name in EXPECTED_TOOLS}
-
-    result: dict[str, Any] = {}
-    for name, expected_tools in EXPECTED_TOOLS.items():
-        found = set(inventory.get(name, []))
-        missing = expected_tools - found
-        result[name] = {
-            "status": "up" if not missing else "down",
-            "tool_count": len(found),
-            **({"missing_tools": sorted(missing)} if missing else {}),
-        }
-    return result
+    """Each server is probed on its own, so a dead one is reported dead and the live ones are reported live
+    (a single failing call used to mark all three down)."""
+    names = list(EXPECTED_TOOLS)
+    probes = await asyncio.gather(*(manager.probe(name, PROBE_TIMEOUT_SECONDS) for name in names))
+    return dict(zip(names, probes, strict=True))
 
 
 async def _probe_provider(
@@ -99,7 +88,10 @@ async def _check_providers(client: httpx.AsyncClient) -> dict[str, Any]:
     return {"mistral": mistral_result, "groq": groq_result}
 
 
-async def _check_recipe_database(manager: MCPClientManager) -> dict[str, Any]:
+async def _check_recipe_database(manager: MCPClientManager, recipe_service: dict[str, Any]) -> dict[str, Any]:
+    if recipe_service["status"] != "up":
+        # Do not call it: a call would respawn a dead server, and a health report must describe, not repair.
+        return {"status": "down", "detail": f"recipe service {recipe_service.get('detail', 'down')}"}
     result = await manager.call_tool("recipe_engine", "search_recipes", {"max_results": 1})
     if not result.success or not isinstance(result.data, dict):
         return {"status": "down", "detail": result.error or "search_recipes call failed"}
@@ -136,11 +128,8 @@ def _demo_capacity(sessions: SessionStore | None) -> dict[str, Any]:
 async def build_health_report(
     manager: MCPClientManager, http_client: httpx.AsyncClient, sessions: SessionStore | None = None
 ) -> dict[str, Any]:
-    mcp_servers, providers, recipe_database = await asyncio.gather(
-        _check_mcp_servers(manager),
-        _check_providers(http_client),
-        _check_recipe_database(manager),
-    )
+    mcp_servers, providers = await asyncio.gather(_check_mcp_servers(manager), _check_providers(http_client))
+    recipe_database = await _check_recipe_database(manager, mcp_servers["recipe_engine"])
 
     all_ok = (
         all(server["status"] == "up" for server in mcp_servers.values())

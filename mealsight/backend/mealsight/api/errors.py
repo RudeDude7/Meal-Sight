@@ -17,6 +17,7 @@ from fastapi import FastAPI, Request, status
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 
+from mealsight.agent.mcp_client import ServiceUnavailable
 from mealsight.utils.logging import current_trace_id, get_logger
 
 logger = get_logger("mealsight.api.errors")
@@ -55,6 +56,16 @@ def register_error_handlers(app: FastAPI) -> None:
             status_code=exc.status_code,
             content=error_envelope(exc.code, exc.message, **exc.details),
             headers=exc.headers,
+        )
+
+    @app.exception_handler(ServiceUnavailable)
+    async def _handle_service_unavailable(request: Request, exc: ServiceUnavailable) -> JSONResponse:
+        # A service this request needs could not be reached. 503, not a 404 and not an empty 200.
+        logger.error("service_unavailable", path=request.url.path, server=exc.server, detail=exc.detail)
+        return JSONResponse(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            content=error_envelope("service_unavailable", str(exc), server=exc.server),
+            headers={"Retry-After": "5"},
         )
 
     @app.exception_handler(RequestValidationError)

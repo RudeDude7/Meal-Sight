@@ -23,7 +23,7 @@ import pytest
 from fastapi import FastAPI
 from PIL import Image
 
-from mealsight.agent.mcp_client import ToolCallResult
+from mealsight.agent.mcp_client import EXPECTED_TOOLS, ToolCallResult
 from mealsight.api.app import create_app
 from mealsight.api.health import reset_provider_cache
 from mealsight.api.idempotency import IdempotencyStore
@@ -119,13 +119,22 @@ class FakeManager:
         self.calls: list[tuple[str, str, dict[str, Any]]] = []
 
     async def call_tool(
-        self, server: str, tool_name: str, arguments: dict[str, Any] | None = None
+        self, server: str, tool_name: str, arguments: dict[str, Any] | None = None, *, required: bool = True
     ) -> ToolCallResult:
         self.calls.append((server, tool_name, arguments or {}))
         return self._responses.get((server, tool_name), ToolCallResult(success=False, error="unconfigured"))
 
     async def list_tool_inventory(self) -> dict[str, list[str]]:
         return self._inventory
+
+    async def probe(self, server: str, timeout: float = 3.0) -> dict[str, Any]:
+        found = set(self._inventory.get(server, []))
+        missing = EXPECTED_TOOLS[server] - found  # type: ignore[index]
+        return {
+            "status": "up" if not missing else "down",
+            "tool_count": len(found),
+            **({"missing_tools": sorted(missing)} if missing else {}),
+        }
 
 
 class FakeHealthHttpClient:
@@ -1026,7 +1035,9 @@ async def test_meal_plan_post_with_nothing_plannable_is_422_with_the_changes_tha
     with_results = manager._responses[("recipe_engine", "search_recipes")]
     call_tool = manager.call_tool
 
-    async def call(server: str, tool: str, arguments: dict[str, Any] | None = None) -> ToolCallResult:
+    async def call(
+        server: str, tool: str, arguments: dict[str, Any] | None = None, *, required: bool = True
+    ) -> ToolCallResult:
         if tool == "search_recipes" and (arguments or {}).get("max_cook_time"):
             return ToolCallResult(success=True, data={"results": [], "total_matched": 0})
         return await call_tool(server, tool, arguments)

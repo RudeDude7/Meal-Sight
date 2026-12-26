@@ -255,6 +255,8 @@ export interface MealPlanNutritionSummary {
 }
 
 export interface MealPlanResult {
+  /** Services this plan could do without but could not reach: said to the user, not hidden. */
+  service_notices?: string[]
   days: MealPlanDay[]
   start_date: string
   today: string

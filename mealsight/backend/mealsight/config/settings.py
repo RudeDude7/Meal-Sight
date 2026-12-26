@@ -212,6 +212,10 @@ class Settings(BaseSettings):
     # these are settable (MCP_STARTUP_TIMEOUT_SECONDS / MCP_CALL_TIMEOUT_SECONDS) instead of fixed.
     mcp_startup_timeout_seconds: float = 15.0
     mcp_call_timeout_seconds: float = 30.0
+    # A dead MCP server is restarted on demand, at most this many times per window; after that it is reported
+    # as failing and left alone (0 turns respawn off). No supervisor loop: see MCPClientManager._respawn.
+    mcp_max_respawns: int = 3
+    mcp_respawn_window_seconds: float = 300.0
 
     # --- Demo pantry ---------------------------------------------------------------
     # A deployed demo reloads its pantry from the committed fixture every time the container starts, so the

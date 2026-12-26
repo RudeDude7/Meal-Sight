@@ -63,7 +63,7 @@ from typing import Any
 from fastapi import APIRouter
 from pydantic import BaseModel
 
-from mealsight.agent.mcp_client import MCPClientManager
+from mealsight.agent.mcp_client import MCPClientManager, ServiceUnavailable
 from mealsight.api.dependencies import IdempotencyDep, MCPManagerDep
 from mealsight.api.errors import APIError
 from mealsight.api.idempotency import derive_idempotency_key
@@ -281,9 +281,11 @@ async def _deduct_pantry(
                     }
                 )
         return deducted, skipped, None
-    except APIError as exc:
-        logger.error("cook_pantry_deduction_failed", recipe_id=body.recipe_id, error=exc.message)
-        return deducted, skipped, exc.message
+    except (APIError, ServiceUnavailable) as exc:
+        # The meal is already logged: report this in the response, never raise (see the module docstring).
+        message = exc.message if isinstance(exc, APIError) else str(exc)
+        logger.error("cook_pantry_deduction_failed", recipe_id=body.recipe_id, error=message)
+        return deducted, skipped, message
 
 
 async def _perform_cook(manager: MCPClientManager, body: CookRequest) -> dict[str, Any]:

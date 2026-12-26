@@ -6,9 +6,15 @@ recommendation.
 call_tool(server, tool_name, arguments) is the single entry point every
 agent node uses to reach any of the twenty-one tools across the three
 servers — it never raises for a transport-level failure (one retry,
-then a structured ToolCallResult with success=False), so a node can
-reason about a failed tool call as ordinary data instead of wrapping
-every single call in its own try/except.
+then a structured ToolCallResult with success=False). A server whose
+process has died is respawned ONCE and the call retried (capped: a
+server that keeps dying is not restarted forever).
+
+A failed call is NOT an empty result. Callers that need to tell the two
+apart read ToolCallResult.server/.unavailable; and inside a
+record_failures() scope (every agent run and every plan evaluation) each
+exhausted call is recorded, so the run can refuse to present an answer
+built on a service it could not reach (see ServiceUnavailable).
 
 Every call_tool invocation is also recorded in-memory (get_call_log) —
 one entry per CALL (not per attempt), the same server/tool/duration_ms/
@@ -23,15 +29,20 @@ trace_id filtering needed.
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import os
 import sys
 import threading
 import time
-from contextlib import AsyncExitStack
+from collections import deque
+from collections.abc import Iterator
+from contextlib import AsyncExitStack, contextmanager
+from contextvars import ContextVar
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Literal, TextIO
 
+import anyio
 from fastmcp import Client
 from fastmcp.client.transports import StdioTransport
 
@@ -102,6 +113,40 @@ DEFAULT_CALL_TIMEOUT_SECONDS = 30.0
 DEFAULT_STARTUP_TIMEOUT_SECONDS = 15.0
 DEFAULT_MAX_RETRIES = 1
 
+# Respawn policy: a dead server is restarted on demand, at most MAX_RESPAWNS times per RESPAWN_WINDOW_SECONDS,
+# so a server that keeps dying is reported as failing and not restarted forever (no supervisor loop).
+DEFAULT_MAX_RESPAWNS = 3
+DEFAULT_RESPAWN_WINDOW_SECONDS = 300.0
+
+# What a user is told when a service cannot be reached.
+SERVICE_LABELS: dict[str, str] = {
+    "recipe_engine": "recipe service",
+    "pantry_manager": "pantry service",
+    "user_intelligence": "profile and history service",
+}
+
+
+class ServiceUnavailable(RuntimeError):
+    """A service the answer depends on could not be reached (not "found", not "empty": unreachable).
+
+    The message is written for a person. server names which one, so a caller can say it."""
+
+    def __init__(self, server: str, detail: str | None = None, *, keeps_failing: bool = False) -> None:
+        label = SERVICE_LABELS.get(server, server)
+        if keeps_failing:
+            message = (
+                f"The {label} has stopped several times in a row and is not being restarted again for now. "
+                "Nothing was changed. Try again in a few minutes."
+            )
+        else:
+            message = (
+                f"The {label} is unavailable right now, so this could not be done. Try again in a moment."
+            )
+        super().__init__(message)
+        self.server = server
+        self.detail = detail
+        self.keeps_failing = keeps_failing
+
 
 class MCPServerStartupError(RuntimeError):
     """Raised by MCPClientManager.start() (and therefore __aenter__)
@@ -128,6 +173,100 @@ class ToolCallResult:
     success: bool
     data: Any = None
     error: str | None = None
+    # Which server the call was for, and whether it keeps failing (respawn refused). Set on failures.
+    server: str | None = None
+    keeps_failing: bool = False
+
+    @property
+    def unavailable(self) -> bool:
+        """True when the service could not be reached: not the same as a tool answering "not found"."""
+        return not self.success
+
+    def service_error(self) -> ServiceUnavailable:
+        return ServiceUnavailable(self.server or "service", self.error, keeps_failing=self.keeps_failing)
+
+
+@dataclass(frozen=True, slots=True)
+class CallFailure:
+    """One exhausted tool call inside a record_failures() scope. required=False means the caller said it can
+    do without the answer (and will say so); required=True (the default) means the run cannot be trusted."""
+
+    server: str
+    tool: str
+    error: str | None
+    required: bool
+    keeps_failing: bool = False
+
+
+_failures: ContextVar[list[CallFailure] | None] = ContextVar("mealsight_mcp_failures", default=None)
+
+
+@contextmanager
+def record_failures() -> Iterator[list[CallFailure]]:
+    """Records every exhausted MCP call made in this scope (including from tasks it starts) into the list it
+    yields. The agent runner and the plan generator use it, then call raise_if_unavailable()."""
+    sink: list[CallFailure] = []
+    token = _failures.set(sink)
+    try:
+        yield sink
+    finally:
+        _failures.reset(token)
+
+
+def current_failures() -> list[CallFailure] | None:
+    return _failures.get()
+
+
+def record_call_failure(
+    server: str, tool: str, error: str | None, required: bool = True, keeps_failing: bool = False
+) -> None:
+    """Notes one exhausted call in the current record_failures() scope (no-op outside one). The manager calls
+    this; so do test doubles that stand in for it, so they fail the way the real one does."""
+    sink = _failures.get()
+    if sink is not None:
+        sink.append(CallFailure(server, tool, error, required, keeps_failing))
+
+
+def raise_if_unavailable(failures: list[CallFailure] | None = None) -> None:
+    """Raises ServiceUnavailable for the first REQUIRED call that could not complete (no-op if none)."""
+    sink = failures if failures is not None else _failures.get()
+    for failure in sink or []:
+        if failure.required:
+            raise ServiceUnavailable(failure.server, failure.error, keeps_failing=failure.keeps_failing)
+
+
+def optional_service_notices(failures: list[CallFailure] | None = None) -> list[str]:
+    """One sentence per service whose OPTIONAL calls failed: what was left out, to be shown to the user."""
+    sink = failures if failures is not None else _failures.get()
+    seen: list[str] = []
+    for failure in sink or []:
+        if not failure.required and failure.server not in seen:
+            seen.append(failure.server)
+    return [
+        f"The {SERVICE_LABELS.get(server, server)} was unavailable, so recent meals, ratings and habits "
+        "were not taken into account."
+        for server in seen
+    ]
+
+
+_DEAD_MARKERS = ("closed", "broken pipe", "not connected", "connection reset", "end of stream")
+
+
+def _looks_dead(exc: BaseException) -> bool:
+    """Whether the failure means the server PROCESS is gone (worth a respawn), not a slow or failed call."""
+    if isinstance(
+        exc,
+        anyio.ClosedResourceError
+        | anyio.BrokenResourceError
+        | anyio.EndOfStream
+        | BrokenPipeError
+        | ConnectionError,
+    ):
+        return True
+    if isinstance(exc, asyncio.TimeoutError | TimeoutError):
+        return False
+    text = f"{type(exc).__name__} {exc}".lower()
+    return any(marker in text for marker in _DEAD_MARKERS)
 
 
 class _StderrForwarder:
@@ -201,6 +340,8 @@ class MCPClientManager:
         startup_timeout_seconds: float = DEFAULT_STARTUP_TIMEOUT_SECONDS,
         max_retries: int = DEFAULT_MAX_RETRIES,
         env: dict[str, str] | None = None,
+        max_respawns: int = DEFAULT_MAX_RESPAWNS,
+        respawn_window_seconds: float = DEFAULT_RESPAWN_WINDOW_SECONDS,
     ) -> None:
         # Extra environment for the server subprocesses (merged over the default one). The eval harness
         # uses it to point the servers at throwaway pantry/profile databases instead of the real ones.
@@ -210,9 +351,17 @@ class MCPClientManager:
         self._max_retries = max_retries
         self._clients: dict[ServerName, Client[Any]] = {}
         self._forwarders: dict[ServerName, _StderrForwarder] = {}
-        self._exit_stack = AsyncExitStack()
+        # One exit stack PER server: one dead server can be closed and replaced without touching the others.
+        self._stacks: dict[ServerName, AsyncExitStack] = {}
         self._started = False
         self._call_log: list[dict[str, Any]] = []
+        self._max_respawns = max_respawns
+        self._respawn_window_seconds = respawn_window_seconds
+        self._respawn_times: dict[ServerName, deque[float]] = {name: deque() for name in EXPECTED_TOOLS}
+        self._respawn_locks: dict[ServerName, asyncio.Lock] = {
+            name: asyncio.Lock() for name in EXPECTED_TOOLS
+        }
+        self._gave_up: set[ServerName] = set()
 
     async def start(self) -> None:
         """Launches all three servers CONCURRENTLY (asyncio.gather, not
@@ -265,7 +414,9 @@ class MCPClientManager:
             keep_alive=True,
         )
         client: Client[Any] = Client(transport, timeout=self._startup_timeout_seconds)
-        await self._exit_stack.enter_async_context(client)
+        stack = AsyncExitStack()
+        self._stacks[server_name] = stack
+        await stack.enter_async_context(client)
 
         tools = await asyncio.wait_for(client.list_tools(), timeout=self._startup_timeout_seconds)
         found = {t.name for t in tools}
@@ -285,7 +436,10 @@ class MCPClientManager:
         AsyncExitStack still knows how to unwind whatever it managed to
         open. Idempotent: safe to call more than once, and safe to call
         even if start() itself raised."""
-        await self._exit_stack.aclose()
+        for stack in list(self._stacks.values()):
+            with contextlib.suppress(Exception):
+                await stack.aclose()
+        self._stacks.clear()
         self._clients.clear()
         for forwarder in self._forwarders.values():
             forwarder.close()
@@ -300,32 +454,97 @@ class MCPClientManager:
     async def __aexit__(self, *exc_info: object) -> None:
         await self.shutdown()
 
-    async def call_tool(
-        self, server: ServerName, tool_name: str, arguments: dict[str, Any] | None = None
-    ) -> ToolCallResult:
-        """The single entry point for calling any tool on any managed
-        server. One retry is attempted automatically on a transport
-        failure (a timeout, a dropped connection, anything that isn't
-        the tool itself just returning a business-level error); if the
-        retry also fails, a structured ToolCallResult(success=False,
-        error=...) comes back instead of letting the exception
-        propagate — every tool call this manager makes is logged
-        (server, tool, duration_ms, success, attempt), which is what
-        becomes this project's own processing trace.
+    async def _close_server(self, server: ServerName) -> None:
+        """Closes one server's session and subprocess, ignoring errors from a process that is already gone."""
+        stack = self._stacks.pop(server, None)
+        if stack is not None:
+            with contextlib.suppress(Exception):
+                await stack.aclose()
+        self._clients.pop(server, None)
+        forwarder = self._forwarders.pop(server, None)
+        if forwarder is not None:
+            forwarder.close()
 
-        Raises ValueError immediately — not a ToolCallResult — if
-        server isn't one of the three managed servers. That's a
-        programmer error in the CALLER (a typo'd server name), not a
-        runtime condition worth degrading gracefully around.
+    async def _respawn(self, server: ServerName, dead: Client[Any] | None) -> bool:
+        """Replaces a dead server's process. True when a live client now exists for it.
+
+        Capped: at most max_respawns per respawn_window_seconds, then it refuses (and says so in the log and
+        the result) rather than restarting a server that keeps dying. No background loop: this only runs
+        because a call just failed on a dead process."""
+        async with self._respawn_locks[server]:
+            current = self._clients.get(server)
+            if current is not None and current is not dead:
+                return True  # another caller already replaced it
+            if self._max_respawns <= 0:
+                return False  # respawn is switched off: the server is simply down, not "failing repeatedly"
+            now = time.monotonic()
+            times = self._respawn_times[server]
+            while times and now - times[0] > self._respawn_window_seconds:
+                times.popleft()
+            if len(times) >= self._max_respawns:
+                self._gave_up.add(server)
+                logger.error(
+                    "mcp_respawn_refused",
+                    server=server,
+                    respawns_in_window=len(times),
+                    window_seconds=self._respawn_window_seconds,
+                )
+                return False
+            times.append(now)
+            logger.warning("mcp_server_respawning", server=server, respawn_number=len(times))
+            await self._close_server(server)
+            try:
+                await self._start_one(server)
+            except Exception as exc:
+                logger.error("mcp_respawn_failed", server=server, error=f"{type(exc).__name__}: {exc}")
+                await self._close_server(server)
+                return False
+            self._gave_up.discard(server)
+            logger.warning("mcp_server_respawned", server=server)
+            return True
+
+    def server_state(self, server: ServerName) -> str:
+        """ "ready", "stopped" (known dead, will respawn on next use) or "failing" (respawn cap reached)."""
+        if server in self._gave_up:
+            return "failing"
+        return "ready" if server in self._clients else "stopped"
+
+    async def call_tool(
+        self,
+        server: ServerName,
+        tool_name: str,
+        arguments: dict[str, Any] | None = None,
+        *,
+        required: bool = True,
+    ) -> ToolCallResult:
+        """The single entry point for calling any tool on any managed server.
+
+        A call that fails is retried once. When the failure means the server PROCESS is gone, the server is
+        respawned (capped) before that retry. If the retry also fails a ToolCallResult(success=False, ...)
+        comes back instead of an exception, with server set and unavailable True: it is NOT an empty result
+        and callers must not treat it as one. Inside a record_failures() scope the exhausted call is also
+        recorded; required=False says the caller can do without the answer and will say it was left out.
+
+        Raises ValueError immediately if server isn't one of the three managed servers (a typo in the CALLER).
         """
-        if server not in self._clients:
+        if server not in EXPECTED_TOOLS or not self._started:
+            # A typo'd name, or a manager that was shut down (a respawn into one would leak a process).
             raise ValueError(f"Unknown MCP server {server!r}; expected one of {sorted(EXPECTED_TOOLS)}.")
 
-        client = self._clients[server]
         last_error: str | None = None
+        keeps_failing = False
         attempts = self._max_retries + 1
+        duration_ms = 0.0
 
         for attempt in range(1, attempts + 1):
+            client = self._clients.get(server)
+            if client is None:
+                # Known dead (an earlier respawn failed or was refused): try to bring it back, or give up.
+                if not await self._respawn(server, dead=None):
+                    keeps_failing = server in self._gave_up
+                    last_error = last_error or f"{server} is not running"
+                    break
+                client = self._clients[server]
             started = time.monotonic()
             try:
                 result = await asyncio.wait_for(
@@ -363,8 +582,19 @@ class MCPClientManager:
                     attempt=attempt,
                     error=last_error,
                 )
+                if _looks_dead(exc):
+                    if await self._respawn(server, dead=client):
+                        continue  # retry on the fresh process
+                    keeps_failing = server in self._gave_up
+                    break  # a dead process cannot answer a retry
 
-        logger.error("mcp_tool_call_exhausted", server=server, tool=tool_name, error=last_error)
+        logger.error(
+            "mcp_tool_call_exhausted",
+            server=server,
+            tool=tool_name,
+            error=last_error,
+            keeps_failing=keeps_failing,
+        )
         self._call_log.append(
             {
                 "server": server,
@@ -375,7 +605,36 @@ class MCPClientManager:
                 "error": last_error,
             }
         )
-        return ToolCallResult(success=False, error=last_error)
+        record_call_failure(server, tool_name, last_error, required, keeps_failing)
+        return ToolCallResult(success=False, error=last_error, server=server, keeps_failing=keeps_failing)
+
+    async def probe(self, server: ServerName, timeout: float = 3.0) -> dict[str, Any]:
+        """What is actually true of ONE server right now: asks it for its tools, with its own short timeout.
+        It reports; it does not repair (the next real call respawns a dead server)."""
+        started = time.monotonic()
+        client = self._clients.get(server)
+        if client is None:
+            state = self.server_state(server)
+            return {
+                "status": "down",
+                "detail": "keeps stopping; not restarted" if state == "failing" else "stopped",
+            }
+        try:
+            tools = await asyncio.wait_for(client.list_tools(), timeout=timeout)
+        except Exception as exc:
+            if self.server_state(server) == "failing":
+                return {"status": "down", "detail": "stopped several times in a row; not being restarted"}
+            return {"status": "down", "detail": f"{type(exc).__name__}: {exc}".strip(": ")}
+        found = {t.name for t in tools}
+        missing = EXPECTED_TOOLS[server] - found
+        out: dict[str, Any] = {
+            "status": "up" if not missing else "down",
+            "tool_count": len(found),
+            "response_ms": round((time.monotonic() - started) * 1000, 1),
+        }
+        if missing:
+            out["missing_tools"] = sorted(missing)
+        return out
 
     def get_call_log(self) -> list[dict[str, Any]]:
         """Every call_tool invocation this manager has made so far, one

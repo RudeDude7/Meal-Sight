@@ -27,6 +27,7 @@ from langgraph.graph.state import CompiledStateGraph
 from langgraph.runtime import Runtime
 
 from mealsight.agent.context import AgentContext
+from mealsight.agent.mcp_client import raise_if_unavailable
 from mealsight.agent.nodes import (
     generate_output,
     get_context,
@@ -104,6 +105,8 @@ def _timed(node_name: str, fn: Any) -> Any:
 
         started = time.monotonic()
         result = await (fn(state, runtime) if fn_accepts_runtime else fn(state))
+        # Outside the node's own try/except, so a swallowed failed call cannot pass its emptiness on.
+        raise_if_unavailable()
         duration_ms = round((time.monotonic() - started) * 1000, 2)
 
         if stream is not None:

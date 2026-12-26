@@ -202,6 +202,8 @@ export function MealPlan() {
   const [relaxations, setRelaxations] = useState<Relaxation[]>([])
   const [dayErrors, setDayErrors] = useState<Record<number, string>>({})
   const [drift, setDrift] = useState<{ fresh: MealPlanResult; drift: PlanDrift } | null>(null)
+  // The stored plan could not be re-checked because a service was unreachable: said, never silently skipped.
+  const [recheckProblem, setRecheckProblem] = useState<string | null>(null)
 
   const busy = loading || action !== null || checking
   const isPast = plan !== null && planIsPast(plan, today)
@@ -241,8 +243,14 @@ export function MealPlan() {
           setDrift({ fresh, drift: found })
         }
       })
-      .catch(() => {
-        // The check is a courtesy. If it fails (offline, a start date long past) the stored plan still shows.
+      .catch((err: unknown) => {
+        // The stored plan still shows. If the cause is a service that could not be reached, say so: the plan
+        // may be out of date and it has NOT been checked, which is different from "checked and fine".
+        if (err instanceof ApiError && err.code === 'service_unavailable') {
+          setRecheckProblem(
+            `${err.message} This plan is shown as it was last saved and could not be checked against your pantry and the recipes.`,
+          )
+        }
       })
   }, [initial])
 
@@ -488,6 +496,7 @@ export function MealPlan() {
           recipes: planRecipeNames(current),
           sections: current.grocery_list?.sections ?? [],
           checked_names: ticked,
+          unresolved_days: current.days.filter((d) => d.state === 'unavailable').length,
         })
         setSyncedHash(planListHash(current))
         setServerList(saved)
@@ -673,6 +682,23 @@ export function MealPlan() {
 
         {!loading && plan && (
           <div className="flex flex-col gap-6">
+            {recheckProblem && (
+              <Ticket padding="compact">
+                <div className="flex flex-wrap items-center gap-3" data-testid="plan-unreachable">
+                  <Stamp signal="negative">service unreachable</Stamp>
+                  <p className="text-body-lg text-ink-900">{recheckProblem}</p>
+                </div>
+              </Ticket>
+            )}
+            {(plan.service_notices ?? []).length > 0 && (
+              <div className="space-y-1" data-testid="service-notices">
+                {(plan.service_notices ?? []).map((notice) => (
+                  <p key={notice} className="text-label text-signal-info">
+                    {notice}
+                  </p>
+                ))}
+              </div>
+            )}
             {drift && (
               <Ticket padding="compact">
                 <div className="flex flex-wrap items-center gap-3" data-testid="pantry-drift">

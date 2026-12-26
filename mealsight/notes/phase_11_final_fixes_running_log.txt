@@ -1216,6 +1216,30 @@ Last updated: 2026-12-14 (entries 1-38).
    were written by me in one session and agree on every tagged recipe.
  - Left: oats and stock cubes in gluten-free recipes; scripts/audit_recipe_data.py keeps a third list. Backend 2542, frontend 417, ruff, mypy --strict clean. Not committed.
 
+67. A DEAD MCP SERVER NO LONGER LOOKS LIKE AN EMPTY RESULT; IT RESPAWNS, CAPPED (2026-12-26)
+ - Cause: MCPClientManager.call_tool already separated "call never completed" (success=False) from a business "not_found", but ~35 callers tested
+   `result.success and isinstance(result.data, dict)` and fell through to the empty branch. search_recipes returned [] ("no recipes matched even after relaxing"),
+   _fixed_candidate returned None, which its own docstring defines as "recipe no longer exists" ("recipe removed"), kept.py read it as recipe_exists false, and
+   PUT /api/grocery-list/plan wrote a list built from five unresolvable days (18 items to 6, plan.recipes emptied). Same pattern as the vision swallow: a failure
+   turned into a value that is also a legitimate answer, with only a log line as evidence.
+ - Fix 1: a per-run failure record (record_failures, ContextVar). Required calls that exhaust abort the run at the next node boundary (graph._timed, outside each
+   node's own try/except) with ServiceUnavailable; the API answers 503 service_unavailable with a readable message (replaces the raw 502 "ClosedResourceError").
+   Plan generation does the same for the whole evaluation. Optional calls (history, interaction history, repetition, record_interaction; required=False) give a
+   service_notices line on the result and plan. The saved profile stays REQUIRED (dietary restrictions live there). Fail-closed by default.
+ - Fix 2: the plan page no longer swallows a failed open-time re-check; it shows "service unreachable" and keeps the stored days. The grocery update sends
+   unresolved_days and the server refuses (409 plan_unresolved) when above 0, for any cause. (First attempt, "refuse a plan with no recipes", was wrong: a fully
+   cooked plan has none; the pantry tests showed it.)
+ - Fix 3: /health probes each server on its own (manager.probe); recipe_database no longer calls the service when it is down (a call would respawn it).
+ - Fix 4: per-server exit stacks; a call that fails because the process is gone respawns it once and retries; cap 3 per 300 s (mcp_max_respawns,
+   mcp_respawn_window_seconds, 0 = off); then refused and reported ("stopped several times in a row"). No supervisor loop. A shut-down manager never respawns.
+ - Live (scratch copy, browser): kill recipe_engine mid-request told "recipe service is unavailable"; plan page unreachable and Update refused, list unchanged
+   (id 658, 27 items, 5 recipes); health down/up/up; next request respawned it (pid 83055 to 83066, log shows respawning/respawned); pantry_manager dead: pantry,
+   grocery, plan and recommendation say pantry service unavailable while profile, history and recipes still work; user_intelligence dead: profile, history, plan
+   and recommendation say so while pantry, grocery and recipes work; four kills in a row: 3 respawns then refused, stays down, health says why.
+ - Limits: unresolved_days is client-supplied (an old cached page omits it); a kill during an in-flight call is classified by error text and covered by tests, not
+   a live kill; the optional-notice line was not seen live (merge aborts first with the profile service dead); the Pantry removal warning is still silent on failure.
+ - Test doubles gained the required argument and probe. Backend 2557, frontend 420, ruff, mypy --strict, npm run check clean. Not committed.
+
 ---------------------------------------------------------------------
 5. WHAT THE RECORDED EVALUATION SCORES DESCRIBE
 ---------------------------------------------------------------------

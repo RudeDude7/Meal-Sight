@@ -21,7 +21,7 @@ from fastapi import APIRouter, Form, Request, UploadFile
 from pydantic import BaseModel, Field
 
 from mealsight.agent.explore_context import build_explore_context
-from mealsight.agent.mcp_client import MCPClientManager
+from mealsight.agent.mcp_client import MCPClientManager, ServiceUnavailable
 from mealsight.agent.runner import run_recommendation
 from mealsight.agent.state import MealSightState
 from mealsight.api.dependencies import MCPManagerDep, RateLimiterDep, SessionsDep
@@ -76,6 +76,7 @@ _RESULT_FIELDS = (
     "substitutions",
     "waste_candidates",
     "pantry_update",
+    "service_notices",
 )
 
 
@@ -161,6 +162,14 @@ async def _run_in_background(
         sessions.mark_complete(session_id, result)
         if stream is not None:
             stream.emit("complete", result=result)
+    except ServiceUnavailable as exc:
+        # A service the answer depends on could not be reached. Say so; present no answer built on nothing.
+        logger.error(
+            "recommend_service_unavailable", server=exc.server, detail=exc.detail, session_id=session_id
+        )
+        sessions.mark_failed(session_id, str(exc), code="service_unavailable")
+        if stream is not None:
+            stream.emit("error", code="service_unavailable", message=str(exc))
     except Exception:
         logger.error("recommend_background_task_failed", exc_info=True, session_id=session_id)
         error_message = "The recommendation failed unexpectedly."

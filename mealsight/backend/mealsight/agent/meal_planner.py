@@ -209,11 +209,14 @@ async def _gather_history(
     planning.variety), and the dates of every cooked meal in the skip-day window. Same tools every other
     node calls; a failed call is just no history, never a failed plan."""
     meals_result, interactions_result = await asyncio.gather(
-        manager.call_tool("user_intelligence", "get_meal_history", {"days_back": HISTORY_DAYS_BACK}),
+        manager.call_tool(
+            "user_intelligence", "get_meal_history", {"days_back": HISTORY_DAYS_BACK}, required=False
+        ),
         manager.call_tool(
             "user_intelligence",
             "get_interaction_history",
             {"days_back": RECOMMENDATION_DAYS_BACK, "limit": 50},
+            required=False,
         ),
     )
     sightings: list[Sighting] = []
@@ -404,7 +407,7 @@ async def _build_candidates(
     enriched: dict[str, PlanCandidate] = {c.recipe_id: c for c in candidates}
     for candidate in tier:
         rep_result = await manager.call_tool(
-            "user_intelligence", "check_repetition", {"recipe_id": candidate.recipe_id}
+            "user_intelligence", "check_repetition", {"recipe_id": candidate.recipe_id}, required=False
         )
         if rep_result.success and isinstance(rep_result.data, dict):
             enriched[candidate.recipe_id] = candidate.model_copy(

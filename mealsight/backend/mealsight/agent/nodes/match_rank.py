@@ -261,7 +261,7 @@ async def _match_ingredients(
 
 async def _check_repetition(runtime: Runtime[AgentContext], recipe_id: str) -> dict[str, Any] | None:
     result = await runtime.context.mcp.call_tool(
-        "user_intelligence", "check_repetition", {"recipe_id": recipe_id}
+        "user_intelligence", "check_repetition", {"recipe_id": recipe_id}, required=False
     )
     if result.success and isinstance(result.data, dict):
         return result.data

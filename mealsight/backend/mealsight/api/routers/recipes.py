@@ -93,11 +93,11 @@ async def get_scaled_recipe(
     nutrition_result = await manager.call_tool(
         "recipe_engine", "calculate_nutrition", {"recipe_id": recipe_id, "servings": target}
     )
+    if not nutrition_result.success:
+        raise nutrition_result.service_error()  # unreachable is not "this recipe has no nutrition data"
     nutrition = (
         nutrition_result.data
-        if nutrition_result.success
-        and isinstance(nutrition_result.data, dict)
-        and "error" not in nutrition_result.data
+        if isinstance(nutrition_result.data, dict) and "error" not in nutrition_result.data
         else None
     )
     return {"recipe": recipe, "scaled": scaled, "nutrition": nutrition}

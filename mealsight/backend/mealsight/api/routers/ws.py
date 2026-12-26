@@ -89,7 +89,7 @@ async def recommendation_websocket(websocket: WebSocket, session_id: str, sessio
         return
 
     if session.status == "failed":
-        await _send(websocket, _error(session_id, "run_failed", session.error or "The run failed."))
+        await _send(websocket, _error(session_id, session.error_code, session.error or "The run failed."))
         await websocket.close()
         return
 

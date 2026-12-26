@@ -39,7 +39,9 @@ recommend_module = importlib.import_module("mealsight.api.routers.recommend")
 
 
 class _FakeManager:
-    async def call_tool(self, server: str, tool_name: str, arguments: dict[str, Any] | None = None) -> Any:
+    async def call_tool(
+        self, server: str, tool_name: str, arguments: dict[str, Any] | None = None, *, required: bool = True
+    ) -> Any:
         raise AssertionError("no MCP call is expected in these WebSocket-layer tests")
 
 

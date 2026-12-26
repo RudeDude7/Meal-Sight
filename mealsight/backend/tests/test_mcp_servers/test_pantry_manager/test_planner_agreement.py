@@ -40,7 +40,7 @@ class _Manager:
         self._client = client
 
     async def call_tool(
-        self, server: str, tool: str, arguments: dict[str, Any] | None = None
+        self, server: str, tool: str, arguments: dict[str, Any] | None = None, *, required: bool = True
     ) -> ToolCallResult:
         if server == "user_intelligence":
             return ToolCallResult(success=True, data={})

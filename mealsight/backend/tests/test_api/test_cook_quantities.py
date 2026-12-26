@@ -89,7 +89,7 @@ class RealRemovalManager(FakeManager):
             )
 
     async def call_tool(
-        self, server: str, tool_name: str, arguments: dict[str, Any] | None = None
+        self, server: str, tool_name: str, arguments: dict[str, Any] | None = None, *, required: bool = True
     ) -> ToolCallResult:
         if (server, tool_name) == ("pantry_manager", "get_pantry"):
             rows = await self.db.fetch_all("SELECT * FROM pantry")

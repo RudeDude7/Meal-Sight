@@ -67,7 +67,7 @@ class FakeMCP:
         self._call_log: list[dict[str, Any]] = []
 
     async def call_tool(
-        self, server: str, tool_name: str, arguments: dict[str, Any] | None = None
+        self, server: str, tool_name: str, arguments: dict[str, Any] | None = None, *, required: bool = True
     ) -> ToolCallResult:
         self.calls.append((server, tool_name, arguments or {}))
         result = self._responses.get((server, tool_name), ToolCallResult(success=False, error="unconfigured"))
@@ -727,7 +727,7 @@ class SequencedMCP:
         self.calls: list[tuple[str, str, dict[str, Any]]] = []
 
     async def call_tool(
-        self, server: str, tool_name: str, arguments: dict[str, Any] | None = None
+        self, server: str, tool_name: str, arguments: dict[str, Any] | None = None, *, required: bool = True
     ) -> ToolCallResult:
         self.calls.append((server, tool_name, arguments or {}))
         queue = self._sequence.get((server, tool_name))
@@ -944,7 +944,7 @@ class RecipeAwareMCP:
         self.calls: list[tuple[str, str, dict[str, Any]]] = []
 
     async def call_tool(
-        self, server: str, tool_name: str, arguments: dict[str, Any] | None = None
+        self, server: str, tool_name: str, arguments: dict[str, Any] | None = None, *, required: bool = True
     ) -> ToolCallResult:
         arguments = arguments or {}
         self.calls.append((server, tool_name, arguments))

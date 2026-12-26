@@ -145,6 +145,8 @@ export interface PantryUpdateSummary {
 }
 
 export interface RecommendationResult {
+  /** Services the run could do without but could not reach (history, habits): said to the user, not hidden. */
+  service_notices?: string[]
   pantry_update?: PantryUpdateSummary | null
   unified_request?: UnifiedRequest
   final_response?: string

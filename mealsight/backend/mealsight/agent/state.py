@@ -124,6 +124,9 @@ class MealSightState(TypedDict):
     # is concatenation, so this accumulates across the whole run rather
     # than each node's return value overwriting the last one's — the
     # standard LangGraph reducer idiom for an append-only field.
+    # Sentences about services this run could do without but could not reach (history, habits), for the user.
+    # Set by the runner after the graph finishes, from the calls that said they were optional.
+    service_notices: NotRequired[list[str]]
     stream_messages: Annotated[list[str], operator.add]
 
     # Populated by graph.py's own per-node timing wrapper (not by any

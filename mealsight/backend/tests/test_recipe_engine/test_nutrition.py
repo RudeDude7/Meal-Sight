@@ -342,3 +342,41 @@ async def test_unmeasured_ingredients_list_the_most_important_first_and_the_note
 
     assert result.unmeasured_ingredients[0] == "the main thing"
     assert "the main thing, minor 0, minor 1, minor 2 and 2 more couldn't be measured" in result.coverage_note
+
+
+@pytest.mark.parametrize("unit", ["stick", "piece", "bunch", "packet", "slice", "handful"])
+async def test_a_unit_whose_weight_depends_on_the_ingredient_is_left_out(
+    recipe_db: Database, unit: str
+) -> None:
+    """ "2 sticks" of celery was 226 g (a US butter stick). The weight of a stick, slice, piece, bunch, packet
+    or handful depends on what it is a stick of, so such a line is not weighed at all."""
+    await insert_nutrition(recipe_db, "celery", calories=14, protein=0.7, carbs=3, fat=0.2)
+    await insert_recipe(
+        recipe_db,
+        recipe_id="1",
+        name="Test",
+        servings_base=1,
+        ingredients=[_line("celery", 2.0, unit, f"2 {unit}")],
+    )
+
+    result = await calculate_nutrition(recipe_db, "1", servings=1)
+
+    assert result.withheld and result.calories is None and result.unmeasured_ingredients == ["celery"]
+
+
+@pytest.mark.parametrize(("unit", "grams"), [("clove", 5.0), ("can", 400.0), ("pinch", 0.3), ("dash", 0.5)])
+async def test_the_four_conventional_countable_units_are_still_weighed(
+    recipe_db: Database, unit: str, grams: float
+) -> None:
+    await insert_nutrition(recipe_db, "garlic", calories=100, protein=0, carbs=0, fat=0)
+    await insert_recipe(
+        recipe_db,
+        recipe_id="1",
+        name="Test",
+        servings_base=1,
+        ingredients=[_line("garlic", 2.0, unit, f"2 {unit}")],
+    )
+
+    result = await calculate_nutrition(recipe_db, "1", servings=1)
+
+    assert result.calories == pytest.approx(100 * 2 * grams / 100, abs=0.1)

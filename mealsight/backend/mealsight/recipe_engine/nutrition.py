@@ -34,15 +34,14 @@ from mealsight.recipe_engine.search import get_recipe
 # figures look complete while being wrong by hundreds of calories. There is deliberately no per-ingredient
 # weight table: a figure built from guessed weights is worse than a figure that says what it left out.
 #
-# Approximate, generic grams-per-unit conversions. Volume units are
-# treated at roughly water density (1ml ≈ 1g) since this table has no
-# per-ingredient density data — genuinely wrong for something like flour
-# (lighter) or honey (heavier), but a deterministic, documented
-# approximation is what's available without a much larger ingredient-
-# density table this project doesn't have. Countable units use a single
-# rough average weight for "one of that unit" — real cloves of garlic,
-# cans, and so on vary, but this gives a consistent, explainable number
-# rather than no number at all.
+# Grams per unit, for units that are a measure or a convention and not a guess at an ingredient's size.
+# Mass and volume units convert exactly (volumes at roughly water density, since this project has no
+# per-ingredient density table: wrong for flour, which is lighter, or honey, which is heavier). Of the
+# countable units only four are kept, each because it has one accepted size: a clove of garlic (5 g), a 400 g
+# can, a pinch and a dash (negligible by definition). The others were removed on 2026-12-27 because their
+# weight depends on what is being counted, not on the unit: "stick" was 113 g, a US butter stick, and in this
+# corpus it is only ever celery or rosemary; "piece", "bunch", "packet", "slice" and "handful" are the same
+# kind of guess. A line in one of them is left out of the sum like any other unweighable line.
 UNIT_TO_GRAMS: dict[str, float] = {
     "g": 1.0,
     "kg": 1000.0,
@@ -55,14 +54,8 @@ UNIT_TO_GRAMS: dict[str, float] = {
     "tsp": 5.0,
     "clove": 5.0,
     "can": 400.0,
-    "slice": 25.0,
-    "stick": 113.0,
-    "piece": 100.0,
-    "packet": 5.0,
-    "bunch": 100.0,
     "dash": 0.5,
     "pinch": 0.3,
-    "handful": 30.0,
 }
 
 MIN_COVERAGE_PCT_FOR_TAGS = 80.0

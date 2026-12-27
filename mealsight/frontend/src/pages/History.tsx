@@ -4,6 +4,7 @@ import { usePersistedState } from '@/lib/usePersistedState'
 
 import { ApiError } from '@/api/client'
 import { getHistory } from '@/api/history'
+import { formatDay } from '@/lib/planDates'
 import { getInteractions } from '@/api/interactions'
 import { PageError } from '@/components/common/PageError'
 import { PageLoading } from '@/components/common/PageLoading'
@@ -28,6 +29,17 @@ type Tab = 'meals' | 'requests'
  * have meant inventing a shared sort/display shape for two records that
  * don't actually share one.
  */
+/** What the list covers, in words: every meal, from the oldest date to the newest (the list is newest first). */
+function mealsScope(meals: MealHistoryEntry[]): string {
+  const newest = meals[0]
+  const oldest = meals[meals.length - 1]
+  const count = `All ${meals.length} meal${meals.length === 1 ? '' : 's'} you have logged`
+  if (!newest || !oldest) return `${count}.`
+  return meals.length > 1
+    ? `${count}, from ${formatDay(oldest.date)} to ${formatDay(newest.date)}.`
+    : `${count}, on ${formatDay(newest.date)}.`
+}
+
 export function History() {
   // The tab last open is still the tab when you come back (this tab of the browser).
   const [tab, setTab] = usePersistedState<Tab>(
@@ -119,6 +131,9 @@ export function History() {
         {tab === 'meals' &&
           (meals && meals.length > 0 ? (
             <div className="flex flex-col gap-3">
+              <p className="text-label text-steel-400" data-testid="meals-scope">
+                {mealsScope(meals)}
+              </p>
               {meals.map((meal) => (
                 <MealHistoryTicket key={meal.id} meal={meal} />
               ))}
@@ -130,6 +145,10 @@ export function History() {
         {tab === 'requests' &&
           (interactions && interactions.length > 0 ? (
             <div className="flex flex-col gap-3">
+              <p className="text-label text-steel-400" data-testid="requests-scope">
+                Your {interactions.length} most recent request{interactions.length === 1 ? '' : 's'}
+                . MealSight keeps a limited number of recent requests, so older ones are removed.
+              </p>
               {interactions.map((interaction) => (
                 <InteractionTicket key={interaction.id} interaction={interaction} />
               ))}

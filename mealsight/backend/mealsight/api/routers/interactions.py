@@ -18,6 +18,7 @@ from fastapi import APIRouter
 
 from mealsight.api.dependencies import MCPManagerDep
 from mealsight.api.mcp_proxy import unwrap_mcp_result
+from mealsight.config.settings import settings
 
 router = APIRouter(prefix="/api/interactions", tags=["interactions"])
 
@@ -25,8 +26,9 @@ router = APIRouter(prefix="/api/interactions", tags=["interactions"])
 @router.get("")
 async def get_interactions(
     manager: MCPManagerDep,
-    days_back: int = 30,
-    limit: int = 50,
+    # No window, and every row the app keeps (older ones are pruned, see max_interaction_history_rows).
+    days_back: int | None = None,
+    limit: int = settings.max_interaction_history_rows,
 ) -> dict[str, Any]:
     arguments = {"days_back": days_back, "limit": limit}
     result = await manager.call_tool("user_intelligence", "get_interaction_history", arguments)

@@ -91,3 +91,21 @@ async def test_get_meal_history_filters_by_cuisine_and_rating(user_db: Database,
 async def test_get_meal_history_empty_database_returns_empty_list(user_db: Database) -> None:
     history = await get_meal_history(user_db=user_db)
     assert history == []
+
+
+async def test_days_back_none_returns_every_meal_and_the_default_window_does_not(
+    user_db: Database, recipe_db: Database
+) -> None:
+    """Found 2026-12-27: History called this with the recommender's 14-day default, so 3 of a person's 9 meals
+    were unreachable with no notice. None is "no window"; 14 stays the recommender's "lately"."""
+    today = date.today()
+    for name, ago in (("Today", 0), ("Last month", 30), ("Last summer", 120)):
+        await log_meal(
+            f"r-{ago}", name, None, None, today - timedelta(days=ago), user_db=user_db, recipe_db=recipe_db
+        )
+
+    everything = await get_meal_history(days_back=None, user_db=user_db)
+    lately = await get_meal_history(user_db=user_db)
+
+    assert [m.recipe_name for m in everything] == ["Today", "Last month", "Last summer"]
+    assert [m.recipe_name for m in lately] == ["Today"]

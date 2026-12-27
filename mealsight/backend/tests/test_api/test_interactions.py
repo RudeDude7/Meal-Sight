@@ -99,3 +99,27 @@ async def test_no_interaction_row_ever_contains_binary_data() -> None:
             if isinstance(value, str):
                 assert len(value) < 500, f"suspiciously large string field: {value[:50]}..."
     assert "\\x" not in raw
+
+
+async def test_the_history_endpoints_ask_for_everything_unless_told_otherwise() -> None:
+    """The History page shows a person their own record: no window, and every row the app keeps."""
+    from mealsight.config.settings import settings
+
+    manager = FakeManager(
+        {
+            ("user_intelligence", "get_interaction_history"): ToolCallResult(
+                success=True, data=INTERACTIONS_DATA
+            ),
+            ("user_intelligence", "get_meal_history"): ToolCallResult(
+                success=True, data={"meals": [], "count": 0}
+            ),
+        }
+    )
+    async with running_client(manager) as (client, _manager):
+        await client.get("/api/interactions")
+        await client.get("/api/history")
+
+    interactions = next(c for c in manager.calls if c[1] == "get_interaction_history")
+    meals = next(c for c in manager.calls if c[1] == "get_meal_history")
+    assert interactions[2] == {"days_back": None, "limit": settings.max_interaction_history_rows}
+    assert meals[2]["days_back"] is None

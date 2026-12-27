@@ -228,12 +228,13 @@ async def rate_meal(meal_id: int, rating: int | None) -> dict[str, Any]:
 
 @mcp.tool
 async def get_meal_history(
-    days_back: int = 14,
+    days_back: int | None = 14,
     cuisine_filter: str | None = None,
     rating_filter: int | None = None,
 ) -> dict[str, Any]:
-    """Returns meals cooked in the last days_back days, most recent
-    first. cuisine_filter and rating_filter are both plain, optional
+    """Returns meals cooked in the last days_back days (default 14: the
+    recommender's "lately" window; pass null for every meal ever logged),
+    most recent first. cuisine_filter and rating_filter are both plain, optional
     exact-match filters.
 
     Returns {"meals": [{"id", "recipe_id", "recipe_name", "cuisine",
@@ -388,7 +389,7 @@ async def record_interaction(
 
 
 @mcp.tool
-async def get_interaction_history(days_back: int = 30, limit: int = 50) -> dict[str, Any]:
+async def get_interaction_history(days_back: int | None = 30, limit: int = 50) -> dict[str, Any]:
     """Returns the most recent recommendation requests within days_back,
     most recent first, capped at limit — every request and its outcome,
     not just confirmed cooks (see get_meal_history for that narrower

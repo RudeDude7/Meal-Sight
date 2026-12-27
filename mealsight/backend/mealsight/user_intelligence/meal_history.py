@@ -137,20 +137,26 @@ async def rate_meal(
 
 
 async def get_meal_history(
-    days_back: int = 14,
+    days_back: int | None = 14,
     cuisine_filter: str | None = None,
     rating_filter: int | None = None,
     user_db: Database | None = None,
 ) -> list[MealRecord]:
     """Returns meals cooked in the last days_back days, most recent
-    first (by date, then by when it was actually logged). cuisine_filter
-    and rating_filter are both plain, optional exact-match filters. An
-    empty list, never an error, on a database with no meals logged at
-    all yet."""
+    first (by date, then by when it was actually logged). days_back=None
+    means no window at all: every meal ever logged. The default of 14 is
+    the recommender's own "what did I cook lately" window; anything that
+    shows a person their own history must pass None, or older meals are
+    silently out of reach. cuisine_filter and rating_filter are both
+    plain, optional exact-match filters. An empty list, never an error,
+    on a database with no meals logged at all yet."""
     user_db = user_db or get_user_db()
 
-    query = "SELECT * FROM meal_history WHERE date >= date('now', ?)"
-    params: list[Any] = [f"-{days_back} days"]
+    query = "SELECT * FROM meal_history WHERE 1 = 1"
+    params: list[Any] = []
+    if days_back is not None:
+        query += " AND date >= date('now', ?)"
+        params.append(f"-{days_back} days")
     if cuisine_filter is not None:
         query += " AND cuisine = ?"
         params.append(cuisine_filter)

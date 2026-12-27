@@ -127,18 +127,19 @@ async def record_interaction(
 
 
 async def get_interaction_history(
-    days_back: int = 30,
+    days_back: int | None = 30,
     limit: int = 50,
     user_db: Database | None = None,
 ) -> list[InteractionRecord]:
-    """Returns the most recent interactions within days_back, most
+    """Returns the most recent interactions within days_back (None: no window), most
     recent first, capped at limit. An empty list, never an error, on an
     instance with no recorded interactions yet."""
     user_db = user_db or get_user_db()
 
-    rows = await user_db.fetch_all(
-        "SELECT * FROM interaction_history WHERE created_at >= datetime('now', ?) "
-        "ORDER BY created_at DESC, id DESC LIMIT ?",
-        (f"-{days_back} days", limit),
-    )
+    query = "SELECT * FROM interaction_history"
+    params: list[Any] = []
+    if days_back is not None:
+        query += " WHERE created_at >= datetime('now', ?)"
+        params.append(f"-{days_back} days")
+    rows = await user_db.fetch_all(query + " ORDER BY created_at DESC, id DESC LIMIT ?", (*params, limit))
     return [_row_to_interaction_record(row) for row in rows]

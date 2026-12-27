@@ -30,7 +30,9 @@ class RateMealRequest(BaseModel):
 @router.get("")
 async def get_history(
     manager: MCPManagerDep,
-    days_back: int = 14,
+    # The History page shows a person their own meals: no window unless one is asked for. (The tool's own
+    # default of 14 days is the recommender's "lately", not a view of someone's history.)
+    days_back: int | None = None,
     cuisine_filter: str | None = None,
     rating_filter: int | None = None,
 ) -> dict[str, Any]:

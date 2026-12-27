@@ -44,8 +44,13 @@ const INTERACTION: InteractionRecord = {
   final_response: 'Pierogi\n\nIngredient match: 0.74',
 }
 
+let mealsResponse: MealHistoryEntry[] = [MEAL]
+const historyCalls: unknown[][] = []
 vi.mock('@/api/history', () => ({
-  getHistory: () => Promise.resolve({ meals: [MEAL] }),
+  getHistory: (...args: unknown[]) => {
+    historyCalls.push(args)
+    return Promise.resolve({ meals: mealsResponse })
+  },
   rateMeal: vi.fn(),
 }))
 vi.mock('@/api/interactions', () => ({
@@ -72,6 +77,8 @@ function button(host: HTMLElement, text: string): HTMLButtonElement {
 }
 
 beforeEach(() => {
+  mealsResponse = [MEAL]
+  historyCalls.length = 0
   getScaledRecipe.mockReset()
   getScaledRecipe.mockReturnValue(new Promise(() => {}))
 })
@@ -120,5 +127,31 @@ describe('History remembers the tab', () => {
     expect(again.textContent).toContain('something quick') // the Requests list, not Meals cooked
     expect(again.textContent).not.toContain('Rated 4/5')
     sessionStorage.clear()
+  })
+})
+
+describe('History shows everything and says so', () => {
+  it('asks for no window and shows meals from months ago, with what is shown stated', async () => {
+    mealsResponse = [
+      MEAL,
+      { ...MEAL, id: 2, recipe_name: 'Older stew', date: '2026-10-02' },
+      { ...MEAL, id: 3, recipe_name: 'Summer salad', date: '2026-08-25' },
+    ]
+    const host = await render()
+
+    expect(historyCalls[0]).toEqual([]) // no days_back: the server returns every meal
+    expect(host.textContent).toContain('Summer salad')
+    expect(host.textContent).toContain('Older stew')
+    expect(host.querySelector('[data-testid="meals-scope"]')?.textContent).toMatch(
+      /All 3 meals you have logged, from .*Aug.* to .*Dec/,
+    )
+  })
+
+  it('says how many requests are listed and that older ones are removed', async () => {
+    const host = await render()
+    await act(async () => button(host, 'Requests').click())
+    expect(host.querySelector('[data-testid="requests-scope"]')?.textContent).toContain(
+      'Your 1 most recent request. MealSight keeps a limited number of recent requests, so older ones are removed.',
+    )
   })
 })

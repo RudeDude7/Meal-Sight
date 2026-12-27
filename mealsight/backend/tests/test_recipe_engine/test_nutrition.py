@@ -196,3 +196,85 @@ async def test_servings_base_one_recipe_is_unchanged_by_scaling(recipe_db: Datab
     result = await calculate_nutrition(recipe_db, "1", servings=2)
 
     assert result.calories == 260.0
+
+
+def _line(name: str, quantity: float | None, unit: str | None, raw: str) -> dict[str, object]:
+    return {"name": name, "quantity": quantity, "unit": unit, "importance": "important", "raw_measure": raw}
+
+
+async def test_a_bare_count_is_left_out_not_given_an_invented_weight(recipe_db: Database) -> None:
+    """Found 2026-12-27: a bare count counted as 100 g, so "12 cashew nuts" were 1.2 kg and
+    Chakchouka's 4 eggs were 400 g. A line that says how many but not how heavy is not counted,
+    and coverage says so."""
+    await insert_nutrition(recipe_db, "olive oil", calories=884, protein=0, carbs=0, fat=100)
+    await insert_nutrition(recipe_db, "egg", calories=143, protein=12.6, carbs=0.7, fat=9.5)
+    await insert_recipe(
+        recipe_db,
+        recipe_id="1",
+        name="Test",
+        servings_base=1,
+        ingredients=[_line("olive oil", 2.0, "tbsp", "2 tbsp"), _line("egg", 4.0, None, "4")],
+    )
+
+    result = await calculate_nutrition(recipe_db, "1", servings=1)
+
+    assert result.calories == pytest.approx(884 * 0.30)  # 2 tbsp = 30 g of oil; the eggs add nothing
+    assert result.protein_g == 0.0
+    assert (result.ingredients_covered, result.ingredients_total, result.coverage_pct) == (1, 2, 50.0)
+    assert "1 of 2 ingredients" in result.coverage_note
+
+
+async def test_a_recipe_of_only_bare_counts_reports_no_figure_and_zero_coverage(recipe_db: Database) -> None:
+    await insert_nutrition(recipe_db, "egg", calories=143, protein=12.6, carbs=0.7, fat=9.5)
+    await insert_recipe(
+        recipe_db, recipe_id="1", name="Test", servings_base=1, ingredients=[_line("egg", 3.0, None, "3")]
+    )
+
+    result = await calculate_nutrition(recipe_db, "1", servings=1)
+
+    assert (result.calories, result.ingredients_covered, result.coverage_pct) == (0.0, 0, 0.0)
+    assert result.tags == []
+
+
+@pytest.mark.parametrize("quantity", [None, 0.0])
+async def test_a_line_with_no_quantity_is_not_counted(recipe_db: Database, quantity: float | None) -> None:
+    await insert_nutrition(recipe_db, "salt", calories=0, protein=0, carbs=0, fat=0)
+    await insert_recipe(
+        recipe_db,
+        recipe_id="1",
+        name="Test",
+        servings_base=1,
+        ingredients=[_line("salt", quantity, "tsp", "")],
+    )
+
+    result = await calculate_nutrition(recipe_db, "1", servings=1)
+
+    assert result.coverage_pct == (0.0 if quantity is None else 100.0)
+
+
+async def test_a_low_tag_needs_every_ingredient_counted_but_high_protein_does_not(
+    recipe_db: Database,
+) -> None:
+    """With a line left out every total is a floor. A floor can show "at least 25 g protein" but can never
+    show "under 400 kcal": 9 of 10 lines counted keeps high_protein and loses the two low tags."""
+    await insert_nutrition(recipe_db, "chicken", calories=165, protein=31, carbs=0, fat=3.6)
+    counted = [_line("chicken", 100.0, "g", "100g")]
+    for n in range(8):
+        await insert_nutrition(recipe_db, f"herb {n}", calories=1, protein=0, carbs=0, fat=0)
+        counted.append(_line(f"herb {n}", 1.0, "tsp", "1 tsp"))
+    await insert_recipe(recipe_db, recipe_id="all", name="All", servings_base=1, ingredients=counted)
+    await insert_recipe(
+        recipe_db,
+        recipe_id="floor",
+        name="Floor",
+        servings_base=1,
+        ingredients=[*counted, _line("unweighed", 2.0, None, "2")],
+    )
+
+    complete = await calculate_nutrition(recipe_db, "all", servings=1)
+    floor = await calculate_nutrition(recipe_db, "floor", servings=1)
+
+    assert complete.coverage_pct == 100.0
+    assert complete.tags == ["high_protein", "low_carb", "low_calorie"]
+    assert floor.ingredients_covered == 9 and floor.ingredients_total == 10
+    assert floor.tags == ["high_protein"]

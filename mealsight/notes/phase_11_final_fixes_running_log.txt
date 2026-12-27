@@ -12,7 +12,7 @@ copies: section 3 (numbers), section 4 (open items: strike or delete what is don
 section 5 (what the recorded evaluation scores describe). Keep entries short; if one
 needs a page, give it its own notes file and leave a pointer here.
 
-Last updated: 2026-12-27 (entries 1-81). Sections 1, 3, 4, 5 and 6 were rewritten on that date: they had not been kept in
+Last updated: 2026-12-27 (entries 1-83). Sections 1, 3, 4, 5 and 6 were rewritten on that date: they had not been kept in
 place since 2026-12-14 and described a system that no longer exists.
 
 
@@ -1464,6 +1464,27 @@ place since 2026-12-14 and described a system that no longer exists.
  - Verified in the browser: one cook = one meal, one deduction; after reload receipt shown, no Cook button, key unchanged; same-key retry replays; with the receipt deleted the form returns and Cook says "(already logged earlier)", still one
    meal; only "Cook it again" cooks again. Grocery kept-card and Home cooks unchanged (one meal each, receipts persist, replay under their own keys). Backend 2697, frontend 473, ruff, mypy --strict, npm run check clean. Old rows stay NULL
    (no backfill). Not committed.
+
+82. TABLESPOON SPELLINGS PARSED; CORPUS RE-PARSED (2026-12-27)
+ - "tbs" (210 lines), "tblsp" (40) and "tbls" (18) had no unit, so 268 lines in 134 recipes read as bare counts. Added to the one
+   _UNIT_ALIASES table in seed/recipe_parsing.py. Unit is parsed at SEED time and stored in recipes.ingredients, which the corpus
+   hash covers. New snapshot commands reparse / reparse-db fill in a MISSING unit only; quantities (and merged "a + b" lines) are
+   never touched. Not fixed: "qt"/"quarts" (2 lines; needs four more unit tables) and container or count nouns.
+ - Chakchouka 653 -> 278 kcal per serving (oil 200 g -> 30 g); 133 of 250 recipes' nutrition changed. Matching unchanged (73 of 250
+   cookable, score sum 108.386, 0 of 250 per-recipe results differ). Corpus hash 42f091e503d0 -> e6431bac3d80 (a snapshot rebuild
+   gives the same). D3 and D4 mechanics re-measured free: unchanged. Baseline NOT re-recorded: the CI matcher gate fails on the
+   hash until it is. Model-driven dimensions owed a run (nutrition numbers in the prompt changed).
+ - The live recipes.db needs `python -m mealsight.seed.snapshot reparse-db` (app stopped); the new live-corpus test fails until then.
+
+83. NUTRITION NO LONGER GUESSES 100 g PER COUNT (2026-12-27)
+ - A bare count ("12 cashew nuts", "4 eggs") is left out of the sum and out of coverage; NO_UNIT_GRAMS is gone, no weight table
+   added. 624 lines in 228 recipes; recipes under 80% coverage 49 -> 184, under 50% 2 -> 46, at 100% 96 -> 11; median 91% -> 67%.
+   Chakchouka 278 -> 82 kcal (6 of 11); Beef Lo Mein 484 -> 465 (14 of 17); Rosol 574 -> 6.4 kcal at 23% (not worth showing).
+ - Also changed: low_carb and low_calorie now need EVERY ingredient counted (a total with lines left out is a floor and cannot show
+   "low"; 9 recipes would have gained a false low tag). high_protein keeps the 80% rule. Tags 114/41/29 -> 16/3/3.
+ - Matching and corpus hash unchanged. Proposed, NOT built: show no figure below 50% coverage or when a critical line is excluded
+   (120 of 250 withheld). Weekly nutrition will mostly grade partial or poor. Other guessed weights (can 400 g, piece, bunch,
+   packet) remain. Not committed.
 
 ---------------------------------------------------------------------
 5. WHAT THE RECORDED EVALUATION SCORES DESCRIBE

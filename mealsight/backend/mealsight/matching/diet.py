@@ -240,6 +240,8 @@ TAG_ORDER: tuple[str, ...] = ("vegetarian", "vegan", "dairy-free", "gluten-free"
 # 33,192 mg per serving because unquantified salt is simply missing; median fat is 60 g per serving.
 # Filtering on that would return confidently wrong recipes. Declining is the honest behaviour, and
 # the request is answered with an explicit "not enforced" instead of a refusal or a silent pass.
+# (Measured on 2026-11-06. Since 2026-12-27 a bare count such as "1 onion" is left out of the sum instead
+# of being given 100 g, so those figures are floors with a coverage note, still not a basis for a filter.)
 _NUTRITION_REASON = (
     "Nutrition figures are estimated from rough ingredient quantities and are not reliable enough to "
     "filter recipes on"

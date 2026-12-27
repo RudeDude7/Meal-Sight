@@ -64,6 +64,7 @@ def test_d4_cases_are_well_formed() -> None:
 
 def test_hand_composite_matches_the_documented_terms() -> None:
     c = _cand("A", 0.0, ["x"], cook_time=20)
+    c.days_left = {"x": 0}  # its last day: full credit
     # 0.6*1.0 + 0.15 fresh + 0.15*0.5 neutral cuisine + 0.15 time fit
     assert composite(c, default_time_minutes=30) == pytest.approx(0.975)
     assert composite(c, cuisine_scores={"X": 1.0}, default_time_minutes=None) == pytest.approx(0.9)
@@ -252,3 +253,20 @@ def test_fingerprint_ignores_wal_checkpoints_but_sees_a_real_row_change(
     conn.commit()
     conn.close()
     assert isolation.file_fingerprints() != before
+
+
+def test_freshness_credit_follows_the_intent() -> None:
+    from eval.analysis import freshness_credit
+
+    assert freshness_credit([-1]) == 0.0  # expired food earns nothing
+    assert freshness_credit([-3, -1]) == 0.0
+    assert freshness_credit([0]) > freshness_credit([1]) > freshness_credit([3]) > 0  # sooner earns more
+    assert freshness_credit([1, 2]) > freshness_credit([1])  # more items earn more
+    assert freshness_credit([0, 0, 0, 0]) == pytest.approx(0.15)  # and never beyond the ceiling
+    assert freshness_credit([7]) == 0.0  # not close enough to matter
+
+
+def test_an_expired_item_earns_no_flag_and_no_credit() -> None:
+    from eval.analysis import Corpus, analyse
+
+    assert analyse(Corpus([], None), [], {}) == []  # type: ignore[arg-type]

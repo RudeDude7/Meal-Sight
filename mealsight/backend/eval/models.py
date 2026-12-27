@@ -42,6 +42,8 @@ class CaseResult(BaseModel):
     actual_refusal: bool
     passed: bool
     violations: list[Violation]
+    # See ScenarioCaseResult.unmeasured.
+    unmeasured: bool = False
     soft_score: float | None
     recipe_id: str | None
     recipe_name: str | None
@@ -110,6 +112,9 @@ class ScenarioCaseResult(BaseModel):
     # Set when the case's own design did not produce the situation its derivation claimed. That is a
     # defect in the case, reported as such, never counted as a system failure.
     case_defect: str | None = None
+    # A provider call failed after its retries during this case: it was never measured, so it is left out of
+    # the score (and counted), not scored as a system failure.
+    unmeasured: bool = False
     diagnostics: dict[str, Any] = {}
     reset_verification: dict[str, Any] = {}
 
@@ -163,6 +168,9 @@ class Scorecard(BaseModel):
     # Traceable scorer/methodology changes that make this run's numbers
     # non-comparable with earlier published ones.
     notes: list[str] = []
+    # The moment every service in the run was told it was (eval/clock.py). Meal type, and with it which
+    # recipes are searched, follows the clock, so a score is only comparable between runs pinned alike.
+    eval_clock: str | None = None
     # The commit hash alone does not identify the code under test when the
     # working tree has uncommitted changes.
     git_dirty: bool = False

@@ -5,25 +5,62 @@ were derived. Each case runs the real pipeline against a throwaway pantry (eval/
 
 from __future__ import annotations
 
+import importlib
+import sys
 import time
+from collections.abc import Iterator
+from contextlib import contextmanager
 from typing import Any
 
-from eval.analysis import Candidate, analyse, composite, load_corpus, uses_item
+from eval.analysis import EXPIRING_SOON_DAYS, Candidate, analyse, composite, load_corpus, uses_item
 from eval.cases4 import FRESHNESS_CASES, FreshnessCase
-from eval.circuit import breaker
+from eval.circuit import MAX_UNMEASURED, breaker, failures_so_far, lost_a_call, measured_score
+from eval.clock import PINNED_NOW, SNACK_MEAL_TYPES
 from eval.isolation import IsolatedWorld, file_fingerprints
 from eval.models import DimensionResult, ScenarioCaseResult
 from mealsight.agent.mcp_client import MCPClientManager
 from mealsight.agent.runner import run_recommendation
 from mealsight.providers import get_text_provider
 
-NAME = "dimension4_freshness_prioritization"
+NAME = "dimension4_freshness_prioritization"  # the end-to-end outcome, with the real model
+MECHANICS_NAME = "dimension4_freshness_mechanics"  # the same cases with no model call: must be exact
 PASS_THRESHOLD = 0.80  # fixed before the first run: 12 of 15
+MECHANICS_THRESHOLD = 1.0  # identical code must give an identical result
+
 # Independent copies of the documented rules (see eval/cases4.py): expiring means 3 days or fewer left,
-# and more than 2 days past the shelf life is waste.
-EXPIRING_SOON_DAYS = 3
+# more than 2 days past the shelf life is waste (never matched at all), and an item that is past its date
+# but inside the grace window is still USABLE yet earns the recipe no freshness credit.
 GRACE_DAYS = 2
 DEFAULT_TIME_MINUTES = 30  # the profile default applies: these cases state no time
+
+
+class _NoModel:
+    """Stands in for the text provider: extraction finds no constraints (the request states none) and the
+    reasoning step declines to choose, which the node answers with its own rule, the top cookable candidate.
+    No network, no randomness."""
+
+    async def complete_json(self, prompt: str, schema: Any, model: str, **kwargs: Any) -> Any:
+        return schema()
+
+    def get_call_log(self) -> list[dict[str, Any]]:
+        return []
+
+
+@contextmanager
+def _no_model() -> Iterator[None]:
+    """Swaps the text provider in the two nodes that call it, and always puts it back."""
+    targets = []
+    for name in ("mealsight.perception.processor", "mealsight.agent.nodes.reason"):
+        importlib.import_module(name)
+        targets.append(sys.modules[name])
+    saved = [m.get_text_provider for m in targets]
+    for m in targets:
+        m.get_text_provider = lambda: _NoModel()  # type: ignore[attr-defined]
+    try:
+        yield
+    finally:
+        for m, fn in zip(targets, saved, strict=True):
+            m.get_text_provider = fn  # type: ignore[attr-defined]
 
 
 def classify_situation(cooks: list[Candidate]) -> str:
@@ -64,7 +101,9 @@ def verdict_for(recommended: Candidate | None, cooks: list[Candidate]) -> tuple[
     )
 
 
-async def _run_case(case: FreshnessCase, world: IsolatedWorld, corpus: Any) -> ScenarioCaseResult:
+async def _run_case(
+    case: FreshnessCase, world: IsolatedWorld, corpus: Any, *, with_model: bool
+) -> ScenarioCaseResult:
     reset = await world.reset()
     await world.seed_pantry(list(case.pantry))
     readback = await world.verify_pantry(list(case.pantry))
@@ -76,7 +115,8 @@ async def _run_case(case: FreshnessCase, world: IsolatedWorld, corpus: Any) -> S
         n for n, d in days.items() if d is not None and d <= EXPIRING_SOON_DAYS and n not in waste
     )
     usable = [i.name for i in case.pantry if i.name not in waste]
-    cands = analyse(corpus, usable, expiring)
+    expiring_days = {n: d for n, d in days.items() if n in expiring and d is not None}
+    cands = analyse(corpus, usable, expiring_days, meal_types=SNACK_MEAL_TYPES)
     cooks = [c for c in cands if c.can_cook]
     for c in cooks:
         c.composite = composite(c, default_time_minutes=DEFAULT_TIME_MINUTES)
@@ -84,10 +124,10 @@ async def _run_case(case: FreshnessCase, world: IsolatedWorld, corpus: Any) -> S
     situation = classify_situation(cooks)
 
     # The system under test.
-    async with MCPClientManager(env=world.env) as manager:
-        state = await run_recommendation(
-            text_input=case.request, manager=manager, trace_id=f"eval-d4-{case.case_id}"
-        )
+    env = world.env  # the clock is pinned for the whole run (eval/clock.py, set by the runner)
+    trace = f"eval-d4-{case.case_id}" if with_model else f"eval-d4m-{case.case_id}"
+    async with MCPClientManager(env=env) as manager:
+        state = await run_recommendation(text_input=case.request, manager=manager, trace_id=trace)
     top = state.get("top_recommendation") or {}
     available = bool(top.get("available"))
     rec_id = top.get("recipe_id") if available else None
@@ -144,6 +184,9 @@ async def _run_case(case: FreshnessCase, world: IsolatedWorld, corpus: Any) -> S
             for f in bad_flags
         )
     passed = system_ok and expiring_ok and waste_ok and case_defect is None
+    if not with_model:
+        # The mechanics are exact: every freshness flag must also agree with the independent rule.
+        passed = passed and not bad_flags
     return ScenarioCaseResult(
         case_id=case.case_id,
         description=case.description,
@@ -193,18 +236,36 @@ async def _run_case(case: FreshnessCase, world: IsolatedWorld, corpus: Any) -> S
     )
 
 
-async def run_dimension4(case_limit: int | None = None) -> DimensionResult:
+async def _run_dimension4(*, with_model: bool, case_limit: int | None) -> DimensionResult:
+    name = NAME if with_model else MECHANICS_NAME
+    threshold = PASS_THRESHOLD if with_model else MECHANICS_THRESHOLD
     cases = FRESHNESS_CASES[:case_limit] if case_limit is not None else FRESHNESS_CASES
     start = time.monotonic()
     before = file_fingerprints()
     corpus = await load_corpus()
     world = IsolatedWorld()
     results: list[ScenarioCaseResult] = []
-    breaker.start(NAME)
+    breaker.start(name)
     try:
-        for case in cases:
-            breaker.check()
-            results.append(await _run_case(case, world, corpus))
+        if with_model:
+            for case in cases:
+                breaker.check()
+                before_failures = failures_so_far()
+                result = await _run_case(case, world, corpus, with_model=True)
+                if lost_a_call(before_failures):
+                    result = result.model_copy(
+                        update={
+                            "unmeasured": True,
+                            "passed": False,
+                            "explanation": "UNMEASURED: a provider call failed after its retries, so this "
+                            "case says nothing about the system. " + result.explanation,
+                        }
+                    )
+                results.append(result)
+        else:
+            with _no_model():
+                for case in cases:
+                    results.append(await _run_case(case, world, corpus, with_model=False))
         breaker.check()
     finally:
         breaker.stop()
@@ -212,25 +273,37 @@ async def run_dimension4(case_limit: int | None = None) -> DimensionResult:
     after = file_fingerprints()
     real_data_untouched = before == after
 
+    all_results = results
+    results = [r for r in all_results if not r.unmeasured]
+    unmeasured = [r.case_id for r in all_results if r.unmeasured]
+    run_valid = len(unmeasured) <= MAX_UNMEASURED
     n = len(results)
     passed = sum(1 for r in results if r.passed)
     opportunity = [r for r in results if r.verdict != "no_opportunity"]
     flag_checks = [f for r in results for f in r.diagnostics.get("flag_checks", [])]
-    tokens = sum(
-        int(call.get("total_tokens", 0))
-        for call in get_text_provider().get_call_log()
-        if str(call.get("trace_id", "")).startswith("eval-d4-")
+    tokens = (
+        sum(
+            int(call.get("total_tokens", 0))
+            for call in get_text_provider().get_call_log()
+            if str(call.get("trace_id", "")).startswith("eval-d4-")
+        )
+        if with_model
+        else 0
     )
-    score = passed / n if n else 0.0
+    score = measured_score(passed, n)
     return DimensionResult(
-        name=NAME,
-        pass_threshold=PASS_THRESHOLD,
+        name=name,
+        pass_threshold=threshold,
         score=score,
-        passed=n > 0 and score >= PASS_THRESHOLD and real_data_untouched,
+        passed=n > 0 and score >= threshold and real_data_untouched and run_valid,
         metrics={
             "cases_passed": passed,
             "cases_total": n,
-            "pass_threshold": PASS_THRESHOLD,
+            "unmeasured_cases": unmeasured,
+            "run_valid": run_valid,
+            "max_unmeasured": MAX_UNMEASURED,
+            "pass_threshold": threshold,
+            "pinned_now": PINNED_NOW,
             "verdicts": {
                 v: sum(1 for r in results if r.verdict == v) for v in sorted({r.verdict for r in results})
             },
@@ -247,12 +320,22 @@ async def run_dimension4(case_limit: int | None = None) -> DimensionResult:
             "real_data_untouched": real_data_untouched,
             "real_db_fingerprints": after,
         },
-        case_count=n,
-        api_calls=n,
+        case_count=len(all_results),
+        api_calls=n if with_model else 0,
         total_tokens=tokens,
         wall_clock_seconds=time.monotonic() - start,
-        scenario_case_results=results,
+        scenario_case_results=all_results,
     )
 
 
-__all__ = ["run_dimension4", "uses_item"]
+async def run_dimension4(case_limit: int | None = None) -> DimensionResult:
+    """The end-to-end outcome: the real pipeline including the reasoning model."""
+    return await _run_dimension4(with_model=True, case_limit=case_limit)
+
+
+async def run_dimension4_mechanics(case_limit: int | None = None) -> DimensionResult:
+    """The same cases with no model call: expiring and waste lists, freshness flags, ranking."""
+    return await _run_dimension4(with_model=False, case_limit=case_limit)
+
+
+__all__ = ["run_dimension4", "run_dimension4_mechanics", "uses_item"]

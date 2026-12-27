@@ -27,6 +27,13 @@ MIN_CALLS = 5
 FAILURE_RATIO = 0.5
 
 
+# A case whose provider call failed after its retries (rate limit, provider error, rejected key) was never
+# measured: the answer it got was the outage's, not the product's. It is left out of the score and counted.
+# If more than this many cases in one dimension are unmeasured, the dimension fails outright: a score over
+# a fraction of the cases is not a score.
+MAX_UNMEASURED = 2
+
+
 class InfrastructureFailure(Exception):
     """The run was aborted because the provider, not the product, was failing."""
 
@@ -86,3 +93,17 @@ class CircuitBreaker:
 
 
 breaker = CircuitBreaker()
+
+
+def failures_so_far() -> int:
+    """Call before a case; compare with lost_a_call() after it."""
+    return breaker.failed
+
+
+def lost_a_call(failures_before: int) -> bool:
+    """Whether a provider call made since failures_before ended in failure after retries."""
+    return breaker.failed > failures_before
+
+
+def measured_score(passed: int, measured: int) -> float:
+    return passed / measured if measured else 0.0

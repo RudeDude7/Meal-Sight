@@ -281,3 +281,11 @@ def test_refreshing_the_baseline_keeps_the_recorded_equivalents() -> None:
         updated["provenance"]["pantry_content_equivalents"]
         == BASELINE["provenance"]["pantry_content_equivalents"]
     )
+
+
+def test_baseline_notes_are_printed_with_every_report() -> None:
+    baseline = copy.deepcopy(BASELINE)
+    baseline["notes"] = [{"topic": "clock", "text": "scores depend on the hour unless pinned"}]
+    report = compare(_scorecard(), baseline)
+    assert any("baseline note [clock]: scores depend on the hour unless pinned" in n for n in report.notes)
+    assert not any("baseline note" in n for n in compare(_scorecard(), BASELINE).notes if "clock" in n)

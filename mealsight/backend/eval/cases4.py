@@ -27,6 +27,16 @@ expired_grace_days); an item further past it is waste and is excluded from match
 harness then checks the situation it computes against `expected_situation`: if they differ, the
 CASE is mis-designed and is reported as a case defect, not as a system failure.
 
+CORRECTED 2026-12-26 (clock and freshness). Two things were wrong in how these cases were judged. (1) The
+pipeline reads the time of day, and at dinner hours it searches main and side recipes only, so every case
+whose expiring-item recipe is a dessert changed result with the hour the eval ran. The eval now pins the
+clock to 16:00 (the afternoon snack window the cases were authored in); see eval/dimension4.py. Freshness at
+dinner hours is therefore NOT covered by these cases. (2) The freshness rule said an item up to 2 days past
+its date was still an opportunity. The intent is that expired food earns nothing: it is still usable (inside
+the grace window it is reported and matched) but it earns no credit, and credit grows as the date nears
+(eval/analysis.py, freshness_credit). The derivations below that quote "+ 0.15" or a flat bonus were written
+before this; the outcomes they reach (which recipe wins) are unchanged, only d4_06 changed expectation.
+
 A second, separate measure checks the mechanism itself: for every ranked candidate, whether the
 freshness flag match_rank set agrees with an independent computation of "this recipe uses an
 expiring item".
@@ -272,6 +282,22 @@ _AS_WRITTEN: list[FreshnessCase] = [
 # uses an expiring item + 0.075 for the neutral cuisine score, 0.15 * 0.5); no model call
 # was used. The original pantry and derivation stay in _AS_WRITTEN.
 CORRECTIONS: dict[str, dict[str, object]] = {
+    "d4_06": {
+        "description": "grace boundary: 2 days past is usable but earns nothing, 3 days past is waste",
+        "expected_situation": "no_opportunity",
+        "derivation": (
+            "Thyme at -2 is inside the grace window (days < -2 is waste), so it is still usable and still "
+            "reported as expiring, but food past its date earns no freshness credit: using it saves nothing. "
+            "Vegetable stock at -3 is outside the window and is waste. Boulangere Potatoes (onion, thyme, "
+            "olive oil, potato = 4/5 = 0.8) is cookable but its use of the thyme earns nothing, so there is "
+            "no opportunity to prioritize."
+        ),
+        "expectation_note": (
+            "As written (2026-12-11) this case said the thyme at -2 was still an opportunity "
+            "(must_prioritize). Corrected on 2026-12-26 from the intent that expired food earns nothing: "
+            "the lists are unchanged, the situation is no_opportunity. The pantry is unchanged."
+        ),
+    },
     "d4_07": {
         "pantry": _pantry(BOULANGERE, ["beef"], expiring={"cabbage": 1}),
         "derivation": (

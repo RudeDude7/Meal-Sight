@@ -12,18 +12,26 @@ and deliberately not imported from match_rank, so the evaluation is an independe
 the ranking and not a mirror of it:
 
     composite = 0.60 * match_score
-              + 0.15 if the recipe uses an expiring (usable) pantry item
+              + 0.15 * freshness credit (see freshness_credit: written from what the user wants)
               + 0.15 * cuisine score (0.5 when there is no history for the cuisine)
               + 0.15 if a protein preference is stated and the recipe has it (cookable only)
               + 0.15 if the cook time is within a DEFAULTED preference (cookable only)
               - 0.10 * repetition score (1.0 exact repeat, 0.7 protein, 0.5 cuisine dominance)
 
 A recipe that is not cookable never wins, whatever its other terms.
+
+WHAT FRESHNESS SHOULD DO (the intent this module is written from, not production's code). Food that is
+already past its date earns the recipe nothing: using it is no longer "saving" anything, and the pantry
+reports it separately. Food with days left earns credit, and the sooner it goes the more it earns (today
+beats tomorrow beats three days out). A recipe that uses more such items earns more than one that uses a
+single one, up to the same overall ceiling as any one term of the ranking. Nothing here imports from
+mealsight.matching's ranking, so a change to production's curve cannot silently change this check.
 """
 
 from __future__ import annotations
 
 import json
+from collections.abc import Mapping
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -45,6 +53,20 @@ W_PROTEIN = 0.15
 W_TIME_FIT = 0.15
 W_REPETITION = 0.10
 NEUTRAL = 0.5
+EXPIRING_SOON_DAYS = 3  # an item with this many days left or fewer is "expiring"
+
+
+def freshness_urgency(days_left: int) -> float:
+    """How strongly one item argues for being cooked now: 1.0 on its last day, falling to 0.25 at
+    EXPIRING_SOON_DAYS, and 0 once it is past its date or not yet close."""
+    if days_left < 0 or days_left > EXPIRING_SOON_DAYS:
+        return 0.0
+    return (EXPIRING_SOON_DAYS + 1 - days_left) / (EXPIRING_SOON_DAYS + 1)
+
+
+def freshness_credit(days_left: list[int]) -> float:
+    """The freshness term of the composite for a recipe that uses items with these days left."""
+    return W_FRESH * min(1.0, sum(freshness_urgency(d) for d in days_left))
 
 
 @dataclass
@@ -57,7 +79,9 @@ class Candidate:
     match_score: float
     can_cook: bool
     matched_names: list[str]
-    uses_expiring: list[str] = field(default_factory=list)
+    uses_expiring: list[str] = field(default_factory=list)  # only items that EARN credit (not expired)
+    days_left: dict[str, int] = field(default_factory=dict)  # for uses_expiring
+    meal_type: str | None = None
     tags: list[str] = field(default_factory=list)
     composite: float = 0.0
 
@@ -76,12 +100,13 @@ async def load_corpus() -> Corpus:
             "name": r["name"].strip(),
             "cuisine": r["cuisine"],
             "cook_time": r["cook_time_minutes"],
+            "meal_type": r["meal_type"],
             "tags": json.loads(r["dietary_tags"] or "[]"),
             "ingredients_json": r["ingredients"],
             "ingredient_names": [i["name"] for i in json.loads(r["ingredients"])],
         }
         for r in await db.fetch_all(
-            "SELECT id, name, cuisine, cook_time_minutes, dietary_tags, ingredients FROM recipes"
+            "SELECT id, name, cuisine, cook_time_minutes, dietary_tags, ingredients, meal_type FROM recipes"
         )
     ]
     context = await build_match_context(db)
@@ -108,12 +133,19 @@ def uses_item(recipe_ingredient_names: list[str], pantry_item: str, corpus: Corp
 def analyse(
     corpus: Corpus,
     usable_pantry_names: list[str],
-    expiring_names: list[str],
+    expiring_days: Mapping[str, int],
     dietary_restrictions: list[str] | None = None,
+    meal_types: frozenset[str] | None = None,
 ) -> list[Candidate]:
-    """Every recipe in the corpus matched against the pantry, flagged for expiring-item use."""
+    """Every recipe in the corpus matched against the pantry, flagged for expiring-item use.
+
+    expiring_days maps each usable expiring item to its days left. Only items with days left earn the
+    flag (freshness_urgency > 0). meal_types, when given, is the set of corpus meal types the request is
+    allowed to see: a recipe of another type is not a candidate at all, as for the real search."""
     out: list[Candidate] = []
     for row in corpus.rows:
+        if meal_types is not None and row.get("meal_type") not in meal_types:
+            continue
         result = match_recipe(
             parse_recipe_ingredients(row["ingredients_json"]),
             usable_pantry_names,
@@ -131,9 +163,15 @@ def analyse(
             can_cook=result.can_cook,
             matched_names=[m.name for m in result.matched_items],
             tags=row.get("tags", []),
+            meal_type=row.get("meal_type"),
         )
         if result.can_cook:
-            cand.uses_expiring = [e for e in expiring_names if uses_item(row["ingredient_names"], e, corpus)]
+            cand.days_left = {
+                e: d
+                for e, d in expiring_days.items()
+                if freshness_urgency(d) > 0 and uses_item(row["ingredient_names"], e, corpus)
+            }
+            cand.uses_expiring = list(cand.days_left)
         out.append(cand)
     return out
 
@@ -149,8 +187,7 @@ def composite(
 ) -> float:
     """The hand-written ranking composite (see the module docstring)."""
     score = W_MATCH * cand.match_score
-    if cand.uses_expiring:
-        score += W_FRESH
+    score += freshness_credit(list(cand.days_left.values()))
     scores = {k.lower(): v for k, v in (cuisine_scores or {}).items()}
     score += W_CUISINE * scores.get((cand.cuisine or "").lower(), NEUTRAL)
     if cand.can_cook and protein_hit:

@@ -123,3 +123,25 @@ async def test_weather_present_populates_all_three_fields_together(
     assert result.temperature_f == 28.0
     assert result.conditions == "light snow"
     assert result.mood_suggestion == "warm, hearty, comforting"
+
+
+async def test_pinned_clock_fixes_the_meal_type(user_db: Database, monkeypatch: pytest.MonkeyPatch) -> None:
+    """MEALSIGHT_NOW is how the evaluation stops the score depending on the hour it runs."""
+    monkeypatch.setenv("MEALSIGHT_NOW", "2026-12-26T16:00:00")
+    assert (await get_context_signals(user_db=user_db)).meal_type == "snack"
+    monkeypatch.setenv("MEALSIGHT_NOW", "2026-12-26T18:00:00")
+    assert (await get_context_signals(user_db=user_db)).meal_type == "dinner"
+
+
+async def test_an_explicit_time_beats_the_pin(user_db: Database, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("MEALSIGHT_NOW", "2026-12-26T18:00:00")
+    assert (await get_context_signals(current_time=datetime(2026, 12, 26, 8), user_db=user_db)).meal_type == (
+        "breakfast"
+    )
+
+
+async def test_a_malformed_pin_falls_back_to_the_real_clock(
+    user_db: Database, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("MEALSIGHT_NOW", "not a time")
+    assert (await get_context_signals(user_db=user_db)).meal_type in {"breakfast", "lunch", "dinner", "snack"}

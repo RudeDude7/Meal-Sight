@@ -35,7 +35,7 @@ import time
 from typing import Any
 
 from eval.cases import CASES, Case
-from eval.circuit import breaker
+from eval.circuit import MAX_UNMEASURED, breaker, failures_so_far, lost_a_call
 from eval.matching import normalize_words
 from eval.models import CaseResult, DimensionResult, Violation
 from mealsight.agent.mcp_client import MCPClientManager
@@ -624,10 +624,13 @@ def _check_case(case: Case, final_state: MealSightState) -> CaseResult:
 
 
 def summarize_cases(case_results: list[CaseResult]) -> tuple[float, bool]:
-    score = sum(1 for r in case_results if r.passed) / len(case_results) if case_results else 0.0
-    # Passes only when every case passed. "No violations" is not enough: a
-    # satisfiable request wrongly refused fails its case with no violation.
-    return score, bool(case_results) and all(r.passed for r in case_results)
+    """Score over the MEASURED cases (a provider failure after retries leaves a case out, never fails it).
+    The dimension passes only when every measured case passed and not too many were left out. "No
+    violations" is not enough: a satisfiable request wrongly refused fails its case with no violation."""
+    measured = [r for r in case_results if not r.unmeasured]
+    unmeasured = len(case_results) - len(measured)
+    score = sum(1 for r in measured if r.passed) / len(measured) if measured else 0.0
+    return score, bool(measured) and all(r.passed for r in measured) and unmeasured <= MAX_UNMEASURED
 
 
 async def run_dimension2(case_limit: int | None = None, sampled: bool = False) -> DimensionResult:
@@ -644,16 +647,22 @@ async def run_dimension2(case_limit: int | None = None, sampled: bool = False) -
         for case in cases:
             breaker.check()
             trace_id = f"eval-dimension2-{case.case_id}"
+            before_failures = failures_so_far()
             final_state = await run_recommendation(
                 text_input=case.text_input,
                 manager=manager,
                 trace_id=trace_id,
             )
             api_calls += 1
-            case_results.append(_check_case(case, final_state))
+            checked = _check_case(case, final_state)
+            if lost_a_call(before_failures):
+                checked = checked.model_copy(update={"unmeasured": True, "passed": False})
+            case_results.append(checked)
         breaker.check()
     breaker.stop()
 
+    all_case_results = case_results
+    case_results = [r for r in all_case_results if not r.unmeasured]
     wall_clock = time.monotonic() - start
     total_tokens = sum(
         int(call.get("total_tokens", 0))
@@ -676,7 +685,7 @@ async def run_dimension2(case_limit: int | None = None, sampled: bool = False) -
     honest_misses = [r.case_id for r in case_results if r.case_id in unattainable and r.soft_score == 0.0]
     unattainable_hits = [r.case_id for r in case_results if r.case_id in unattainable and r.soft_score == 1.0]
     unattainable_refused = [r.case_id for r in case_results if r.case_id in unattainable and r.actual_refusal]
-    score, dimension_passed = summarize_cases(case_results)
+    score, dimension_passed = summarize_cases(all_case_results)
     by_kind: dict[str, int] = {}
     for violation in all_violations:
         kind = violation.constraint.split(":")[0]
@@ -692,6 +701,9 @@ async def run_dimension2(case_limit: int | None = None, sampled: bool = False) -
         metrics={
             "cases_passed": passed_count,
             "cases_total": len(case_results),
+            "unmeasured_cases": [r.case_id for r in all_case_results if r.unmeasured],
+            "run_valid": sum(1 for r in all_case_results if r.unmeasured) <= MAX_UNMEASURED,
+            "max_unmeasured": MAX_UNMEASURED,
             "total_violations": len(all_violations),
             "refusal_cases_expected": sum(1 for c in cases if c.expect_refusal),
             "refusal_cases_actual": sum(1 for r in case_results if r.actual_refusal),
@@ -721,5 +733,5 @@ async def run_dimension2(case_limit: int | None = None, sampled: bool = False) -
         api_calls=api_calls,
         total_tokens=total_tokens,
         wall_clock_seconds=wall_clock,
-        case_results=case_results,
+        case_results=all_case_results,
     )

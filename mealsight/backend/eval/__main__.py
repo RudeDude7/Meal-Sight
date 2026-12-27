@@ -13,7 +13,7 @@ import argparse
 import asyncio
 import sys
 
-from eval.runner import DIMENSIONS, run_eval
+from eval.runner import DIMENSIONS, SELECTABLE, run_eval
 
 EXIT_ABORTED = 3  # infrastructure failure: 0 passed, 1 suite FAIL, 3 the run was aborted and not scored
 
@@ -25,7 +25,7 @@ def _parse_args() -> argparse.Namespace:
         nargs="*",
         # No argparse `choices` here: with nargs="*" argparse validates the empty
         # list (no dimension named) against them and crashes. Checked in main().
-        help=f"Which dimension(s) to run, from {', '.join(DIMENSIONS)} (default: all).",
+        help=f"Which dimension(s) to run, from {', '.join(SELECTABLE)} (default: all).",
     )
     parser.add_argument(
         "--limit", type=int, default=None, help="Cap the number of cases/images per dimension."
@@ -40,9 +40,9 @@ def _parse_args() -> argparse.Namespace:
 
 def main() -> None:
     parser_args = _parse_args()
-    unknown = [d for d in parser_args.dimensions if d not in DIMENSIONS]
+    unknown = [d for d in parser_args.dimensions if d not in SELECTABLE]
     if unknown:
-        raise SystemExit(f"unknown dimension(s): {', '.join(unknown)} (choose from {', '.join(DIMENSIONS)})")
+        raise SystemExit(f"unknown dimension(s): {', '.join(unknown)} (choose from {', '.join(SELECTABLE)})")
     args = parser_args
     dimensions = tuple(args.dimensions) if args.dimensions else DIMENSIONS
     scorecard = asyncio.run(run_eval(dimensions=dimensions, case_limit=args.limit, sampled=args.sampled))

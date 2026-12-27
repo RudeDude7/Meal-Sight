@@ -19,6 +19,7 @@ on any failure, so there is nothing to catch here.
 
 from __future__ import annotations
 
+import os
 from datetime import datetime
 
 from mealsight.db import get_user_db
@@ -43,6 +44,22 @@ _EVENING_SNACK_START_HOUR = 21
 _ELABORATE_WEEKDAYS = frozenset({4, 5, 6})  # Friday, Saturday, Sunday
 
 _DAY_NAMES = ("Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday")
+
+
+# A fixed moment for the evaluation. The meal type decides which recipes are searched at all, so a run
+# that reads the real clock scores differently at 16:00 and at 18:00. Unset in normal use; the eval sets it
+# for the services it starts. ISO format, e.g. 2026-12-26T16:00:00.
+NOW_OVERRIDE_ENV = "MEALSIGHT_NOW"
+
+
+def _now() -> datetime:
+    pinned = os.environ.get(NOW_OVERRIDE_ENV)
+    if pinned:
+        try:
+            return datetime.fromisoformat(pinned)
+        except ValueError:
+            pass  # a malformed pin is ignored: the real clock is the safe fallback
+    return datetime.now()
 
 
 def _meal_type_from_hour(hour: int) -> MealType:
@@ -115,7 +132,7 @@ async def get_context_signals(
     hour used for meal_type and the behavioral lookup either way.
     """
     user_db = user_db or get_user_db()
-    current_time = current_time or datetime.now()
+    current_time = current_time or _now()
     resolved_day_of_week = day_of_week if day_of_week is not None else current_time.weekday()
 
     meal_type = _meal_type_from_hour(current_time.hour)

@@ -178,3 +178,73 @@ def test_preflight_verdicts(status: int, headers: dict[str, str], ok: bool, need
 def test_preflight_warns_when_the_secret_was_padded() -> None:
     result = preflight.judge("mistral", httpx.Response(200), ["note"], padded=True)
     assert result.ok and any("WARNING" in line and "whitespace" in line for line in result.lines)
+
+
+def _d2_case(case_id: str, *, passed: bool, unmeasured: bool = False) -> object:
+    from eval.models import CaseResult
+
+    return CaseResult(
+        case_id=case_id,
+        description="",
+        text_input="",
+        expect_refusal=False,
+        actual_refusal=False,
+        passed=passed,
+        unmeasured=unmeasured,
+        violations=[],
+        soft_score=None,
+        recipe_id=None,
+        recipe_name=None,
+        notes="",
+    )
+
+
+def test_a_case_lost_to_the_provider_is_left_out_of_the_score_not_failed() -> None:
+    from eval.dimension2 import summarize_cases
+
+    cases = [
+        _d2_case("a", passed=True),
+        _d2_case("b", passed=True),
+        _d2_case("c", passed=False, unmeasured=True),
+    ]
+    score, ok = summarize_cases(cases)  # type: ignore[arg-type]
+    assert score == 1.0 and ok  # 2 of the 2 measured cases
+
+
+def test_too_many_unmeasured_cases_fail_the_dimension_outright() -> None:
+    from eval.circuit import MAX_UNMEASURED
+    from eval.dimension2 import summarize_cases
+
+    lost = [_d2_case(f"x{i}", passed=False, unmeasured=True) for i in range(MAX_UNMEASURED + 1)]
+    score, ok = summarize_cases([_d2_case("a", passed=True), *lost])  # type: ignore[arg-type]
+    assert score == 1.0  # the score alone would look perfect
+    assert not ok  # but a score over so few cases is not a score
+
+
+def test_a_real_failure_still_fails_beside_an_unmeasured_case() -> None:
+    from eval.dimension2 import summarize_cases
+
+    cases = [
+        _d2_case("a", passed=True),
+        _d2_case("b", passed=False),
+        _d2_case("c", passed=False, unmeasured=True),
+    ]
+    score, ok = summarize_cases(cases)  # type: ignore[arg-type]
+    assert score == 0.5 and not ok
+
+
+def test_failures_since_a_snapshot_are_detected() -> None:
+    from eval.circuit import breaker, failures_so_far, lost_a_call, measured_score
+    from mealsight.providers import outcomes
+
+    breaker.start("t")
+    try:
+        before = failures_so_far()
+        assert not lost_a_call(before)
+        breaker.counts[outcomes.OK] += 1
+        assert not lost_a_call(before)
+        breaker.counts[outcomes.RATE_LIMITED] += 1
+        assert lost_a_call(before)
+    finally:
+        breaker.stop()
+    assert measured_score(0, 0) == 0.0 and measured_score(14, 14) == 1.0

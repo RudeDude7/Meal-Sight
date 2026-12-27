@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
 import sqlite3
 import subprocess
 import time
@@ -18,18 +19,22 @@ from pathlib import Path
 from typing import Any
 
 from eval.circuit import InfrastructureFailure, breaker
+from eval.clock import PINNED_NOW
 from eval.dimension1 import run_dimension1
 from eval.dimension2 import run_dimension2
 from eval.dimension3 import run_dimension3
-from eval.dimension4 import run_dimension4
+from eval.dimension4 import run_dimension4, run_dimension4_mechanics
 from eval.models import DimensionResult, Scorecard
 from eval.provenance import component_versions, data_versions, prompt_versions
 from mealsight.config.settings import settings
 from mealsight.db import close_all, get_pantry_db
+from mealsight.user_intelligence.context import NOW_OVERRIDE_ENV
 
 RESULTS_DIR = Path(__file__).resolve().parent / "results"
 
 DIMENSIONS = ("dimension1", "dimension2", "dimension3", "dimension4", "dimension5")
+# Dimension 4 is two scorecard entries; either half can be run alone.
+SELECTABLE = (*DIMENSIONS, "dimension4_mechanics", "dimension4_outcome")
 
 
 def _git_commit() -> str:
@@ -172,6 +177,8 @@ async def run_eval(
 ) -> Scorecard:
     results: list[DimensionResult] = []
     pantry = await pantry_snapshot()
+    # Every service this run starts inherits the environment, so one pin covers every dimension.
+    os.environ[NOW_OVERRIDE_ENV] = PINNED_NOW
 
     aborted: InfrastructureFailure | None = None
     try:
@@ -181,7 +188,9 @@ async def run_eval(
             results.append(await run_dimension2(case_limit=case_limit, sampled=sampled))
         if "dimension3" in dimensions:
             results.append(await run_dimension3(case_limit=case_limit))
-        if "dimension4" in dimensions:
+        if "dimension4" in dimensions or "dimension4_mechanics" in dimensions:
+            results.append(await run_dimension4_mechanics(case_limit=case_limit))
+        if "dimension4" in dimensions or "dimension4_outcome" in dimensions:
             results.append(await run_dimension4(case_limit=case_limit))
         if "dimension5" in dimensions:
             from eval.dimension5 import run_dimension5
@@ -209,6 +218,7 @@ async def run_eval(
         dimensions=results,
         passed=aborted is None and all(d.passed for d in results),
         pantry=pantry,
+        eval_clock=PINNED_NOW,
         notes=SCORER_NOTES,
         git_dirty=git_dirty,
         git_diff_sha256=git_diff_sha256,

@@ -166,6 +166,12 @@ def compare(
             )
         findings.append(Finding(name, status, detail, base_score, score))
 
+    # Standing statements the baseline carries about itself (why a number is what it is, what it does not
+    # cover). They are printed with every report, so a reader of the gate sees them, not just a reader of the
+    # JSON. Only what is known goes here: no unverified causes.
+    for note in baseline.get("notes", []):
+        notes.append(f"baseline note [{note.get('topic', '')}]: {note.get('text', '')}")
+
     # Provenance: what differs between the recorded run and this one.
     for group in ("model_ids", "prompt_versions", "component_versions", "data_versions"):
         was, now = baseline.get("provenance", {}).get(group, {}), scorecard.get(group, {})

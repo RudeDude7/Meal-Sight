@@ -10,7 +10,8 @@ from typing import Any
 
 from eval.analysis import Candidate, analyse, canonical, composite, load_corpus
 from eval.cases5 import PERSONALIZATION_CASES, Aspect, PersonalizationCase
-from eval.circuit import breaker
+from eval.circuit import MAX_UNMEASURED, breaker, failures_so_far, lost_a_call, measured_score
+from eval.clock import SNACK_MEAL_TYPES
 from eval.dimension2 import ingredient_hits, restriction_violations
 from eval.isolation import IsolatedWorld, PantrySeed, file_fingerprints
 from eval.models import DimensionResult, ScenarioCaseResult
@@ -168,7 +169,7 @@ async def _run_case(case: PersonalizationCase, world: IsolatedWorld, corpus: Any
     profile_readback = await world.verify_profile(case.profile)
 
     pref_minutes = int(profile_readback["preferred_cook_time_minutes"])
-    cands = analyse(corpus, names, [])
+    cands = analyse(corpus, names, {}, meal_types=SNACK_MEAL_TYPES)
     cooks = [c for c in cands if c.can_cook]
     for c in cooks:
         protein_pref = case.profile.protein_preference
@@ -313,34 +314,54 @@ async def run_dimension5(case_limit: int | None = None) -> DimensionResult:
     try:
         for case in cases:
             breaker.check()
-            results.append(await _run_case(case, world, corpus))
+            before_failures = failures_so_far()
+            result = await _run_case(case, world, corpus)
+            if lost_a_call(before_failures):
+                result = result.model_copy(
+                    update={
+                        "unmeasured": True,
+                        "passed": False,
+                        "explanation": "UNMEASURED: a provider call failed after its retries, so this case "
+                        "says nothing about the system. " + result.explanation,
+                    }
+                )
+            results.append(result)
         breaker.check()
     finally:
         breaker.stop()
         await world.cleanup()
     after = file_fingerprints()
     untouched = before == after
-    n = len(results)
-    passed = sum(1 for r in results if r.passed)
+    all_results = results
+    unmeasured = [r.case_id for r in all_results if r.unmeasured]
+    run_valid = len(unmeasured) <= MAX_UNMEASURED
     by_aspect: dict[str, list[int]] = {}
-    for case, r in zip(cases, results, strict=True):
+    for case, r in zip(cases, all_results, strict=True):
+        if r.unmeasured:
+            continue
         counts = by_aspect.setdefault(case.aspect.kind, [0, 0])
         counts[1] += 1
         counts[0] += int(r.passed)
+    results = [r for r in all_results if not r.unmeasured]
+    n = len(results)
+    passed = sum(1 for r in results if r.passed)
     tokens = sum(
         int(call.get("total_tokens", 0))
         for call in get_text_provider().get_call_log()
         if str(call.get("trace_id", "")).startswith("eval-d5-")
     )
-    score = passed / n if n else 0.0
+    score = measured_score(passed, n)
     return DimensionResult(
         name=NAME,
         pass_threshold=PASS_THRESHOLD,
         score=score,
-        passed=n > 0 and score >= PASS_THRESHOLD and untouched,
+        passed=n > 0 and score >= PASS_THRESHOLD and untouched and run_valid,
         metrics={
             "cases_passed": passed,
             "cases_total": n,
+            "unmeasured_cases": unmeasured,
+            "run_valid": run_valid,
+            "max_unmeasured": MAX_UNMEASURED,
             "pass_threshold": PASS_THRESHOLD,
             "by_aspect_passed_of_total": {k: f"{a}/{b}" for k, (a, b) in sorted(by_aspect.items())},
             "verdicts": {
@@ -374,9 +395,9 @@ async def run_dimension5(case_limit: int | None = None) -> DimensionResult:
             "real_data_untouched": untouched,
             "real_db_fingerprints": after,
         },
-        case_count=n,
-        api_calls=n,
+        case_count=len(all_results),
+        api_calls=len(all_results),
         total_tokens=tokens,
         wall_clock_seconds=time.monotonic() - start,
-        scenario_case_results=results,
+        scenario_case_results=all_results,
     )

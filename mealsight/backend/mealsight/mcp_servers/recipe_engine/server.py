@@ -230,7 +230,10 @@ async def calculate_nutrition(recipe_id: str, servings: int) -> dict[str, Any]:
     before treating the totals as complete or applying them to a
     recommendation — a result built from partial ingredient data says so
     explicitly (e.g. "calculated from 6 of 10 ingredients") rather than
-    silently looking whole. The tags list (high_protein, low_carb,
+    silently looking whole. When too little could be measured (under
+    half the ingredients, or a critical one left out) `withheld` is true,
+    every figure is null and coverage_note names the ingredients that
+    could not be measured: say that, never estimate the figures. The tags list (high_protein, low_carb,
     low_calorie) is only ever populated when coverage exceeds 80%; below
     that, tags is always empty, deliberately, even if the underlying
     numbers would otherwise qualify.

@@ -46,51 +46,23 @@ async def test_coverage_is_reported_and_labeled_partial(recipe_db: Database) -> 
 
 
 async def test_tags_suppressed_below_80_percent_coverage(recipe_db: Database) -> None:
-    # A single, fully-covered, genuinely high-protein ingredient — but
-    # three other ingredients have no nutrition data, dragging coverage
-    # to 25%, well under the 80% bar tags require.
+    # A fully-covered, genuinely high-protein main ingredient, but one of four ingredients has no nutrition
+    # data: 75% coverage is high enough to show figures and under the 80% bar tags require.
     await insert_nutrition(recipe_db, "chicken breast", calories=165, protein=31, carbs=0, fat=3.6)
-    await insert_recipe(
-        recipe_db,
-        recipe_id="1",
-        name="Test",
-        servings_base=1,
-        ingredients=[
-            {
-                "name": "chicken breast",
-                "quantity": 200.0,
-                "unit": "g",
-                "importance": "critical",
-                "raw_measure": "200g",
-            },
-            {
-                "name": "mystery a",
-                "quantity": 100.0,
-                "unit": "g",
-                "importance": "important",
-                "raw_measure": "100g",
-            },
-            {
-                "name": "mystery b",
-                "quantity": 100.0,
-                "unit": "g",
-                "importance": "important",
-                "raw_measure": "100g",
-            },
-            {
-                "name": "mystery c",
-                "quantity": 100.0,
-                "unit": "g",
-                "importance": "important",
-                "raw_measure": "100g",
-            },
-        ],
-    )
+    for name in ("basil", "thyme"):
+        await insert_nutrition(recipe_db, name, calories=1, protein=0, carbs=0, fat=0)
+    lines = [
+        {**_line("chicken breast", 200.0, "g", "200g"), "importance": "critical"},
+        _line("basil", 5.0, "g", "5g"),
+        _line("thyme", 5.0, "g", "5g"),
+        _line("mystery", 5.0, "g", "5g"),
+    ]
+    await insert_recipe(recipe_db, recipe_id="1", name="Test", servings_base=1, ingredients=lines)
 
     result = await calculate_nutrition(recipe_db, "1", servings=1)
 
-    assert result.coverage_pct == 25.0
-    assert result.protein_g > settings.high_protein_threshold_g  # the underlying value really is high
+    assert result.coverage_pct == 75.0 and not result.withheld
+    assert result.protein_g is not None and result.protein_g > settings.high_protein_threshold_g
     assert result.tags == [], "a tag derived from incomplete data must be suppressed, not shown anyway"
 
 
@@ -224,7 +196,9 @@ async def test_a_bare_count_is_left_out_not_given_an_invented_weight(recipe_db: 
     assert "1 of 2 ingredients" in result.coverage_note
 
 
-async def test_a_recipe_of_only_bare_counts_reports_no_figure_and_zero_coverage(recipe_db: Database) -> None:
+async def test_a_recipe_of_only_bare_counts_gives_no_figure_and_says_which_ingredients(
+    recipe_db: Database,
+) -> None:
     await insert_nutrition(recipe_db, "egg", calories=143, protein=12.6, carbs=0.7, fat=9.5)
     await insert_recipe(
         recipe_db, recipe_id="1", name="Test", servings_base=1, ingredients=[_line("egg", 3.0, None, "3")]
@@ -232,8 +206,10 @@ async def test_a_recipe_of_only_bare_counts_reports_no_figure_and_zero_coverage(
 
     result = await calculate_nutrition(recipe_db, "1", servings=1)
 
-    assert (result.calories, result.ingredients_covered, result.coverage_pct) == (0.0, 0, 0.0)
-    assert result.tags == []
+    assert result.withheld and result.calories is None and result.protein_g is None
+    assert (result.ingredients_covered, result.coverage_pct, result.tags) == (0, 0.0, [])
+    assert result.unmeasured_ingredients == ["egg"]
+    assert "couldn't be measured (egg)" in result.coverage_note
 
 
 @pytest.mark.parametrize("quantity", [None, 0.0])
@@ -278,3 +254,91 @@ async def test_a_low_tag_needs_every_ingredient_counted_but_high_protein_does_no
     assert complete.tags == ["high_protein", "low_carb", "low_calorie"]
     assert floor.ingredients_covered == 9 and floor.ingredients_total == 10
     assert floor.tags == ["high_protein"]
+
+
+async def test_a_bare_count_with_a_stated_weight_is_weighed_from_it(recipe_db: Database) -> None:
+    """ "2 (460g) Chicken Legs" states 460 g for the pair; that is read, not guessed, and not multiplied."""
+    await insert_nutrition(recipe_db, "chicken", calories=200, protein=20, carbs=0, fat=10)
+    stated = {**_line("chicken", 2.0, None, "2 (460g)"), "stated_amount": 460.0, "stated_unit": "g"}
+    await insert_recipe(recipe_db, recipe_id="1", name="Test", servings_base=1, ingredients=[stated])
+
+    result = await calculate_nutrition(recipe_db, "1", servings=1)
+
+    assert result.calories == pytest.approx(200 * 4.6)
+    assert (result.ingredients_covered, result.coverage_pct) == (1, 100.0)
+
+
+def _critical(name: str, quantity: float | None, unit: str | None, raw: str) -> dict[str, object]:
+    return {**_line(name, quantity, unit, raw), "importance": "critical"}
+
+
+async def test_a_critical_ingredient_left_out_withholds_the_figure_even_at_high_coverage(
+    recipe_db: Database,
+) -> None:
+    """Nine of ten lines counted (90%), but the tenth is the chicken: a total without it is not the dish."""
+    await insert_nutrition(recipe_db, "chicken", calories=165, protein=31, carbs=0, fat=3.6)
+    lines = [_critical("chicken", 4.0, None, "4")]  # a count with no weight: left out
+    for n in range(9):
+        await insert_nutrition(recipe_db, f"herb {n}", calories=1, protein=0, carbs=0, fat=0)
+        lines.append(_line(f"herb {n}", 1.0, "tsp", "1 tsp"))
+    await insert_recipe(recipe_db, recipe_id="1", name="Test", servings_base=1, ingredients=lines)
+
+    result = await calculate_nutrition(recipe_db, "1", servings=1)
+
+    assert result.coverage_pct == 90.0 and result.withheld
+    assert result.calories is None and result.tags == []
+    assert result.coverage_note.startswith(
+        "No nutrition figure for this recipe: chicken couldn't be measured"
+    )
+    assert "%" not in result.coverage_note
+
+
+async def test_a_critical_ingredient_with_no_nutrition_data_withholds_it_too(recipe_db: Database) -> None:
+    await insert_nutrition(recipe_db, "rice", calories=130, protein=2.7, carbs=28, fat=0.3)
+    await insert_recipe(
+        recipe_db,
+        recipe_id="1",
+        name="Test",
+        servings_base=1,
+        ingredients=[_line("rice", 200.0, "g", "200g"), _critical("saffron mystery", 1.0, "g", "1g")],
+    )
+
+    result = await calculate_nutrition(recipe_db, "1", servings=1)
+
+    assert result.withheld and result.unmeasured_ingredients == ["saffron mystery"]
+
+
+async def test_a_half_covered_recipe_with_no_critical_line_left_out_still_gets_a_figure(
+    recipe_db: Database,
+) -> None:
+    """The floor is "at least 50%": exactly half is shown (with its partial note), under half is not."""
+    await insert_nutrition(recipe_db, "chicken", calories=165, protein=31, carbs=0, fat=3.6)
+    await insert_nutrition(recipe_db, "leek", calories=61, protein=1.5, carbs=14, fat=0.3)
+    half = [_critical("chicken", 100.0, "g", "100g"), _line("leek", 1.0, None, "1")]
+    under = [
+        _critical("chicken", 100.0, "g", "100g"),
+        _line("leek", 1.0, None, "1"),
+        _line("leek", 2.0, None, "2"),
+    ]
+    await insert_recipe(recipe_db, recipe_id="half", name="Half", servings_base=1, ingredients=half)
+    await insert_recipe(recipe_db, recipe_id="under", name="Under", servings_base=1, ingredients=under)
+
+    shown = await calculate_nutrition(recipe_db, "half", servings=1)
+    withheld = await calculate_nutrition(recipe_db, "under", servings=1)
+
+    assert shown.coverage_pct == 50.0 and not shown.withheld and shown.calories == pytest.approx(165.0)
+    assert withheld.coverage_pct == pytest.approx(33.3, abs=0.1) and withheld.withheld
+    assert "too much of it couldn't be measured (leek and leek)" in withheld.coverage_note
+
+
+async def test_unmeasured_ingredients_list_the_most_important_first_and_the_note_names_four(
+    recipe_db: Database,
+) -> None:
+    lines = [_line(f"minor {n}", 1.0, None, "1") for n in range(5)]
+    lines.insert(2, _critical("the main thing", 1.0, None, "1"))
+    await insert_recipe(recipe_db, recipe_id="1", name="Test", servings_base=1, ingredients=lines)
+
+    result = await calculate_nutrition(recipe_db, "1", servings=1)
+
+    assert result.unmeasured_ingredients[0] == "the main thing"
+    assert "the main thing, minor 0, minor 1, minor 2 and 2 more couldn't be measured" in result.coverage_note

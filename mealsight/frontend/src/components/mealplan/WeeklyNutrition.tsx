@@ -85,9 +85,11 @@ export function WeeklyNutrition({ summary }: { summary: MealPlanNutritionSummary
               <li key={d.date}>
                 {formatDay(d.date)} — {d.recipe_name}
                 {d.leftover ? ' (leftovers)' : ''}:{' '}
-                {d.coverage_pct === null
-                  ? 'no nutrition data'
-                  : `${d.coverage_pct}% of ingredients have data`}
+                {d.withheld_reason
+                  ? d.withheld_reason
+                  : d.coverage_pct === null
+                    ? 'no nutrition data'
+                    : `${d.coverage_pct}% of ingredients have data`}
               </li>
             ))}
           </ul>

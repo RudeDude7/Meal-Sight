@@ -29,6 +29,7 @@ from mealsight.recipe_engine.search import get_recipe
 # the countable units in the table below. A bare count ("4 Eggs", "12 Cashew nuts", "2 large Carrots") says
 # how many but not how heavy, and nothing in the recipe or this project knows what one of that ingredient
 # weighs, so such a line is LEFT OUT of the sum and out of the coverage count, and the coverage note says so.
+# The one exception is a measure that states its own weight ("2 (460g) Chicken Legs": stated_amount).
 # It used to be given 100 g each (so 12 cashew nuts were 1.2 kg), a made-up weight that made 133 recipes'
 # figures look complete while being wrong by hundreds of calories. There is deliberately no per-ingredient
 # weight table: a figure built from guessed weights is worse than a figure that says what it left out.
@@ -65,6 +66,13 @@ UNIT_TO_GRAMS: dict[str, float] = {
 }
 
 MIN_COVERAGE_PCT_FOR_TAGS = 80.0
+# THE FLOOR. Below this share of ingredients counted, or with ANY critical ingredient left out (for any
+# reason: no weight, or no nutrition data), no figure is given at all. A total missing the main ingredient is
+# not a smaller version of the dish's nutrition, it is a different number (Rosol, a chicken soup, came out at
+# 6 kcal with its chicken left out), and a caveat under it does not stop anyone reading it.
+MIN_COVERAGE_PCT_TO_REPORT = 50.0
+_NAMES_SHOWN = 4
+_IMPORTANCE_ORDER = {"critical": 0, "important": 1, "optional": 2}
 
 _NUTRITION_FIELDS = ("calories", "protein", "carbs", "fat", "fiber", "sodium")
 
@@ -78,6 +86,31 @@ def _quantity_to_grams(quantity: float | None, unit: str | None) -> float | None
     if grams_per_unit is None:
         return None
     return quantity * grams_per_unit
+
+
+def _names_phrase(names: list[str]) -> str:
+    shown = [name.lower() for name in names[:_NAMES_SHOWN]]
+    more = len(names) - len(shown)
+    if more > 0:
+        return f"{', '.join(shown)} and {more} more"
+    return shown[0] if len(shown) == 1 else f"{', '.join(shown[:-1])} and {shown[-1]}"
+
+
+def _withheld_note(unmeasured_names: list[str], critical_left_out: bool) -> str:
+    """Why there is no figure, in the user's words: which ingredients could not be measured (the most
+    important first), not a coverage percentage."""
+    if not unmeasured_names:
+        return "No nutrition figure: this recipe has no ingredients to measure."
+    names = _names_phrase(unmeasured_names)
+    if critical_left_out:
+        return (
+            f"No nutrition figure for this recipe: {names} couldn't be measured, and a total without the "
+            "main ingredients would not describe the dish."
+        )
+    return (
+        f"No nutrition figure for this recipe: too much of it couldn't be measured ({names}) for a total "
+        "to mean anything."
+    )
 
 
 async def calculate_nutrition(db: Database, recipe_id: str, servings: int) -> NutritionResult:
@@ -103,6 +136,8 @@ async def calculate_nutrition(db: Database, recipe_id: str, servings: int) -> Nu
     totals = dict.fromkeys(_NUTRITION_FIELDS, 0.0)
     covered = 0
     total_ingredients = len(recipe.ingredients)
+    unmeasured: list[tuple[int, str]] = []  # (importance rank, name) of every line left out
+    critical_left_out = False
 
     for ingredient in recipe.ingredients:
         canonical = resolve_canonical(normalize_ingredient(ingredient.name), synonym_map)
@@ -111,11 +146,20 @@ async def calculate_nutrition(db: Database, recipe_id: str, servings: int) -> Nu
             "fiber_per_100g, sodium_per_100g FROM nutrition_reference WHERE ingredient = ?",
             (canonical,),
         )
-        if row is None:
-            continue
-
-        grams = _quantity_to_grams(ingredient.quantity, ingredient.unit)
-        if grams is None:
+        grams: float | None = None
+        if row is not None:
+            grams = _quantity_to_grams(ingredient.quantity, ingredient.unit)
+        if (
+            grams is None
+            and row is not None
+            and ingredient.unit is None
+            and ingredient.stated_amount is not None
+        ):
+            # A bare count whose measure states its own weight ("2 (460g)"): the whole line, as written.
+            grams = _quantity_to_grams(ingredient.stated_amount, ingredient.stated_unit)
+        if row is None or grams is None:
+            unmeasured.append((_IMPORTANCE_ORDER.get(ingredient.importance, 1), ingredient.name.strip()))
+            critical_left_out = critical_left_out or ingredient.importance == "critical"
             continue
 
         covered += 1
@@ -145,7 +189,12 @@ async def calculate_nutrition(db: Database, recipe_id: str, servings: int) -> Nu
             if per_serving["calories"] < settings.low_calorie_threshold:
                 tags.append("low_calorie")
 
-    if covered == total_ingredients and total_ingredients > 0:
+    unmeasured_names = [name for _rank, name in sorted(unmeasured, key=lambda pair: pair[0])]
+    withheld = total_ingredients == 0 or coverage_pct < MIN_COVERAGE_PCT_TO_REPORT or critical_left_out
+    if withheld:
+        tags = []
+        coverage_note = _withheld_note(unmeasured_names, critical_left_out)
+    elif covered == total_ingredients and total_ingredients > 0:
         coverage_note = f"Nutrition calculated from all {total_ingredients} ingredients."
     else:
         coverage_note = (
@@ -156,12 +205,14 @@ async def calculate_nutrition(db: Database, recipe_id: str, servings: int) -> Nu
     return NutritionResult(
         recipe_id=recipe.id,
         servings=servings,
-        calories=round(per_serving["calories"], 1),
-        protein_g=round(per_serving["protein"], 1),
-        carbs_g=round(per_serving["carbs"], 1),
-        fat_g=round(per_serving["fat"], 1),
-        fiber_g=round(per_serving["fiber"], 1),
-        sodium_mg=round(per_serving["sodium"], 1),
+        calories=None if withheld else round(per_serving["calories"], 1),
+        protein_g=None if withheld else round(per_serving["protein"], 1),
+        carbs_g=None if withheld else round(per_serving["carbs"], 1),
+        fat_g=None if withheld else round(per_serving["fat"], 1),
+        fiber_g=None if withheld else round(per_serving["fiber"], 1),
+        sodium_mg=None if withheld else round(per_serving["sodium"], 1),
+        withheld=withheld,
+        unmeasured_ingredients=unmeasured_names,
         ingredients_covered=covered,
         ingredients_total=total_ingredients,
         coverage_pct=round(coverage_pct, 1),

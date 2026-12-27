@@ -79,12 +79,17 @@ export interface ScaledRecipe {
 export interface NutritionResult {
   recipe_id: string
   servings: number
-  calories: number
-  protein_g: number
-  carbs_g: number
-  fat_g: number
-  fiber_g: number
-  sodium_mg: number
+  /** The six figures are null together when `withheld`: too little of the recipe could be measured. */
+  calories: number | null
+  protein_g: number | null
+  carbs_g: number | null
+  fat_g: number | null
+  fiber_g: number | null
+  sodium_mg: number | null
+  /** True when no figure is given (under half the ingredients measured, or a main ingredient left out). */
+  withheld?: boolean
+  /** Every ingredient left out of the sum, the most important first. */
+  unmeasured_ingredients?: string[]
   ingredients_covered: number
   ingredients_total: number
   coverage_pct: number

@@ -84,3 +84,38 @@ def test_reparse_leaves_a_descriptor_as_a_count() -> None:
     line = {"name": "Leek", "quantity": 1.0, "unit": None, "importance": "core", "raw_measure": "1 chopped"}
     row = _row(line)
     assert _reparse_rows([row]) == []
+
+
+def test_reparse_reads_a_stated_weight_and_leaves_an_existing_one_alone() -> None:
+    bare = {
+        "name": "Chicken Legs",
+        "quantity": 2.0,
+        "unit": None,
+        "importance": "core",
+        "raw_measure": "2 (460g)",
+    }
+    done = {**bare, "name": "Thighs", "stated_amount": 1.0, "stated_unit": "kg"}
+    row = _row(bare, done)
+    changed = _reparse_rows([row])
+    first, second = json.loads(row["ingredients"])
+    assert (first["stated_amount"], first["stated_unit"], first["quantity"]) == (460.0, "g", 2.0)
+    assert (second["stated_amount"], second["stated_unit"]) == (1.0, "kg")
+    assert [entry["ingredient"] for entry in changed[0]["lines"]] == ["Chicken Legs"]
+
+
+def _bare_lines_that_state_a_weight(rows: list[dict[str, Any]]) -> list[str]:
+    from mealsight.seed.recipe_parsing import parse_stated_amount
+
+    return [
+        f"{row['name'].strip()}: {line['raw_measure']!r}"
+        for row in rows
+        for line in json.loads(row["ingredients"])
+        if line.get("unit") is None
+        and line.get("stated_amount") is None
+        and parse_stated_amount(line.get("raw_measure"), line.get("quantity"), None) is not None
+    ]
+
+
+def test_committed_snapshot_stores_every_weight_its_measure_states() -> None:
+    rows = json.loads(snapshot_path().read_text())["recipes"]
+    assert _bare_lines_that_state_a_weight(rows) == [], "re-parse: python -m mealsight.seed.snapshot reparse"

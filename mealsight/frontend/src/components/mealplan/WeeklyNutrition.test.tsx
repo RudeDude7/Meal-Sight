@@ -107,4 +107,35 @@ describe('WeeklyNutrition', () => {
     })
     expect(host.textContent).toContain('2600')
   })
+
+  it('says, in words, why a day has no figure, and offers no weekly total when most days have none', () => {
+    const reason =
+      "No nutrition figure for this recipe: chicken legs, onions and carrots couldn't be measured, and a total without the main ingredients would not describe the dish."
+    const host = render({
+      ...base,
+      confidence: 'poor',
+      complete_days: 1,
+      no_figure_days: 2,
+      coverage_note: 'Not enough data for a weekly figure.',
+      average_per_complete_day: { calories: 600 },
+      days: [
+        {
+          date: '2026-12-28',
+          recipe_name: 'Rosol',
+          leftover: false,
+          coverage_pct: null,
+          withheld_reason: reason,
+        },
+        { date: '2026-12-29', recipe_name: 'Pasta', leftover: false, coverage_pct: 100 },
+      ],
+    })
+    expect(host.querySelector('[data-testid="nutrition-thin-days"]')?.textContent).toContain(
+      "chicken legs, onions and carrots couldn't be measured",
+    )
+    expect(host.querySelector('[data-testid="nutrition-thin-days"]')?.textContent).not.toContain(
+      '%',
+    )
+    expect(host.textContent).not.toContain('≥')
+    expect(host.querySelector('[data-testid="nutrition-average"]')).not.toBeNull()
+  })
 })

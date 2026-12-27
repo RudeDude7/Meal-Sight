@@ -306,11 +306,14 @@ def _format_available_response(
 
     if nutrition_info:
         coverage_note = nutrition_info.get("coverage_note", "")
-        lines.append(
-            f"\nNutrition (per serving): {nutrition_info.get('calories')} cal, "
-            f"{nutrition_info.get('protein_g')}g protein, {nutrition_info.get('carbs_g')}g carbs, "
-            f"{nutrition_info.get('fat_g')}g fat. {coverage_note}"
-        )
+        if nutrition_info.get("withheld"):
+            lines.append(f"\n{coverage_note}")
+        else:
+            lines.append(
+                f"\nNutrition (per serving): {nutrition_info.get('calories')} cal, "
+                f"{nutrition_info.get('protein_g')}g protein, {nutrition_info.get('carbs_g')}g carbs, "
+                f"{nutrition_info.get('fat_g')}g fat. {coverage_note}"
+            )
 
     lines.extend(_format_grocery_list(grocery_list))
 

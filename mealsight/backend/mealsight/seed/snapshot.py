@@ -182,24 +182,34 @@ async def retag_database(db: Database) -> dict[str, Any]:
 
 
 def _reparse_rows(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
-    """Fills in a missing unit on each ingredient line from its raw_measure, in place. Only `unit`, and only
-    where it is None: a stored quantity is never rewritten, because a line merged from several ("2 tbs + 1
-    tbs" stored as 3) no longer matches what its raw text alone would parse to. Returns what changed."""
-    from mealsight.seed.recipe_parsing import parse_measure
+    """Fills in, from each line's raw_measure and in place, a missing unit and the weight a bare-count line
+    states for itself ("2 (460g)" -> stated_amount 460, stated_unit g). Only `unit` where it is None and
+    only `stated_*` where absent: a stored quantity is never rewritten, because a line merged from several
+    ("2 tbs + 1 tbs" stored as 3) no longer matches what its raw text alone would parse to."""
+    from mealsight.seed.recipe_parsing import parse_measure, parse_stated_amount
 
     changed: list[dict[str, Any]] = []
     for row in rows:
         lines = json.loads(row["ingredients"])
         filled: list[dict[str, Any]] = []
         for line in lines:
-            if line.get("unit") is not None:
-                continue
-            _quantity, unit = parse_measure(line.get("raw_measure"))
-            if unit is not None:
-                line["unit"] = unit
-                filled.append(
-                    {"ingredient": line["name"], "raw_measure": line.get("raw_measure"), "unit": unit}
-                )
+            raw = line.get("raw_measure")
+            if line.get("unit") is None:
+                unit = parse_measure(raw)[1]
+                if unit is not None:
+                    line["unit"] = unit
+                    filled.append({"ingredient": line["name"], "raw_measure": raw, "unit": unit})
+            if line.get("unit") is None and line.get("stated_amount") is None:
+                stated = parse_stated_amount(raw, line.get("quantity"), None)
+                if stated is not None:
+                    line["stated_amount"], line["stated_unit"] = stated
+                    filled.append(
+                        {
+                            "ingredient": line["name"],
+                            "raw_measure": raw,
+                            "stated": f"{stated[0]:g} {stated[1]}",
+                        }
+                    )
         if filled:
             row["ingredients"] = json.dumps(lines)
             changed.append({"id": row["id"], "name": row["name"].strip(), "lines": filled})

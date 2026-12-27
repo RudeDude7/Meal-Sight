@@ -207,6 +207,8 @@ async def get_recipe(db: Database, recipe_id: str) -> RecipeDetail:
             importance=item["importance"],
             raw_measure=item.get("raw_measure"),
             notes=list(item.get("notes") or []),
+            stated_amount=item.get("stated_amount"),
+            stated_unit=item.get("stated_unit"),
         )
         for item in raw_ingredients
     ]

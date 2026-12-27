@@ -86,7 +86,9 @@ def nutrition_result_to_dict(nutrition: NutritionResult) -> dict[str, Any]:
     "ingredients_total", "coverage_pct", "tags", "coverage_note"}. Always
     check coverage_pct / coverage_note before treating the totals as
     complete — a result computed from partial ingredient data says so
-    explicitly rather than silently looking whole."""
+    explicitly rather than silently looking whole. Also "withheld" and
+    "unmeasured_ingredients": when withheld is true the six figures are
+    null (too little could be measured) and coverage_note says why."""
     return nutrition.model_dump(mode="json")
 
 

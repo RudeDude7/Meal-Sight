@@ -175,6 +175,43 @@ def parse_measure(raw_measure: str | None) -> tuple[float | None, str | None]:
     return None, _find_unit(text)
 
 
+_STATED_UNIT_TOKEN = r"(?P<unit>[A-Za-z]+)"
+_NUMBER = r"\d+(?:\.\d+)?"
+# "2 x 400g tins": a count of packs, each of the stated size, so the line weighs count x size.
+_PACKS_RE = re.compile(
+    rf"^\s*(?P<count>{_NUMBER})\s*x\s*(?P<amount>{_NUMBER})\s*{_STATED_UNIT_TOKEN}\b", re.I
+)
+# "2 (460g) Chicken Legs", "1 (400g) tin": the weight in brackets is the weight of the whole line.
+_BRACKETED_RE = re.compile(rf"\(\s*(?P<amount>{_NUMBER})\s*{_STATED_UNIT_TOKEN}\s*\)", re.I)
+_MEASURED_UNITS = frozenset({"g", "kg", "ml", "l", "oz", "lb"})
+
+
+def parse_stated_amount(
+    raw_measure: str | None, quantity: float | None, unit: str | None
+) -> tuple[float, str] | None:
+    """The weight or volume a count line states for itself, as (amount, unit), or None.
+
+    Only a line that parse_measure left as a bare count ("2 (460g)", "1 (400g) tin", "2 x 400g tins") has
+    one: the recipe wrote how heavy it is, so nothing is guessed. The amount is for the WHOLE line at the
+    recipe's own servings ("2 (460g) Chicken Legs" is 460 g of legs, not 920 g). Units are the ones
+    _UNIT_ALIASES already knows (g, kg, ml, l, oz, lb); nothing is converted here.
+    """
+    if unit is not None or quantity is None or not raw_measure:
+        return None
+    packs = _PACKS_RE.match(raw_measure)
+    if packs:
+        stated_unit = _find_unit(packs.group("unit"))
+        if stated_unit in _MEASURED_UNITS:
+            return round(float(packs.group("count")) * float(packs.group("amount")), 4), str(stated_unit)
+        return None
+    bracketed = _BRACKETED_RE.search(raw_measure)
+    if bracketed:
+        stated_unit = _find_unit(bracketed.group("unit"))
+        if stated_unit in _MEASURED_UNITS:
+            return float(bracketed.group("amount")), str(stated_unit)
+    return None
+
+
 # ---------------------------------------------------------------------------
 # Instruction splitting and cook-time estimation
 # ---------------------------------------------------------------------------
@@ -360,6 +397,17 @@ def _quantities_add(base: dict[str, Any], item: dict[str, Any]) -> bool:
     return all(_COUNT_MEASURE.match(str(i.get("raw_measure") or "").strip()) for i in (base, item))
 
 
+def _add_stated_amounts(base: dict[str, Any], item: dict[str, Any]) -> None:
+    """Two bare-count lines merged into one: their stated weights add if both have one in the same unit,
+    and are dropped otherwise (half a line's weight would be a wrong weight)."""
+    first, second = base.get("stated_amount"), item.get("stated_amount")
+    if first is not None and second is not None and base.get("stated_unit") == item.get("stated_unit"):
+        base["stated_amount"] = round(float(first) + float(second), 4)
+        return
+    base.pop("stated_amount", None)
+    base.pop("stated_unit", None)
+
+
 def merge_duplicate_ingredients(ingredients: list[dict[str, Any]]) -> list[dict[str, Any]]:
     """Collapses ingredient lines that name the same ingredient into one line.
 
@@ -392,6 +440,7 @@ def merge_duplicate_ingredients(ingredients: list[dict[str, Any]]) -> list[dict[
         qty, unit = item.get("quantity"), item.get("unit")
         if _quantities_add(base, item) and base_qty is not None and qty is not None:
             base["quantity"] = round(float(base_qty) + float(qty), 4)
+            _add_stated_amounts(base, item)
             base["raw_measure"] = " + ".join(m for m in (_measure_text(base), _measure_text(item)) if m)
         elif base_qty is None and qty is not None:
             # The first use had no quantity (drizzle): the quantified use is the line, it becomes a note.

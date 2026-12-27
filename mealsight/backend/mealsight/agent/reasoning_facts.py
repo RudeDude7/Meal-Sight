@@ -241,6 +241,12 @@ def nutrition_dimension(recipe: dict[str, Any]) -> dict[str, Any]:
             "influence the choice.",
             "source": SOURCE_DATA,
         }
+    if nutrition.get("withheld"):
+        return {
+            "applies": False,
+            "reasoning": f"No nutrition figures are given for this recipe. {nutrition.get('coverage_note')}",
+            "source": SOURCE_DATA,
+        }
     fields = [
         ("calories", "kcal", "kcal"),
         ("protein_g", "protein", "g"),
@@ -380,6 +386,8 @@ def protein_met(protein: str, recipe: dict[str, Any]) -> bool | None:
     lowered = protein.lower()
     if "protein" in lowered:  # a general preference such as "high-protein"
         nutrition = recipe.get("nutrition_info")
+        if isinstance(nutrition, dict) and nutrition.get("withheld"):
+            return None  # no figures were given, so "not high protein" would be a claim nobody measured
         tags = nutrition.get("tags") if isinstance(nutrition, dict) else None
         return ("high_protein" in tags) if isinstance(tags, list) else None
     return names_include_protein(_recipe_ingredient_names(recipe), protein)

@@ -22,6 +22,18 @@ interface NutritionPanelProps {
  * everything else here — not small print.
  */
 export function NutritionPanel({ nutrition }: NutritionPanelProps) {
+  if (nutrition.withheld) {
+    // No figures at all: the backend's own sentence says which ingredients could not be measured.
+    return (
+      <div className="flex flex-col gap-3" data-testid="nutrition-withheld">
+        <div className="flex items-center gap-3">
+          <h3 className="text-heading text-ink-900">Nutrition (per serving)</h3>
+          <Stamp signal="info">no figure</Stamp>
+        </div>
+        <p className="text-body-lg text-signal-info">{nutrition.coverage_note}</p>
+      </div>
+    )
+  }
   const isPartial = nutrition.coverage_pct <= MIN_COVERAGE_PCT_FOR_TAGS
 
   return (
@@ -40,12 +52,12 @@ export function NutritionPanel({ nutrition }: NutritionPanelProps) {
       <dl className="grid grid-cols-2 gap-3 sm:grid-cols-3">
         {(
           [
-            ['Calories', `${nutrition.calories}`],
-            ['Protein', `${nutrition.protein_g}g`],
-            ['Carbs', `${nutrition.carbs_g}g`],
-            ['Fat', `${nutrition.fat_g}g`],
-            ['Fiber', `${nutrition.fiber_g}g`],
-            ['Sodium', `${nutrition.sodium_mg}mg`],
+            ['Calories', `${nutrition.calories ?? '—'}`],
+            ['Protein', `${nutrition.protein_g ?? '—'}g`],
+            ['Carbs', `${nutrition.carbs_g ?? '—'}g`],
+            ['Fat', `${nutrition.fat_g ?? '—'}g`],
+            ['Fiber', `${nutrition.fiber_g ?? '—'}g`],
+            ['Sodium', `${nutrition.sodium_mg ?? '—'}mg`],
           ] as const
         ).map(([label, value]) => (
           <div key={label} className="rounded-sm bg-paper-1 p-3">

@@ -226,6 +226,8 @@ export interface WeekNutritionDay {
   leftover: boolean
   /** Share of the recipe's ingredients with nutrition data, 0 to 100; null when there is no result at all. */
   coverage_pct: number | null
+  /** Why this day has no figure at all (in words, naming the ingredients), or null when it has one. */
+  withheld_reason?: string | null
 }
 
 export type NutritionConfidence = 'complete' | 'partial' | 'poor' | 'none'
@@ -250,6 +252,8 @@ export interface MealPlanNutritionSummary {
   total_fiber_g: number
   total_sodium_mg: number
   days_with_nutrition: number
+  /** Days whose recipe had too little measurable to give any figure. */
+  no_figure_days?: number
   days_total: number
   coverage_note: string
 }

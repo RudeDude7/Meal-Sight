@@ -12,7 +12,7 @@ copies: section 3 (numbers), section 4 (open items: strike or delete what is don
 section 5 (what the recorded evaluation scores describe). Keep entries short; if one
 needs a page, give it its own notes file and leave a pointer here.
 
-Last updated: 2026-12-27 (entries 1-83). Sections 1, 3, 4, 5 and 6 were rewritten on that date: they had not been kept in
+Last updated: 2026-12-27 (entries 1-84). Sections 1, 3, 4, 5 and 6 were rewritten on that date: they had not been kept in
 place since 2026-12-14 and described a system that no longer exists.
 
 
@@ -1485,6 +1485,26 @@ place since 2026-12-14 and described a system that no longer exists.
  - Matching and corpus hash unchanged. Proposed, NOT built: show no figure below 50% coverage or when a critical line is excluded
    (120 of 250 withheld). Weekly nutrition will mostly grade partial or poor. Other guessed weights (can 400 g, piece, bunch,
    packet) remain. Not committed.
+
+84. STATED WEIGHTS READ; THE FLOOR ON NUTRITION FIGURES (2026-12-27)
+ - Weights written in the measure: only 10 lines in 5 recipes ("2 (460g)", "1 (400g) tin", "2 x 400g tins"); Rosol is NOT one of them
+   (its chicken legs say "4 Chopped"; the 460 g legs are Coq au vin). Stored as stated_amount / stated_unit, as written; the existing
+   nutrition table converts them. The bracket is the whole line (460 g), "2 x 400g" is 800 g. Coq au vin 258 -> 1,046 kcal. Corpus hash
+   e6431bac3d80 -> 1f5fd8a37952 (snapshot rebuild agrees). reparse / reparse-db now fill these too.
+ - Guessed weights (reported, NOT changed): clove 5 g (64 lines, all garlic), pinch 0.3 (53), slice 25 (20; bread 9, rest meat or
+   cheese), dash 0.5 (17), handful 30 (16), can 400 (10), bunch 100 (9), piece 100 (7), packet 5 (6), stick 113 (5, all celery or
+   rosemary: a US butter-stick weight). Volumes (1,037 lines) are weighed at water density. Proposed cut: stick, piece, bunch, packet
+   (27 lines), probably handful and slice (36 more). Owner decides.
+ - The floor: no figure unless coverage >= 50% AND no critical line is left out (for ANY reason, no weight or no data). 120 of 250
+   recipes withheld (44 under 50%, 97 with a critical line out), 130 shown. Rosol, Full English, Chakchouka all withheld.
+   NutritionResult figures are nullable with withheld and unmeasured_ingredients; coverage_note carries the reason in words naming
+   the ingredients, never a percentage. Handled in: model prompt ("NOT AVAILABLE, do not estimate"), reasoning facts, text answer,
+   panel, weekly grade (a withheld day is "no figure", never "partial"; most days withheld -> "not enough data", no total).
+   protein_met returns unknown, not "not high protein", for a withheld recipe.
+ - Matching unchanged (73 cookable, score sum 108.386, 0 of 250 differ). Checks: backend 2745 tests, frontend 476, ruff, mypy clean.
+   Verified in the browser on the plan page (scratch data); the panel only by component test (a live recommendation needs a provider
+   call). OWED: reparse-db on the live recipes.db (app stopped); baseline corpus hash re-record (CI matcher gate red until then); a full
+   eval run for the model-driven dimensions (prompt content changed). Not committed.
 
 ---------------------------------------------------------------------
 5. WHAT THE RECORDED EVALUATION SCORES DESCRIBE

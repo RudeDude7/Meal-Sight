@@ -92,6 +92,10 @@ class RecipeIngredient(BaseModel):
     raw_measure: str | None
     # Extra uses of the same ingredient that could not be added into one quantity ("plus drizzle").
     notes: list[str] = []
+    # The weight or volume of the WHOLE line when the recipe states one for a bare count ("2 (460g)"), as
+    # written (amount and unit, no conversion). Nutrition weighs the line from it instead of leaving it out.
+    stated_amount: float | None = None
+    stated_unit: str | None = None
 
 
 class RecipeDetail(BaseModel):
@@ -155,12 +159,17 @@ class NutritionResult(BaseModel):
 
     recipe_id: str
     servings: int
-    calories: float
-    protein_g: float
-    carbs_g: float
-    fat_g: float
-    fiber_g: float
-    sodium_mg: float
+    # None, all six together, when `withheld`: too little of the recipe could be measured for a total to
+    # mean anything (under half the ingredients, or a critical one left out). coverage_note says why.
+    calories: float | None
+    protein_g: float | None
+    carbs_g: float | None
+    fat_g: float | None
+    fiber_g: float | None
+    sodium_mg: float | None
+    withheld: bool = False
+    # Every ingredient left out of the sum, the most important first (all of them, not just the shown few).
+    unmeasured_ingredients: list[str] = []
     ingredients_covered: int
     ingredients_total: int
     coverage_pct: float

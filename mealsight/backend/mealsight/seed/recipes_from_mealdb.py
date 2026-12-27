@@ -53,6 +53,7 @@ from .recipe_parsing import (
     map_category_to_meal_type,
     merge_duplicate_ingredients,
     parse_measure,
+    parse_stated_amount,
     split_paragraphs,
     split_steps,
 )
@@ -161,15 +162,17 @@ def build_recipe_row(meal: dict[str, Any]) -> dict[str, Any]:
     ingredients = []
     for (ingredient_name, raw_measure), importance in zip(raw_ingredients, importances, strict=True):
         quantity, unit = parse_measure(raw_measure)
-        ingredients.append(
-            {
-                "name": ingredient_name,
-                "quantity": quantity,
-                "unit": unit,
-                "importance": importance,
-                "raw_measure": raw_measure,
-            }
-        )
+        line: dict[str, Any] = {
+            "name": ingredient_name,
+            "quantity": quantity,
+            "unit": unit,
+            "importance": importance,
+            "raw_measure": raw_measure,
+        }
+        stated = parse_stated_amount(raw_measure, quantity, unit)
+        if stated is not None:
+            line["stated_amount"], line["stated_unit"] = stated
+        ingredients.append(line)
 
     # Tags and importances above were computed per raw line; now collapse lines naming the same ingredient.
     ingredients = merge_duplicate_ingredients(ingredients)

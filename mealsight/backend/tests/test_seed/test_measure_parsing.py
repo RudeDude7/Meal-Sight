@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import pytest
 
-from mealsight.seed.recipe_parsing import parse_measure, split_steps
+from mealsight.seed.recipe_parsing import parse_measure, parse_stated_amount, split_steps
 
 
 @pytest.mark.parametrize(
@@ -129,3 +129,36 @@ def test_split_steps_strips_step_prefixes() -> None:
 def test_split_steps_handles_plain_paragraphs_with_no_step_markers() -> None:
     raw = "Preheat the oven.\r\nMix the batter.\r\nBake for 20 minutes."
     assert split_steps(raw) == ["Preheat the oven.", "Mix the batter.", "Bake for 20 minutes."]
+
+
+@pytest.mark.parametrize(
+    ("raw", "quantity", "expected"),
+    [
+        ("2 (460g)", 2.0, (460.0, "g")),
+        ("1 (400g) tin", 1.0, (400.0, "g")),
+        ("3 rashers (100g) chopped dry-cured", 3.0, (100.0, "g")),
+        ("2 x 400g tins", 2.0, (800.0, "g")),
+        ("1 x 300ml", 1.0, (300.0, "ml")),
+        ("1 (8 oz) pack", 1.0, (8.0, "oz")),
+    ],
+)
+def test_a_bare_count_that_states_its_own_weight_keeps_it_as_written(
+    raw: str, quantity: float, expected: tuple[float, str]
+) -> None:
+    """ "2 (460g) Chicken Legs" is 460 g of legs (the bracket is the whole line), "2 x 400g" is 800 g."""
+    assert parse_stated_amount(raw, quantity, None) == expected
+
+
+@pytest.mark.parametrize(
+    ("raw", "quantity", "unit"),
+    [
+        ("2 tbsp", 2.0, "tbsp"),  # a line with a unit already says how much
+        ("4 Chopped", 4.0, None),  # no weight written: nothing to read, nothing to guess
+        ("2 (large)", 2.0, None),
+        ("1 (3 inch) piece", 1.0, None),  # a length is not a weight
+        ("400g", None, None),
+        ("", 1.0, None),
+    ],
+)
+def test_no_stated_amount_is_invented(raw: str, quantity: float | None, unit: str | None) -> None:
+    assert parse_stated_amount(raw, quantity, unit) is None

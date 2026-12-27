@@ -219,6 +219,10 @@ def _cook_time_line(cook_time: Any, max_cook_time: int | None) -> str:
 
 
 def _format_nutrition(nutrition: dict[str, Any]) -> str:
+    if nutrition.get("withheld"):
+        return (
+            f"nutrition: NOT AVAILABLE for this recipe, do not estimate it. {nutrition.get('coverage_note')}"
+        )
     coverage = nutrition.get("coverage_note") or nutrition.get("coverage_pct")
     fields = [
         ("calories", "calories", "kcal"),

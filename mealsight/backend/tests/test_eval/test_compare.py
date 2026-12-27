@@ -17,11 +17,19 @@ D1, D2, D3, D4, D5 = (
     "dimension4_freshness_prioritization",
     "dimension5_personalization",
 )
+D4M = "dimension4_freshness_mechanics"
 INVARIANT_METRICS = {
-    D2: {"total_violations": 0},
+    D2: {"total_violations": 0, "run_valid": True},
     D3: {"disagreeing_cases": [], "classification_accuracy": 1.0, "score_accuracy": 1.0},
-    D4: {"case_defects": [], "real_data_untouched": True},
-    D5: {"case_defects": [], "real_data_untouched": True},
+    D4: {"case_defects": [], "real_data_untouched": True, "run_valid": True},
+    D4M: {
+        "case_defects": [],
+        "failed_to_prioritize": [],
+        "freshness_flag_wrong": [],
+        "real_data_untouched": True,
+        "run_valid": True,
+    },
+    D5: {"case_defects": [], "real_data_untouched": True, "run_valid": True},
 }
 
 
@@ -93,11 +101,27 @@ def test_any_hard_constraint_violation_fails_even_if_the_score_barely_moves() ->
     assert "total_violations" in next(f for f in report.findings if f.dimension == D2).detail
 
 
-def test_one_case_of_noise_in_the_model_dependent_dimensions_is_tolerated_two_are_not() -> None:
-    assert compare(_scorecard(**{D4: {"score": 0.8667}}), BASELINE).passed
-    assert not compare(_scorecard(**{D4: {"score": 0.8}}), BASELINE).passed
+def test_one_case_of_noise_in_dimension_5_is_tolerated_two_are_not() -> None:
     assert compare(_scorecard(**{D5: {"score": 0.9444}}), BASELINE).passed
     assert not compare(_scorecard(**{D5: {"score": 0.8889}}), BASELINE).passed
+
+
+def test_dimension4_has_no_tolerance_in_either_half() -> None:
+    """The clock is pinned and unmeasured cases are left out of the score, so identical code gives an
+    identical score: one case lower is a regression, in the mechanics and in the outcome alike."""
+    assert BASELINE["dimensions"][D4]["tolerance"] == 0.0
+    assert BASELINE["dimensions"][D4M]["tolerance"] == 0.0
+    assert not compare(_scorecard(**{D4: {"score": 0.9333}}), BASELINE).passed
+    assert not compare(_scorecard(**{D4M: {"score": 0.9333}}), BASELINE).passed
+
+
+def test_an_invalid_run_is_a_regression_even_when_the_measured_score_is_perfect() -> None:
+    """Too many unmeasured cases (provider failures) make a score over the rest meaningless."""
+    for name in (D2, D4, D4M, D5):
+        broken = {"metrics": {**INVARIANT_METRICS[name], "run_valid": False}}
+        report = compare(_scorecard(**{name: broken}), BASELINE)
+        assert not report.passed, name
+        assert "run_valid" in next(f for f in report.findings if f.dimension == name).detail
 
 
 def test_a_lowered_pass_threshold_is_a_regression_even_if_the_score_is_unchanged() -> None:
@@ -175,7 +199,8 @@ def test_the_committed_tolerances_are_pinned() -> None:
         D1: 0.035,
         D2: 0.02,
         D3: 0.0,
-        D4: 0.07,
+        D4M: 0.0,
+        D4: 0.0,
         D5: 0.06,
     }
 
@@ -203,7 +228,7 @@ def test_cli_exit_codes(tmp_path: Path) -> None:
 
 
 def test_the_committed_baseline_is_well_formed() -> None:
-    assert set(BASELINE["dimensions"]) == {D1, D2, D3, D4, D5}
+    assert set(BASELINE["dimensions"]) == {D1, D2, D3, D4M, D4, D5}
     for name, base in BASELINE["dimensions"].items():
         assert {"score", "threshold", "case_count", "tolerance", "status", "reason"} <= set(base), name
     assert BASELINE["dimensions"][D1]["status"] == "known_failing"
@@ -243,11 +268,24 @@ def test_the_committed_baseline_records_the_one_known_equivalent_pantry_with_its
     assert {"difference", "effect", "why_not_rerecorded", "verified"} <= set(entry)
 
 
+# The baseline was recorded on the equivalent pantry itself, so these tests put the original pantry hash
+# back to exercise the mechanism: a baseline recorded on one hash accepting a run on another that it names
+# as equivalent.
+ORIGINAL_PANTRY = "f23f3314d453"
+
+
+def _baseline_on_the_original_pantry() -> dict[str, Any]:
+    old = copy.deepcopy(BASELINE)
+    old["provenance"]["pantry_content_sha256"] = ORIGINAL_PANTRY
+    return old
+
+
 def test_a_recorded_equivalent_pantry_is_accepted_out_loud_even_for_the_pantry_dependent_dimensions() -> None:
+    old = _baseline_on_the_original_pantry()
     sc = _scorecard()
     sc["pantry"]["pantry_content_sha256"] = EQUIVALENT
 
-    report = compare(sc, BASELINE, strict_data=True)
+    report = compare(sc, old, strict_data=True)
 
     assert report.passed
     note = next(n for n in report.notes if "pantry content" in n)
@@ -263,7 +301,7 @@ def test_any_other_pantry_hash_still_fails_strictly_and_a_note_is_not_an_accepta
 
 
 def test_a_baseline_with_no_equivalents_accepts_nothing() -> None:
-    bare = copy.deepcopy(BASELINE)
+    bare = _baseline_on_the_original_pantry()
     del bare["provenance"]["pantry_content_equivalents"]
     sc = _scorecard()
     sc["pantry"]["pantry_content_sha256"] = EQUIVALENT
@@ -288,4 +326,5 @@ def test_baseline_notes_are_printed_with_every_report() -> None:
     baseline["notes"] = [{"topic": "clock", "text": "scores depend on the hour unless pinned"}]
     report = compare(_scorecard(), baseline)
     assert any("baseline note [clock]: scores depend on the hour unless pinned" in n for n in report.notes)
-    assert not any("baseline note" in n for n in compare(_scorecard(), BASELINE).notes if "clock" in n)
+    without = {k: v for k, v in BASELINE.items() if k != "notes"}
+    assert not any("baseline note" in n for n in compare(_scorecard(), without).notes)

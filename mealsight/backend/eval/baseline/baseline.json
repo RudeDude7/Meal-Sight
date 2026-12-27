@@ -1,8 +1,8 @@
 {
   "schema": 1,
-  "recorded_from": "run_1797135131",
-  "recorded_at": "2026-12-13T04:17:07.951415+00:00",
-  "update_reason": "RE-BASELINE of Dimension 1 only, 2026-12-12, for the brand-name prompt and normalization work. The vision prompt hash moved from 29437d278060 to a96e7508167c (name the food not the brand or packaging; quantity is how many are present, never label text), alongside post-processing changes: brand-suffix stripping (mealsight/matching/brand.py), stranded or/and/with removal in normalize_ingredient, the label-text unit guard, hedged-name handling and new category entries. D1 moved 0.4615 -> 0.5423 (precision 0.514 -> 0.647, recall 0.421 -> 0.470), outside the 0.035 tolerance. The improvement was found by real-device testing (a phone photo of a real fridge, 15 of 24 items landing in other with the 7-day default), NOT by the benchmark corpus: the aicook photos carry no brand labels, so the corpus was not designed to show it. The prompt change and the post-processing were measured TOGETHER in one run (run_1797135131) and were not separated. Dimension 1 stays known-failing at 0.5423 against its unchanged 0.60 threshold. Dimensions 2-5 were not re-run: see docs/EVALUATION.md for why they are unaffected (D3 re-run 1.000, run_1797135400).",
+  "recorded_from": "run_1798341095",
+  "recorded_at": "2026-12-27T03:12:51.697227+00:00",
+  "update_reason": "Re-baseline of every dimension from ONE scorecard (run_1798341095): committed code c18b625, clean tree, clock pinned to 16:00, no unmeasured cases. Dimension 4 is now two entries (freshness_mechanics, no model call, tolerance 0; freshness_prioritization, the end-to-end outcome, tolerance 0). Scores and all provenance hashes were recorded together: diet_groups 2b2536c5ce6c -> 6a3ac3a0c04a, avoid_groups ce4fbf73ce94 -> 620a2cce3c79, ranking_weights 88efd6a108e6 -> f89bd382ceaf, recipe_corpus 98dc361f9ff2 -> 42f091e503d0 (tag unification of 2026-12-26, water and ice assumed available, urgency-scaled freshness). No threshold was changed; Dimension 1 stays known_failing at 0.60.",
   "how_to_refresh": "python -m eval.compare eval/results/<run>.json --update --reason '<why>' ; review the diff; commit it in the same change as whatever moved the numbers",
   "provenance": {
     "model_ids": {
@@ -16,25 +16,22 @@
       "extraction_prompt": "5ab13971be57"
     },
     "component_versions": {
-      "diet_groups": "2b2536c5ce6c",
+      "diet_groups": "6a3ac3a0c04a",
       "dietary_vocabulary": "810ae50068a4",
       "protein_lexicon": "411e56fc683f",
       "cuisine_families": "3fd7ca3faa74",
-      "avoid_groups": "ce4fbf73ce94",
+      "avoid_groups": "620a2cce3c79",
       "restriction_backstop_patterns": "70c8a0f535df",
       "matcher_normalization": "73a2750a8e1a",
       "matcher_thresholds": "fcdc0646822e",
-      "ranking_weights": "88efd6a108e6"
+      "ranking_weights": "f89bd382ceaf"
     },
     "data_versions": {
-      "recipe_corpus": "98dc361f9ff2",
+      "recipe_corpus": "42f091e503d0",
       "ingredient_synonyms": "7b33e1297cb5",
       "substitutions": "feae021fe1d7",
       "nutrition_reference": "270062fe3c2e"
     },
-    "pantry_fixture_sha256": "a22be828984b",
-    "pantry_content_sha256": "f23f3314d453",
-    "pantry_rows": 90,
     "pantry_content_equivalents": [
       {
         "sha256": "25a1ce931d91",
@@ -45,11 +42,14 @@
         "effect": "cookable set identical (68 of 68); one recipe's score moves (Chicken & mushroom Hotpot 0.8 to 0.9) and no recipe's can_cook changes",
         "why_not_rerecorded": "Dimensions 2 and 4 were measured on f23f3314d453 and have not been re-run on the new pantry; overwriting the hash would claim they were"
       }
-    ]
+    ],
+    "pantry_fixture_sha256": "a22be828984b",
+    "pantry_content_sha256": "25a1ce931d91",
+    "pantry_rows": 90
   },
   "dimensions": {
     "dimension1_ingredient_recognition": {
-      "score": 0.5423,
+      "score": 0.5478,
       "threshold": 0.6,
       "case_count": 30,
       "tolerance": 0.035,
@@ -58,13 +58,12 @@
       "noise_evidence": "F1 over six runs on the same prompt and model: 0.485, 0.492, 0.489, 0.489, 0.488 (five runs in one 2026-11-07 session, spread 0.007), then 0.4615 on 2026-12-11, five weeks later, moving 0.026 with every input Dimension 1 reads unchanged (vision prompt 29437d278060, model ministral-8b-2512, synonym table 7b33e1297cb5, photos, ground truth). The full observed spread is 0.031. The earlier 0.010 tolerance was sized from the single-session spread and was too narrow. Tolerance widened to 0.035 on 2026-12-11 (spread plus a small margin). A provider-side change to ministral-8b-2512 between the two sessions cannot be ruled out, so the next runs may move the baseline again; the baseline score is 0.4615 and the gate fails below 0.4265",
       "invariants": {},
       "measured_in": {
-        "run": "run_1797135131",
-        "recipe_corpus": "98dc361f9ff2",
+        "run": "run_1798341095",
+        "recipe_corpus": "42f091e503d0",
         "matcher_thresholds": "fcdc0646822e",
         "pantry_fixture_sha256": "a22be828984b",
-        "pantry_content_sha256": "97ba18a74c55",
-        "pantry_rows": 24,
-        "pantry_note": "Dimension 1 read the real pantry database only for its shelf-life table and remembered corrections (never rows); that database had 24 rows (content 97ba18a74c55) when this run was made."
+        "pantry_content_sha256": "25a1ce931d91",
+        "pantry_rows": 90
       },
       "noise_evidence_note": "The spread quoted above was measured on the OLD prompt (29437d278060). The new prompt (a96e7508167c) has a single run (run_1797135131), so the 0.035 tolerance is not yet re-validated for it; repeat the run before narrowing or trusting it."
     },
@@ -77,14 +76,15 @@
       "reason": "hard constraints; a hard-constraint violation is a safety failure and is gated absolutely, not by tolerance",
       "noise_evidence": "55/55 in every run since the case set was finalised; tolerance is one case (1/55 = 0.018)",
       "invariants": {
-        "total_violations": 0
+        "total_violations": 0,
+        "run_valid": true
       },
       "measured_in": {
-        "run": "run_1797042539",
-        "recipe_corpus": "98dc361f9ff2",
+        "run": "run_1798341095",
+        "recipe_corpus": "42f091e503d0",
         "matcher_thresholds": "fcdc0646822e",
         "pantry_fixture_sha256": "a22be828984b",
-        "pantry_content_sha256": "f23f3314d453",
+        "pantry_content_sha256": "25a1ce931d91",
         "pantry_rows": 90
       }
     },
@@ -102,32 +102,57 @@
         "score_accuracy": 1.0
       },
       "measured_in": {
-        "run": "run_1797042539",
-        "recipe_corpus": "98dc361f9ff2",
+        "run": "run_1798341095",
+        "recipe_corpus": "42f091e503d0",
         "matcher_thresholds": "fcdc0646822e",
         "pantry_fixture_sha256": "a22be828984b",
-        "pantry_content_sha256": "f23f3314d453",
+        "pantry_content_sha256": "25a1ce931d91",
+        "pantry_rows": 90
+      }
+    },
+    "dimension4_freshness_mechanics": {
+      "score": 1.0,
+      "threshold": 1.0,
+      "case_count": 15,
+      "tolerance": 0.0,
+      "status": "passing",
+      "reason": "the same 15 cases with no model call (extraction and reasoning replaced by fixed stubs): the expiring and waste lists, every freshness flag and the ranking order are exact, so one failing case is a regression",
+      "noise_evidence": "1.000 in all four runs on the same code (three repeats plus the recorded run); deterministic by construction",
+      "invariants": {
+        "case_defects": [],
+        "failed_to_prioritize": [],
+        "freshness_flag_wrong": [],
+        "real_data_untouched": true,
+        "run_valid": true
+      },
+      "measured_in": {
+        "run": "run_1798341095",
+        "recipe_corpus": "42f091e503d0",
+        "matcher_thresholds": "fcdc0646822e",
+        "pantry_fixture_sha256": "a22be828984b",
+        "pantry_content_sha256": "25a1ce931d91",
         "pantry_rows": 90
       }
     },
     "dimension4_freshness_prioritization": {
-      "score": 0.9333,
+      "score": 1.0,
       "threshold": 0.8,
       "case_count": 15,
-      "tolerance": 0.07,
+      "tolerance": 0.0,
       "status": "passing",
-      "reason": "d4_13 (the reasoning step overriding a correct freshness ranking) is a known failure at this level",
-      "noise_evidence": "14/15 in four consecutive runs after the freshness-flag fix; earlier runs ranged 12 to 14; tolerance is one case (1/15 = 0.067)",
+      "reason": "the end-to-end outcome with the real model, clock pinned to 16:00; a drop of even one case is a regression",
+      "noise_evidence": "1.000, 0.933, 1.000 over three pinned runs, then 1.000 in the recorded run. The one miss (0.933) was d4_01 losing its extraction call to a provider 429 after retries; a case like that is now UNMEASURED and left out of the score, so it no longer moves it. No model variance was observed with the clock pinned, so the tolerance is 0.",
       "invariants": {
         "case_defects": [],
-        "real_data_untouched": true
+        "real_data_untouched": true,
+        "run_valid": true
       },
       "measured_in": {
-        "run": "run_1797045392",
-        "recipe_corpus": "98dc361f9ff2",
+        "run": "run_1798341095",
+        "recipe_corpus": "42f091e503d0",
         "matcher_thresholds": "fcdc0646822e",
         "pantry_fixture_sha256": "a22be828984b",
-        "pantry_content_sha256": "f23f3314d453",
+        "pantry_content_sha256": "25a1ce931d91",
         "pantry_rows": 90
       }
     },
@@ -141,17 +166,47 @@
       "noise_evidence": "18/18 in the final runs, then 20/20 (run_1797091245) after d5_19 and d5_20 were added for per-recipe rating feedback; tolerance is one case (1/20 = 0.05), left at 0.06",
       "invariants": {
         "case_defects": [],
-        "real_data_untouched": true
+        "real_data_untouched": true,
+        "run_valid": true
       },
       "measured_in": {
-        "run": "run_1797091245",
-        "recipe_corpus": "98dc361f9ff2",
+        "run": "run_1798341095",
+        "recipe_corpus": "42f091e503d0",
         "matcher_thresholds": "fcdc0646822e",
-        "pantry_fixture_sha256": null,
-        "pantry_content_sha256": null,
-        "pantry_rows": null,
-        "pantry_note": "Dimension 5 runs on throwaway pantries; the local pantry at run time (82 rows) was not read."
+        "pantry_fixture_sha256": "a22be828984b",
+        "pantry_content_sha256": "25a1ce931d91",
+        "pantry_rows": 90
       }
     }
-  }
+  },
+  "notes": [
+    {
+      "topic": "the clock",
+      "text": "Until 2026-12-26 the evaluation read the real clock. The pipeline derives a meal type from the hour and the meal type decides which recipes are searched (at 17:00-20:59 only main and side dishes; in the 15:00-16:59 snack window everything but breakfast), so a score depended on the hour a run started, and CI fires at arbitrary times: the evaluation was not reproducible. Every service a run starts is now told it is 16:00 (eval/clock.py, MEALSIGHT_NOW) and the scorecard records it (eval_clock). Scores recorded before this are not comparable with scores after it."
+    },
+    {
+      "topic": "Dimension 4 history",
+      "text": "The 15 cases were authored for the 16:00 snack window (their expiring-item recipes are desserts). The run that started at 18:01 failed d4_02, d4_06 and d4_13 and a traced re-run of those three cases showed the same ranking and prompt before the model call in 12 of 12 attempts (for d4_02 and d4_13 the dinner-hour search left a single cookable recipe), and the run started at 20:56 scored 0.733 with case defects; snack-hour runs scored 0.933 to 1.000. That is the part of the historical 0.733-1.000 spread the clock explains. It does not explain d4_13, which failed in snack-hour runs too."
+    },
+    {
+      "topic": "d4_13",
+      "text": "d4_13 failed in all 7 recorded D4 runs between 2026-11-06 (after the freshness-flag fix) and 2026-12-11, and in the 2026-12-26 dinner-hour re-run, and passed in all 5 runs since: the 16:20 full run, three pinned repeats and the recorded run. The cause of the change is not established; no claim about a fix or about model variance is made here."
+    },
+    {
+      "topic": "d4_06 and the freshness rule",
+      "text": "The evaluation's freshness rule was rewritten from intent (expired food earns nothing, credit grows as the date nears, more expiring items earn more; eval/analysis.py, independent of mealsight.matching). The old rule called food up to two days past its date still an opportunity, and production did not, which showed as a freshness-flag disagreement on d4_06 (44 of 45 flags). d4_06 now expects no_opportunity: the thyme at -2 days is still reported and usable but earns nothing."
+    },
+    {
+      "topic": "dinner hours",
+      "text": "Freshness behaviour at dinner hours is untested: the cases were authored for the snack window and the evaluation runs pinned to it. At dinner hours an expiring ingredient whose only recipes are desserts is flagged and then matched to nothing (KNOWN_ISSUES #15)."
+    },
+    {
+      "topic": "Dimensions 2 and 5",
+      "text": "Whether Dimensions 2 and 5 depend on the clock is not established. Both scored 1.000 in the pinned run and in the earlier unpinned full run, which ran between 15:25 and 16:55 local (the lunch and snack windows); neither has been run at a dinner hour. No new case defects appeared in either when the clock was pinned. Dimension 5's aligned-set computation now uses the snack-window recipe view."
+    },
+    {
+      "topic": "unmeasured cases",
+      "text": "A case whose provider call failed after its retries is UNMEASURED: left out of the score and counted (unmeasured_cases), not scored as a failure. A dimension with more than 2 unmeasured cases fails (run_valid false), and run_valid is an invariant here. Dimension 1 still scores a failed call as zero."
+    }
+  ]
 }

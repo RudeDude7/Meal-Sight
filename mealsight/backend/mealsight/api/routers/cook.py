@@ -42,6 +42,15 @@ computed, including a partial-failure one — this endpoint never
 silently retries a failed deduction under the same key, since
 remove_items isn't naturally safe to call twice for the same items.
 
+WHAT IS RECORDED AS USED: meal_history.ingredients_used. When the caller
+supplies a list it is stored as given. Otherwise it is the recipe's own
+name for every line the cook used from the pantry (a recipe line with a
+pantry row, whether or not its quantity could be taken off: oil in a
+bottle with no amount entered was still used), worked out BEFORE the meal
+is logged and from the same resolution the deduction uses, so the record
+and the deduction cannot disagree. None means "could not be worked out"
+(the pantry or the matcher was unreachable), never "nothing was used".
+
 INGREDIENT DERIVATION: when the caller doesn't supply ingredients_used,
 this endpoint derives them itself — fresh, at cook time, from the
 CURRENT pantry (get_pantry) and a fresh match_ingredients call, never
@@ -57,6 +66,8 @@ from __future__ import annotations
 
 import functools
 import math
+from collections.abc import Callable
+from dataclasses import dataclass, field
 from datetime import date
 from typing import Any
 
@@ -132,15 +143,31 @@ async def _candidate_ingredient_names(
     ]
 
 
-async def _deduct_pantry(
-    manager: MCPClientManager, body: CookRequest, recipe: dict[str, Any], recipe_name: str
-) -> tuple[list[dict[str, Any]], list[dict[str, Any]], str | None]:
-    """Returns (deducted, skipped, error). Never raises — a failure here
-    is reported in the returned error string, not propagated, since by
-    the time this runs log_meal has already succeeded (see this
-    module's own docstring on why that ordering is deliberate)."""
-    deducted: list[dict[str, Any]] = []
-    skipped: list[dict[str, Any]] = []
+@dataclass
+class _DeductionPlan:
+    """What a cook will draw from the pantry, decided BEFORE anything is written. `used` is the recipe's own
+    spelling of every line that is on the recipe AND has a pantry row (whether or not its quantity could be
+    taken off: a bottle of oil with no amount entered was still used); None when the plan could not be made
+    (the pantry or the matcher was unreachable), which is different from [] (nothing matched)."""
+
+    to_remove: list[dict[str, Any]] = field(default_factory=list)
+    skipped: list[dict[str, Any]] = field(default_factory=list)
+    used: list[str] | None = None
+    error: str | None = None
+    canonical: Callable[[str], str] = normalize_ingredient
+    pantry_by_name: dict[str, dict[str, Any]] = field(default_factory=dict)
+    pantry_unit_by_name: dict[str, Any] = field(default_factory=dict)
+
+
+async def _plan_deduction(
+    manager: MCPClientManager, body: CookRequest, recipe: dict[str, Any]
+) -> _DeductionPlan:
+    """Resolves, from the CURRENT pantry and a fresh match, which lines of the recipe the cook uses and
+    what to take off each. Never raises: a failure is returned in `error` and the cook still goes on to
+    log the meal (see this module's own docstring on why log_meal must not wait for the pantry)."""
+    plan = _DeductionPlan()
+    skipped = plan.skipped
+    used: list[str] = []
     try:
         pantry = unwrap_mcp_result(await manager.call_tool("pantry_manager", "get_pantry", {}))
         pantry_items = pantry.get("items", [])
@@ -185,6 +212,8 @@ async def _deduct_pantry(
                 # Never deduct an item the pantry does not have.
                 skipped.append({"name": name, "reason": "not_in_pantry"})
                 continue
+            if recipe_ingredient["name"] not in used:
+                used.append(recipe_ingredient["name"])
             quantity = recipe_ingredient.get("quantity")
             if quantity is None:
                 skipped.append({"name": name, "reason": "quantity_unknown"})
@@ -246,6 +275,28 @@ async def _deduct_pantry(
                 needed = float(math.ceil(round(needed, 6)))
             to_remove.append({"name": target_name, "quantity_used": needed})
 
+        plan.to_remove = to_remove
+        plan.used = used
+        plan.canonical = canonical
+        plan.pantry_by_name = pantry_by_name
+        plan.pantry_unit_by_name = pantry_unit_by_name
+    except (APIError, ServiceUnavailable) as exc:
+        plan.error = exc.message if isinstance(exc, APIError) else str(exc)
+        plan.used = None
+        logger.error("cook_pantry_plan_failed", recipe_id=body.recipe_id, error=plan.error)
+    return plan
+
+
+async def _apply_deduction(
+    manager: MCPClientManager, plan: _DeductionPlan, recipe_name: str, recipe_id: str
+) -> tuple[list[dict[str, Any]], str | None]:
+    """Returns (deducted, error). Never raises (see _plan_deduction): log_meal has already succeeded."""
+    deducted: list[dict[str, Any]] = []
+    if plan.error is not None:
+        return deducted, plan.error
+    canonical, pantry_by_name = plan.canonical, plan.pantry_by_name
+    pantry_unit_by_name, to_remove = plan.pantry_unit_by_name, plan.to_remove
+    try:
         if to_remove:
             removal = unwrap_mcp_result(
                 await manager.call_tool(
@@ -286,12 +337,12 @@ async def _deduct_pantry(
                         "unit": pantry_unit_by_name.get(canonical(detail.get("name") or "")),
                     }
                 )
-        return deducted, skipped, None
+        return deducted, None
     except (APIError, ServiceUnavailable) as exc:
         # The meal is already logged: report this in the response, never raise (see the module docstring).
         message = exc.message if isinstance(exc, APIError) else str(exc)
-        logger.error("cook_pantry_deduction_failed", recipe_id=body.recipe_id, error=message)
-        return deducted, skipped, message
+        logger.error("cook_pantry_deduction_failed", recipe_id=recipe_id, error=message)
+        return deducted, message
 
 
 async def _perform_cook(manager: MCPClientManager, body: CookRequest) -> dict[str, Any]:
@@ -306,6 +357,13 @@ async def _perform_cook(manager: MCPClientManager, body: CookRequest) -> dict[st
             await manager.call_tool("user_intelligence", "get_user_profile", {})
         )
 
+    # What the cook uses from the pantry is worked out BEFORE the meal is logged, because the meal record
+    # carries it (ingredients_used is the only audit trail of what a cook consumed). Planning writes nothing,
+    # and never raises: if it fails the meal is logged with the field unknown (None) and the failure is
+    # reported below as pantry_deduction_error, exactly as a failed deduction always was.
+    plan = await _plan_deduction(manager, body, recipe)
+    ingredients_used = body.ingredients_used if body.ingredients_used is not None else plan.used
+
     # log_meal FIRST — see this module's own docstring for why.
     meal = unwrap_mcp_result(
         await manager.call_tool(
@@ -319,7 +377,7 @@ async def _perform_cook(manager: MCPClientManager, body: CookRequest) -> dict[st
                 "date": date.today().isoformat(),
                 "rating": body.rating,
                 "servings_made": body.servings_made,
-                "ingredients_used": body.ingredients_used,
+                "ingredients_used": ingredients_used,
                 "notes": None,
             },
         )
@@ -332,7 +390,8 @@ async def _perform_cook(manager: MCPClientManager, body: CookRequest) -> dict[st
         )
 
     # remove_items SECOND — its own failure never loses the meal record above.
-    deducted, skipped, pantry_deduction_error = await _deduct_pantry(manager, body, recipe, recipe_name)
+    deducted, pantry_deduction_error = await _apply_deduction(manager, plan, recipe_name, body.recipe_id)
+    skipped = plan.skipped
 
     return {
         "meal": meal,

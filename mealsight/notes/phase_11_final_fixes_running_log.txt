@@ -12,25 +12,27 @@ copies: section 3 (numbers), section 4 (open items: strike or delete what is don
 section 5 (what the recorded evaluation scores describe). Keep entries short; if one
 needs a page, give it its own notes file and leave a pointer here.
 
-Last updated: 2026-12-14 (entries 1-38).
+Last updated: 2026-12-27 (entries 1-81). Sections 1, 3, 4, 5 and 6 were rewritten on that date: they had not been kept in
+place since 2026-12-14 and described a system that no longer exists.
 
 
 ---------------------------------------------------------------------
 1. WHERE THINGS STAND (read this first)
 ---------------------------------------------------------------------
 
- - Backend tests 2187 passed; ruff and mypy --strict clean (179 source files, mealsight + eval); frontend typecheck,
-   eslint, 208 tests, build all pass (as of entry 38).
- - Committed: 404445f (re-baseline, D1 tolerance; entries 13-15), 5b2cdc3 (rating feedback, recipe
-   steps, trace collapse, freshness wording, D5 cases, prettier; entries 16-18), e9fffa0 (iPhone MPO;
-   entry 19), 5f49108 (pantry editing, bulk delete, Home notices; entry 20) and d52aa3c (expiry model,
-   timezone-correct days, restored SCOPE doc; entry 22) and 1a57cab (grocery capture flow, meal
-   planner timezone; entry 24). UNCOMMITTED (28 files): entry 26 (unidentified vision output, remembered
-   corrections) and this log.
- - All five evaluation dimensions describe the current system (section 5).
- - The user's dev server (port 8000) was not running at the last check; restart it to pick up everything
-   after 404445f, including the new pantry_manager tools (the backend and the MCP servers must restart together).
-   Their real pantry has been seen at 90, 82 and 3 rows: all from their own use of the app, not drift.
+ - Backend 2697 tests passed; ruff and mypy --strict clean (200 source files, mealsight + eval); frontend typecheck, eslint,
+   prettier, 473 tests and build pass (as of entry 81, 2026-12-27).
+ - Committed and pushed (origin/main in sync at the last check): everything through entry 80, HEAD 8eb9d0d. UNCOMMITTED: entry 81
+   (the cook path: backend/mealsight/api/routers/cook.py, tests/test_api/test_cook.py, frontend pages/Recipe.tsx and its test, new
+   lib/recipeCook.ts and its test) and this log.
+ - The evaluation: one recorded scorecard, run_1798341095 (commit c18b625, clean tree, clock pinned to 16:00): D1 0.5478 (known failing,
+   threshold 0.60), D2 1.000, D3 1.000, D4 mechanics 1.000 and outcome 1.000 (two entries now), D5 1.000. All describe the current
+   system (section 5). Overall verdict is still FAIL because of D1; CI gates on regression.
+ - Never test or evaluate against the user's real databases. Use scratch copies and the PANTRY_DB_PATH / RECIPES_DB_PATH /
+   USER_INTELLIGENCE_DB_PATH variables. scripts/prepare_test_session.py SIGKILLs every running uvicorn and resets the live pantry:
+   do not run it while the user's app is up. The user's app (8000) and Vite (5173) were running at the last check; their real
+   pantry was reported at 57 rows with 2 of 250 recipes cookable (2026-12-26), unlike the 90-row demo fixture (73 of 250).
+ - The tester pass of 2026-12-27 (eight cross-feature journeys, real browser, scratch data) found the open items in section 4.
 
 
 ---------------------------------------------------------------------
@@ -157,51 +159,60 @@ Last updated: 2026-12-14 (entries 1-38).
 3. NUMBERS THAT CHANGED (update in place)
 ---------------------------------------------------------------------
 
- Recipe corpus hash ............ e10cdd72f5a0 -> 98dc361f9ff2
- Recipes changed by dedupe ..... 62 (109 lines removed)
+ Recipe corpus hash ............ e10cdd72f5a0 -> 98dc361f9ff2 (dedupe, 62 recipes) -> 42f091e503d0 (2026-12-26: 45 dietary tags on
+                                 36 recipes corrected, tags now come from the enforcement lexicon)
  Matcher thresholds hash ....... 806f0633de51 -> fcdc0646822e
- Demo pantry ................... 64 rows -> 90 rows; content c975c014058a ->
-                                 f23f3314d453; fixture file 756090ab287f -> a22be828984b
- Cookable on the fresh pantry .. 22 (original) -> 23 (after dedupe) -> 9 (after gap
-                                 rule) -> 68 (after enrichment); vegetarian 9 -> 3 -> 33
- Biggest staple unlocks ........ eggs 26 (38% of the cookable set), garlic 13,
-                                 chicken stock 7, lemon 6, baking powder 6
- Backend tests ................. 989 -> 1007 -> 1034 -> 1049 -> 1054 -> 1068 -> 1095 -> 1108 -> 1137 -> 1182 -> 1216 -> 1243 -> 1286 -> 1300 -> 1334 -> 1351 -> 1397 -> 1430 -> 1441 -> 1918 -> 2187
- Recipe steps .................. 1412 -> 2946 (single-step recipes 6 -> 1); snapshot sha 628eb8fa9435 ->
-                                 21f7505d4205; eval recipe_corpus hash unchanged
- Ranking weights hash .......... 32fdb421c1d2 -> 88efd6a108e6
- D1 tolerance .................. 0.010 -> 0.035;  D5 cases 18 -> 20
+ Other hashes moved 2026-12-26 . diet_groups 2b2536c5ce6c -> 6a3ac3a0c04a; avoid_groups ce4fbf73ce94 -> 620a2cce3c79;
+                                 ranking_weights 32fdb421c1d2 -> 88efd6a108e6 -> f89bd382ceaf (urgency-scaled freshness)
+ Demo pantry ................... 64 rows -> 90 rows; content c975c014058a -> f23f3314d453 -> 25a1ce931d91 (recorded equivalent: "or corn"
+                                 became "sweetcorn"); fixture file 756090ab287f -> a22be828984b
+ Cookable on the demo pantry ... 22 -> 23 (dedupe) -> 9 (gap rule) -> 68 (enrichment) -> 73 (2026-12-21: water and ice no longer
+                                 shoppable); on the author's 80-row live pantry the same change took it 6 -> 13 of 250
+ MCP tools ..................... 44 (recipe_engine 7, pantry_manager 26, user_intelligence 11)
+ Backend tests ................. ... -> 2187 -> 2671 -> 2691 -> 2697;  frontend tests 208 -> 450 -> 463 -> 473
+ Recipe steps .................. 1412 -> 2946 (single-step recipes 6 -> 1)
+ Evaluation baseline ........... D1 0.4615 -> 0.5423 -> 0.5478 (tolerance 0.010 -> 0.035); D4 0.933 as one entry (tolerance 0.07) ->
+                                 two entries at 1.000, tolerance 0; D5 18 -> 20 cases; D2 55 cases (d2_28 label corrected 2026-12-26)
+ A full evaluation run ......... about 210 provider calls, about 467,000 tokens, 1 h 46 min at 2 requests a minute (measured)
+ Overlap term (shopping list) .. "about 22%" retracted; Dec-22 4.4% did not reproduce; now pooled 3.4% (3.4% to 7.7% across runs),
+                                 median 0%, helped 35 / unchanged 41 / worse 24 (scripts/measure_overlap_effect.py)
 
 
 ---------------------------------------------------------------------
 4. OPEN ITEMS (delete when done)
 ---------------------------------------------------------------------
 
- - Re-run Dimensions 2, 4, 5 and refresh the baseline: about 205 provider calls for all
-   five (about 160 for 2, 4, 5), about 1 h 45 min at 2 requests/minute. Do NOT run it
-   while using the app on the same machine or key: shared rate limit, and manual UI use
-   changes the real pantry/user databases that Dimensions 2, 4 and 5 read or fingerprint.
-   Stop the dev server, run scripts/reset_demo_pantry.py, then run. CI needs min_rpm
-   lowered and a much longer step timeout. (The Dimension 2 labels are now re-derived.)
-   [Done 2026-12-11 via run_1797042539 + run_1797045392, entry 14.]
- - Local dev pantry is 90 rows (reset before the eval runs).
- - KNOWN_ISSUES #4 (water), #5 (wrong tags/cook times) and the first three entries unfixed.
- - Meal planner ignores the browser profile AND per-recipe ratings (KNOWN_ISSUES #6).
- - Decide whether to widen nothing else: D1 tolerance is 0.035; the provider-side model change that
-   could have moved D1 0.488 -> 0.462 is unproven.
- - Nothing deployed to Render or Vercel since these changes; CI not yet run on them (a new
-   `npm run format:check` step is in the frontend job).
- - Entry 24 uncommitted. Commit it, then restart the dev server: the new pantry columns migrate, the revised
-   shelf-life rows load, and the new MCP tools (pantry_manager now has 11) register, all on the next start.
- - KNOWN_ISSUES #8: sealed vs opened shelf lives share one default (16 rows); the fix needs a decision.
- - [Done, entry 24] The meal planner now counts expiry in the viewer's timezone.
- - [Done for photos, entry 24] A date can be set when adding groceries from a photo (the capture form has the
-   expiry editor). The manual AddPantryItemForm at the bottom of the page still has no expiry field.
- - KNOWN_ISSUES #7: a corrected pantry name is not remembered (needs a per-user alias table).
- - The HOME photo path still double-counts a re-scanned fridge (update_pantry is add-only): KNOWN_ISSUES #9. The
-   Pantry capture flow avoids it. Decide whether a Home photo should reconcile instead of add.
- - Not built: the capture flow has no live camera-per-item guided mode (it only advises "one item at a time");
-   and a renamed vision name is still not remembered for later scans (KNOWN_ISSUES #7).
+ Data and evaluation
+ - 250 ingredient lines in 123 of 250 recipes have "tbs"/"tblsp" in the raw measure and no parsed unit, so they scale and calculate as
+   bare counts ("1 Olive Oil", Chakchouka at 653 kcal per serving, "recipe used 3" on cook receipts). Fix is in the seeder
+   (recipe_parsing), then a re-seed, a new corpus hash and a baseline refresh. NOT done. (Also: "3/7 cup Water", a seven-denominator
+   fraction, in one recipe.)
+ - Dimensions 2 and 5 are not known to be clock-independent (only ever run in lunch and snack hours); freshness at dinner hours is
+   untested (the D4 cases were written for 16:00). Dimension 5 reads corpus tags for the five tag-backed restrictions: the tautology
+   Dimension 2 had (KNOWN_ISSUES #16). The product gap behind the clock bug is KNOWN_ISSUES #15 (at dinner hours an expiring
+   dessert-only ingredient matches nothing and the user is not told why).
+ - d4_13 passes now for a reason nobody has established (failed in 7 of 7 runs before, 5 of 5 passes since). Not claimed as fixed.
+ - Not bisected, by instruction: which commit moved the overlap figure from the Dec-22 4.4%.
+ - Done 2026-12-26: baseline re-recorded from one scorecard; README, EVALUATION, SCOPE, CI, eval/README updated; full-eval workflow
+   timeouts now 120/130 minutes. CI results on the latest pushes have not been looked at, and deployment to Render/Vercel was not checked.
+
+ Product (from the 2026-12-27 tester pass; none fixed unless noted)
+ - History shows only the last 14 days (days_back default) with no notice or control: older meals are unreachable.
+ - Keep can adopt an unrelated MANUAL grocery line (a hand-added line the pipeline merged into the recommendation's list), which then
+   counts in "N of M ingredients" (found by reading keep_recommendation; seen once).
+ - Half-typed input is lost on navigation and reload on Grocery and Profile; open disclosures and (after a reload) scroll position
+   do not survive; Pantry's add-item name survives navigation only (sessionStorage).
+ - "Start a new recommendation" deletes the stored completed result at once.
+ - Pantry change -> plan: two steps with different wording ("Update the shopping list", then "Update the Grocery list"); the cook
+   notice says "The shopping list is up to date" above a "changes pending" banner; a re-planned day comes back unlocked.
+ - Links not built: grocery line -> recipe (needed_for holds names, not ids; about a day) . Done: plan day, History, expiring item
+   "Recipes that use it", kept card and recommendation grocery section -> Grocery page.
+ - Fixed 2026-12-27 (entries 79 to 81): zero quantities on scaled recipes; recipes-that-use-it under expiring items; double cook from
+   the recipe page; ingredients_used recorded.
+
+ KNOWN_ISSUES status
+ - Resolved: #1 (superseded), #4 and #11 (water), #5 tags half, #6 (ratings; the browser profile still reaches the planner only as
+   request fields), #10, #12, #13, #14. Open: #2, #3 (WebSocket origin), #5 cook-time half, #7 (partly resolved), #8, #9, #15 to #19.
 
 
 ---------------------------------------------------------------------
@@ -1444,16 +1455,28 @@ Last updated: 2026-12-14 (entries 1-38).
  - Limits: the by-ingredients endpoint returns only its first 20 recipes, so the overflow count is true but the rest cannot be reached from here (that would need a change to the endpoint). A corpus recipe name has a
    leading space (" Bubble & Squeak"), an existing data oddity, not touched. Backend 2691, frontend 463, ruff, mypy --strict, npm run check (from a clean dist) clean. Not committed.
 
+81. COOK PATH: NO DOUBLE COOK FROM THE RECIPE PAGE; ingredients_used RECORDED (2026-12-27)
+ - Found by the cross-feature tester pass (scratch DBs, real browser): cooking from /recipe/:id and reloading offered the form again; a second press logged a second meal AND deducted again (confirmed via API with two keys:
+   tomatoes 1->0, onion 2->1; the same key replayed). Cause: the page minted its idempotency key per visit. ingredients_used was NULL for every cook from the app (no path sends it; the server stored it as received).
+ - Fix 1 (frontend only, matches Home): lib/recipeCook.ts keeps one entry per recipe in localStorage (stable key made on first visit + the receipt, 24 h). A reload sends the same key and shows the meal as logged; "Cook it again"
+   starts a new cook on purpose. Fix 2 (cook.py): _deduct_pantry split into _plan_deduction (read-only, before log_meal) and _apply_deduction; the meal is logged with ingredients_used = the recipe's own names of every line with a
+   pantry row (even where no quantity could be taken off); caller list stored as sent; None = plan could not be made, [] = nothing matched. log_meal still precedes any write. An old test that pinned log_meal as call 2 now asserts "no write before it".
+ - Verified in the browser: one cook = one meal, one deduction; after reload receipt shown, no Cook button, key unchanged; same-key retry replays; with the receipt deleted the form returns and Cook says "(already logged earlier)", still one
+   meal; only "Cook it again" cooks again. Grocery kept-card and Home cooks unchanged (one meal each, receipts persist, replay under their own keys). Backend 2697, frontend 473, ruff, mypy --strict, npm run check clean. Old rows stay NULL
+   (no backfill). Not committed.
+
 ---------------------------------------------------------------------
 5. WHAT THE RECORDED EVALUATION SCORES DESCRIBE
 ---------------------------------------------------------------------
 
- All five describe the CURRENT system (corpus 98dc361f9ff2, gap rule, 90-row pantry) since the
- 2026-12-11 full re-baseline (entry 14), plus rating feedback for D5 (entry 18).
- D1 0.542, D2 1.000, D3 1.000, D4 0.933, D5 1.000 (20 cases).
- D1 from run_1797135131 (prompt a96e7508167c), D2/3 from run_1797042539, D4 from run_1797045392, D5 from run_1797091245. Each baseline entry
- carries measured_in (run, corpus, fixture, rows). D2 and D4 predate the rating term (it adds 0
- without ratings). Older scores in EVALUATION.md section 3 are history only.
+ All of them come from ONE scorecard, run_1798341095 (2026-12-26, commit c18b625, clean tree, clock pinned to 16:00 via
+ MEALSIGHT_NOW, no unmeasured cases), and describe the CURRENT system: corpus 42f091e503d0, gap rule, 90-row demo pantry
+ (content 25a1ce931d91), water and ice assumed available, tags from the enforcement lexicon, urgency-scaled freshness.
+ D1 0.5478 (known failing, tolerance 0.035), D2 1.000 (55), D3 1.000 (32), D4 mechanics 1.000 (15, tolerance 0), D4 outcome 1.000
+ (15, tolerance 0), D5 1.000 (20). Scores and all provenance hashes were recorded together in one --update; no threshold changed.
+ Each baseline entry carries measured_in; the baseline also carries 7 notes (clock, D4 history, d4_13, d4_06 rule change,
+ dinner hours, D2 and D5 clock-dependence, unmeasured cases) that every compare report prints. Scores in EVALUATION.md sections 3
+ and 3a are history only. Not covered: dinner-hour behaviour, and whether D2 and D5 depend on the clock.
 
 
 ---------------------------------------------------------------------
@@ -1465,3 +1488,10 @@ Last updated: 2026-12-14 (entries 1-38).
    (reset_synonym_cache, reset_shelf_life_cache) or later tests read empty tables.
  - A .ts and a .tsx with the same stem in one folder resolve to the .ts import.
  - Docker host port 8000 can collide with a running dev server; use another port.
+ - Provider limit: 2 requests/min, 40,000 tokens/min: about 30 s per model call, so a text recommendation takes about 60 s back
+   to back (33 s from an idle limiter) and the full evaluation 1 h 46 min. The eval pins the clock to 16:00 (MEALSIGHT_NOW,
+   eval/clock.py), so a score no longer depends on the hour it ran.
+ - A provider failure after retries is an UNMEASURED case in D2, D4 and D5 (left out of the score; more than 2 fails the
+   dimension); D1 still scores it as zero.
+ - When testing or running the eval, work on scratch copies of the three databases with the *_DB_PATH variables; check
+   `git stash list` after any stash (one stray stash once hid every uncommitted change until popped).

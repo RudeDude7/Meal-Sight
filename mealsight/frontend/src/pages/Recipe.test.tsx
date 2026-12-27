@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { ApiError } from '@/api/client'
 import { Recipe } from '@/pages/Recipe'
+import type { CookResponse } from '@/types/cook'
 import type { ScaledRecipeResponse } from '@/types/recipe'
 
 ;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
@@ -14,14 +15,28 @@ const getScaledRecipe = vi.fn()
 vi.mock('@/api/recipes', () => ({
   getScaledRecipe: (...args: unknown[]) => getScaledRecipe(...args),
 }))
+const RECEIPT = { meal: { id: 12 }, deducted: [], skipped: [] } as unknown as CookResponse
 vi.mock('@/components/recommend/result/CookThis', () => ({
-  CookThis: (props: { recipeId: string; defaultServings: number; idempotencyKey?: string }) => (
+  CookThis: (props: {
+    recipeId: string
+    defaultServings: number
+    idempotencyKey?: string
+    cooked?: unknown
+    onCooked?: (r: unknown) => void
+  }) => (
     <div
       data-testid="cook-this"
       data-servings={props.defaultServings}
       data-key={props.idempotencyKey}
     >
       Cook {props.recipeId}
+      {props.cooked ? (
+        <span data-testid="receipt">Logged</span>
+      ) : (
+        <button type="button" data-testid="mock-cook" onClick={() => props.onCooked?.(RECEIPT)}>
+          Cook This
+        </button>
+      )}
     </div>
   ),
 }))
@@ -95,6 +110,7 @@ const button = (page: HTMLElement, label: string) =>
 beforeEach(() => {
   getScaledRecipe.mockReset()
   search = ''
+  localStorage.clear()
 })
 afterEach(() => {
   if (root) act(() => root?.unmount())
@@ -182,5 +198,58 @@ describe('the recipe page', () => {
     getScaledRecipe.mockResolvedValue(data(4))
     await act(async () => button(page, 'Try again')?.click())
     expect(page.querySelector('h1')?.textContent).toBe('Pierogi')
+  })
+
+  describe('cooking from the page, then reloading', () => {
+    const open_ = async (path = '/recipe/53019') => {
+      getScaledRecipe.mockImplementation(() => Promise.resolve(data(4)))
+      return open(path)
+    }
+    const reload = async (path = '/recipe/53019') => {
+      act(() => root?.unmount())
+      host?.remove()
+      return open_(path)
+    }
+    const keyOf = (page: HTMLElement) =>
+      page.querySelector('[data-testid="cook-this"]')?.getAttribute('data-key')
+
+    it('sends the same key after a reload when nothing was cooked, so a retry is a replay', async () => {
+      const first = await open_()
+      const key = keyOf(first)
+      expect(key).toMatch(/^recipe-page:53019:/)
+      expect(keyOf(await reload())).toBe(key)
+    })
+
+    it('shows the meal as logged after a reload instead of offering the cook again', async () => {
+      const page = await open_()
+      await act(async () => page.querySelector<HTMLElement>('[data-testid="mock-cook"]')?.click())
+      expect(page.querySelector('[data-testid="receipt"]')).not.toBeNull()
+
+      const reloaded = await reload()
+      expect(reloaded.querySelector('[data-testid="receipt"]')).not.toBeNull()
+      expect(reloaded.querySelector('[data-testid="mock-cook"]')).toBeNull() // nothing to press twice
+      expect(button(reloaded, 'Cook it again')).toBeDefined()
+    })
+
+    it('starts a new cook only when asked, with a new key that also survives a reload', async () => {
+      const page = await open_()
+      const first = keyOf(page)
+      await act(async () => page.querySelector<HTMLElement>('[data-testid="mock-cook"]')?.click())
+      const reloaded = await reload()
+
+      await act(async () => button(reloaded, 'Cook it again')?.click())
+      const second = keyOf(reloaded)
+      expect(second).not.toBe(first)
+      expect(reloaded.querySelector('[data-testid="mock-cook"]')).not.toBeNull()
+      expect(keyOf(await reload())).toBe(second)
+    })
+
+    it("does not carry one recipe's cook onto another", async () => {
+      const page = await open_()
+      await act(async () => page.querySelector<HTMLElement>('[data-testid="mock-cook"]')?.click())
+      const other = await reload('/recipe/99999')
+      expect(other.querySelector('[data-testid="receipt"]')).toBeNull()
+      expect(keyOf(other)).toMatch(/^recipe-page:99999:/)
+    })
   })
 })

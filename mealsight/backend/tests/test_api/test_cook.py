@@ -132,7 +132,12 @@ async def test_cook_logs_meal_and_deducts_pantry() -> None:
     }
     assert any(s["reason"] == "quantity_unknown" for s in body["skipped"]) is False
     assert manager.calls[0] == ("recipe_engine", "get_recipe", {"recipe_id": "recipe-1"})
-    assert manager.calls[1] == ("user_intelligence", "log_meal", manager.calls[1][2])
+    # The meal is logged before anything is taken off the pantry; what comes first is only reading (the
+    # plan of what the cook uses, which the meal record carries).
+    names = [(server, tool) for server, tool, _ in manager.calls]
+    assert names.index(("user_intelligence", "log_meal")) < names.index(("pantry_manager", "remove_items"))
+    reads = {"get_recipe", "get_pantry", "match_ingredients", "get_user_profile"}
+    assert {tool for _, tool in names[: names.index(("user_intelligence", "log_meal"))]} <= reads
 
 
 async def test_repeat_call_with_same_idempotency_key_does_not_double_deduct() -> None:
@@ -301,3 +306,74 @@ async def test_a_hundred_servings_made_is_the_largest_accepted() -> None:
     async with running_client(manager) as (client, _manager):
         response = await client.post("/api/cook", json={"recipe_id": "recipe-1", "servings_made": 100})
     assert response.status_code == 200
+
+
+def _logged_ingredients(manager: FakeManager) -> object:
+    (args,) = [call[2] for call in manager.calls if call[1] == "log_meal"]
+    return args["ingredients_used"]
+
+
+async def test_the_meal_records_which_ingredients_the_cook_used_from_the_pantry() -> None:
+    """It was stored NULL for every cook that did not send it, which is every cook the app makes."""
+    manager = _base_manager()
+    async with running_client(manager) as (client, _manager):
+        response = await client.post("/api/cook", json={"recipe_id": "recipe-1", "servings_made": 2})
+    assert response.status_code == 200
+    # The recipe's own names for the lines that are in the pantry: the two the match found. A line with no
+    # pantry row (Chili Oil) is not "used from the pantry".
+    assert _logged_ingredients(manager) == ["Udon Noodles", "Soy Sauce"]
+
+
+async def test_a_line_whose_quantity_cannot_be_taken_off_is_still_recorded_as_used() -> None:
+    manager = _base_manager()
+    manager._responses[("recipe_engine", "match_ingredients")] = ToolCallResult(
+        success=True,
+        data={**MATCH_DATA, "matched_items": [*MATCH_DATA["matched_items"], {"name": "Mystery Spice"}]},
+    )
+    async with running_client(manager) as (client, _manager):
+        response = await client.post("/api/cook", json={"recipe_id": "recipe-1", "servings_made": 2})
+    body = response.json()
+    assert any(s["name"] == "Mystery Spice" and s["reason"] == "quantity_unknown" for s in body["skipped"])
+    assert "Mystery Spice" in _logged_ingredients(manager)  # type: ignore[operator]
+
+
+async def test_a_list_the_caller_sends_is_stored_as_sent() -> None:
+    manager = _base_manager()
+    async with running_client(manager) as (client, _manager):
+        await client.post(
+            "/api/cook",
+            json={"recipe_id": "recipe-1", "servings_made": 2, "ingredients_used": ["udon noodles"]},
+        )
+    assert _logged_ingredients(manager) == ["udon noodles"]
+
+
+async def test_when_the_plan_cannot_be_made_the_meal_is_still_logged_with_the_field_unknown() -> None:
+    """None means "could not be worked out", never "nothing was used"; the failure is still reported."""
+    manager = _base_manager()
+    manager._responses[("pantry_manager", "get_pantry")] = ToolCallResult(success=False, error="down")
+    async with running_client(manager) as (client, _manager):
+        response = await client.post("/api/cook", json={"recipe_id": "recipe-1", "servings_made": 2})
+    body = response.json()
+    assert response.status_code == 200 and body["meal"]["id"] == 42
+    assert body["pantry_deduction_error"] is not None
+    assert _logged_ingredients(manager) is None
+
+
+async def test_when_nothing_matched_the_record_says_nothing_not_unknown() -> None:
+    manager = _base_manager()
+    manager._responses[("recipe_engine", "match_ingredients")] = ToolCallResult(
+        success=True, data={**MATCH_DATA, "matched_items": []}
+    )
+    async with running_client(manager) as (client, _manager):
+        await client.post("/api/cook", json={"recipe_id": "recipe-1", "servings_made": 2})
+    assert _logged_ingredients(manager) == []
+
+
+async def test_a_replay_does_not_log_or_plan_a_second_time() -> None:
+    manager = _base_manager()
+    payload = {"recipe_id": "recipe-1", "servings_made": 2, "idempotency_key": "k"}
+    async with running_client(manager) as (client, _manager):
+        await client.post("/api/cook", json=payload)
+        await client.post("/api/cook", json=payload)
+    assert sum(1 for c in manager.calls if c[1] == "log_meal") == 1
+    assert sum(1 for c in manager.calls if c[1] == "get_pantry") == 1

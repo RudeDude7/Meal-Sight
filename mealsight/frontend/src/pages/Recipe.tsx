@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useState } from 'react'
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom'
 
 import { ApiError } from '@/api/client'
@@ -8,7 +8,7 @@ import { PageLoading } from '@/components/common/PageLoading'
 import { Button } from '@/components/primitives/Button'
 import { RecreatedRecipe } from '@/components/recipe/RecreatedRecipe'
 import { CookThis } from '@/components/recommend/result/CookThis'
-import type { CookResponse } from '@/types/cook'
+import { cookEntryFor, rememberReceipt, startAnotherCook, type CookEntry } from '@/lib/recipeCook'
 import type { ScaledRecipeResponse } from '@/types/recipe'
 
 const MIN_SERVINGS = 1
@@ -27,11 +27,6 @@ function servingsFromQuery(raw: string | null): number | null {
   return value >= MIN_SERVINGS && value <= MAX_SERVINGS ? value : null
 }
 
-const newVisitId = (): string =>
-  typeof crypto !== 'undefined' && 'randomUUID' in crypto
-    ? crypto.randomUUID()
-    : `visit-${Date.now()}-${Math.random().toString(16).slice(2)}`
-
 /**
  * One recipe on its own page, at /recipe/:recipeId: the recipe as the recipe database holds it, scaled to a serving
  * count, with the cook action. It knows nothing about the pantry (what you have and what you lack is a recommendation's
@@ -46,8 +41,9 @@ export function Recipe() {
   const [load, setLoad] = useState<LoadState>({ status: 'loading' })
   const [refreshing, setRefreshing] = useState(false)
   const [attempt, setAttempt] = useState(0)
-  const [cooked, setCooked] = useState<CookResponse | undefined>(undefined)
-  const visitId = useRef(newVisitId())
+  // The cook lives with the recipe, not with this visit: its key and its receipt are kept in this browser, so a
+  // reload sends the same key (a repeat is a replay, never a second meal) and shows the meal as logged.
+  const [cook, setCook] = useState<CookEntry>(() => cookEntryFor(recipeId))
 
   useEffect(() => {
     const controller = new AbortController()
@@ -70,11 +66,10 @@ export function Recipe() {
     return () => controller.abort()
   }, [recipeId, servings, attempt])
 
-  // A different recipe is a fresh visit: nothing cooked from the last one carries over.
+  // A different recipe has its own cook.
   useEffect(() => {
     setLoad({ status: 'loading' })
-    setCooked(undefined)
-    visitId.current = newVisitId()
+    setCook(cookEntryFor(recipeId))
   }, [recipeId])
 
   const canGoBack = typeof window !== 'undefined' && (window.history.state?.idx ?? 0) > 0
@@ -174,16 +169,23 @@ export function Recipe() {
 
       <div data-testid="recipe-cook">
         <CookThis
-          // The form's own serving count starts from this page's; it is rebuilt when that changes, unless a cook
-          // has been logged (its receipt stays).
-          key={cooked ? 'cooked' : `servings-${target}`}
+          // The form's own serving count starts from this page's; it is rebuilt when that changes, unless a
+          // cook has been logged (its receipt stays).
+          key={cook.receipt ? 'cooked' : `servings-${target}`}
           recipeId={recipeId}
           defaultServings={target}
           cuisine={data.recipe.cuisine}
-          idempotencyKey={`recipe-page:${recipeId}:${visitId.current}`}
-          cooked={cooked}
-          onCooked={(response) => setCooked(response)}
+          idempotencyKey={cook.key}
+          cooked={cook.receipt}
+          onCooked={(response) => setCook(rememberReceipt(recipeId, cook, response))}
         />
+        {cook.receipt && (
+          <div className="mt-2">
+            <Button variant="ghost" onClick={() => setCook(startAnotherCook(recipeId))}>
+              Cook it again
+            </Button>
+          </div>
+        )}
       </div>
     </section>
   )

@@ -216,3 +216,41 @@ imports nothing from `mealsight.matching` except the cuisine table. A term added
 when the lexicon learns a new ingredient, add it here too, by hand, after thinking about it separately.
 
 The tag-presence violation (`missing required dietary tag`) was removed. A clean recipe that lacks a tag is not a harm.
+
+## The clock, the Dimension 4 split, unmeasured cases, and the re-recorded baseline (2026-12-26)
+
+(The Dimension 2 change of the same day is the entry above. The standing record is `docs/EVALUATION.md` sections 2 and 3b.)
+
+**The clock is pinned.** The pipeline reads the time of day (`get_context_signals`) and derives a meal type, and the meal type decides
+which recipes are searched: 15:00-16:59 "snack" includes desserts, 17:00-20:59 "dinner" is main and side dishes only. Dimension 4's
+cases were written for the snack window, so identical code scored 15/15 for a run that started at 16:20 and 12/15 for one that started
+at 18:01 (d4_02, d4_06, d4_13; a trace of those three cases, 12 of 12 attempts, showed the same ranking and prompt before the model call
+every time). `eval/clock.py` holds `PINNED_NOW` (2026-12-26T16:00:00) and the eval's own view of what a snack-hour request may see
+(`SNACK_MEAL_TYPES`, not imported from the search code); `eval.runner` sets `MEALSIGHT_NOW` for every dimension, and the scorecard
+records `eval_clock`. `MEALSIGHT_NOW` is a seam in `get_context_signals` that does nothing unless set. Dimension 5's aligned-set
+computation uses the same meal-type view. **Not measured:** freshness at dinner hours, and whether Dimensions 2 and 5 depend on the
+clock (both have only run in lunch and snack hours).
+
+**Dimension 4 is two scorecard entries over the same 15 cases.** `dimension4_freshness_mechanics` (threshold 1.0, tolerance 0) runs the
+real pipeline with the extraction and reasoning provider calls replaced by stubs, so nothing in it is stochastic; it checks the
+expiring and waste lists, every freshness flag and the ranking order. `dimension4_freshness_prioritization` (name kept; threshold 0.80,
+tolerance 0) is the end-to-end outcome with the real model. `python -m eval dimension4` runs both; `dimension4_mechanics` and
+`dimension4_outcome` run either alone.
+
+**The eval's freshness rule is rewritten from intent** (`eval/analysis.py`, nothing imported from `mealsight.matching`): expired food
+earns nothing; urgency is (4 - days left) / 4 for 0 to 3 days; the credit is 0.15 x min(1, sum of urgencies). It replaces a flat +0.15
+and a "two days past is still usable" rule. d4_06 (thyme at -2 days) now expects `no_opportunity` (`cases4.py` `CORRECTIONS`, the
+original kept). Items inside the grace window are still reported as expiring and still matched; they earn no credit.
+
+**A case that ends in a provider error is unmeasured, not failed** (Dimensions 2, 4, 5; `eval/circuit.py`, `lost_a_call`). It is left
+out of the score and listed under `unmeasured_cases`; more than 2 in a dimension and the dimension fails (`run_valid` false, a baseline
+invariant). Before this a Mistral 429 on d4_01's extraction call scored as a freshness failure (the 0.933 in one pinned repeat).
+Dimension 1 still scores a failed call as zero.
+
+**The baseline was re-recorded from one scorecard**, `run_1798341095` (commit `c18b625`, clean tree, clock pinned, no unmeasured cases):
+D1 0.5478 (known failing, inside 0.035), D2 1.000 (55), D3 1.000 (32), D4 mechanics 1.000, D4 outcome 1.000 (15), D5 1.000 (20); 466,559
+tokens, 1 h 46 min. Scores and the four moved provenance hashes (`diet_groups`, `avoid_groups`, `ranking_weights`, `recipe_corpus`) were
+recorded together in one `--update`; no threshold changed. The Dimension 4 outcome tolerance went from 0.07 to 0. The baseline now has a
+top-level `notes` list that every report prints (the clock, Dimension 4's history, d4_13, the d4_06 rule change, dinner hours,
+Dimensions 2 and 5, unmeasured cases). d4_13 failed in all 7 recorded runs from 2026-11-06 to 2026-12-11 and in a dinner-hour re-run,
+and passed in all 5 since; the cause of the change is not established. Pinned Dimension 4 outcome repeats before it: 1.000, 0.933, 1.000.

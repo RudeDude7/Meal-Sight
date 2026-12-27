@@ -9,11 +9,11 @@
 
 A meal recommender: send a photo of your fridge, a voice memo or text, and it suggests something you can cook with what you have. It is a single-user portfolio project built on free-tier APIs, with a five-dimension evaluation suite.
 
-> **Status:** four of the five evaluation dimensions pass. Dimension 1 (ingredient recognition from photos) fails at 0.542 against its 0.60 threshold, so the suite reports **FAIL overall**. The benchmarked vision model was retired by the provider mid-project and the medium tier became unavailable on the free plan. The threshold was kept, not lowered to match. See [Evaluation](#evaluation).
+> **Status:** four of the five evaluation dimensions pass. Dimension 1 (ingredient recognition from photos) fails at 0.548 against its 0.60 threshold, so the suite reports **FAIL overall**. The benchmarked vision model was retired by the provider mid-project and the medium tier became unavailable on the free plan. The threshold was kept, not lowered to match. See [Evaluation](#evaluation).
 
 ![MealSight running a photo recommendation: pipeline steps and the live feed, ending in the recommended recipe](mealsight/docs/media/demo-recommendation.gif)
 
-*A real run of the UI against a local backend (photo of a fridge plus "What can I cook for dinner tonight? Something light."). The run took 61 s because the free tier allows one model request every 30 s; this clip is 30 s because the waiting is cut and sped up. The clock in the corner shows real elapsed time.*
+*A real run of the UI against a local backend (photo of a fridge plus "What can I cook for dinner tonight? Something light."). The run took 61 s because the free tier allows one model request every 30 s (this one started from an idle limiter; back to back it is slower, see Operating characteristics); this clip is 30 s because the waiting is cut and sped up. The clock in the corner shows real elapsed time.*
 
 ## What it does
 
@@ -47,10 +47,10 @@ flowchart TB
         direction LR
         N1["validate_input"] --> N2["perceive<br/>vision / audio / text"] --> N3["merge"] --> N4["update_pantry"] --> N5["get_context"] --> N6["search_recipes"] --> N7["match_rank"] --> N8["reason"] --> N9["generate_output"] --> N10["record_outcome"] --> N11["present"]
     end
-    subgraph MCP["3 MCP servers over stdio: 26 tools"]
+    subgraph MCP["3 MCP servers over stdio: 44 tools"]
         direction LR
         RE["recipe_engine: 7 tools"]
-        PM["pantry_manager: 8 tools"]
+        PM["pantry_manager: 26 tools"]
         UIN["user_intelligence: 11 tools"]
     end
     subgraph DB["3 SQLite databases"]
@@ -100,19 +100,28 @@ Nearly all of the 64 seconds is rate-limit waiting (in an earlier run of the sam
 
 ## Evaluation
 
-Five dimensions, 152 cases. Thresholds were fixed before each dimension's first run and never changed. Expected answers were derived by hand before running the system (later corrections are dated and documented). Dimensions 4 and 5 run on throwaway databases, with the real ones hashed before and after.
+Five dimensions, 152 cases (Dimension 4 is reported as two entries over the same 15 cases, one of them with no model call). Thresholds were fixed before each dimension's first run and never changed. Expected answers were derived by hand before running the system (later corrections are dated and documented). Dimensions 4 and 5 run on throwaway databases, with the real ones hashed before and after. Every run is pinned to 16:00, because the pipeline reads the clock (below).
 
 | # | Dimension | Cases | Score | Threshold | Result |
 |---|---|---|---|---|---|
-| 1 | Ingredient recognition from photos | 30 | 0.542 (F1) | 0.60 | **FAIL** |
-| 2 | Constraint satisfaction | 55 | 1.000 | 1.00 hard, 0.50 soft | PASS |
+| 1 | Ingredient recognition from photos | 30 | 0.548 (F1) | 0.60 | **FAIL** (known; inside its tolerance) |
+| 2 | Constraint satisfaction, verified by ingredient | 55 | 1.000 | 1.00 hard, 0.50 soft | PASS |
 | 3 | Match accuracy (no model calls) | 32 | 1.000 | 1.00 | PASS |
-| 4 | Freshness prioritization | 15 | 0.933 | 0.80 | PASS |
+| 4 | Freshness prioritization: mechanics (no model calls) | 15 | 1.000 | 1.00 | PASS |
+| 4 | Freshness prioritization: end-to-end outcome | 15 | 1.000 | 0.80 | PASS |
 | 5 | Personalization | 20 | 1.000 | 0.80 | PASS |
+
+Backend 2,671 tests, frontend 450.
 
 **Why Dimension 1 fails.** The 0.60 threshold was set against `mistral-medium-2505` (mean F1 0.64). Mistral retired that model and the medium tier is unavailable on this account's free plan. The best reachable replacement, `ministral-8b-2512`, scores about 0.49 to 0.55 depending on the scorer, and a prompt comparison showed the gap is the model tier, not the wording. Caveats, including that Dimension 2 was re-baselined after its first run (20/30), are in [docs/EVALUATION.md](mealsight/docs/EVALUATION.md).
 
-**What these numbers describe.** All five dimensions were re-measured on 2026-12-11 against the current system: the deduplicated recipe corpus, the one-third missing-ingredient gap rule and the 90-row demo pantry. Dimension 1 moved from 0.488 to 0.462 with nothing it reads having changed (same photos, prompt, model and synonym table), which is model variance larger than the earlier runs showed. On 2026-12-12 Dimension 1 alone was re-baselined to 0.542 after a prompt change (vision prompt `29437d278060` to `a96e7508167c`: name the food, not the brand) and matching changes found by testing a real fridge photo; the two were measured together, not separately. Dimension 4 needed three of its own test cases corrected, because the gap rule had changed the situations they were built around. Details and the exact hashes: [docs/EVALUATION.md](mealsight/docs/EVALUATION.md) sections 3a and 6.
+**What these numbers describe.** One scorecard, `run_1798341095` (2026-12-26, commit `c18b625`, clean tree, clock pinned, no unmeasured cases). The baseline's scores and all its provenance hashes were recorded together from it, never the hashes alone. It supersedes the measurements of 2026-12-11 and 2026-12-12, and three things the suite got wrong about itself were fixed in the same pass, each of which changes what a 1.000 means:
+
+- **Dimension 2 was a tautology for five restrictions.** For vegetarian, vegan, dairy-free, gluten-free and nut-free it verified recommendations against the same corpus tags the filter used, so it would have scored 1.000 with every tag wrong. It now verifies by ingredient with its own word list, deliberately not imported from the matcher. On the old corpus that check flags 45 tag/ingredient contradictions across 36 recipes; the old check flagged none. The two word lists are structurally independent, but both were written in one session. They agree on every tagged recipe, which also means neither knows what the author didn't think of. **Dimension 5 reads the same tags for the same five restrictions and has the same weakness; it is not yet fixed.**
+- **The score depended on the hour.** `get_context_signals` read the wall clock and derived a meal type: 15:00 to 16:59 is "snack" and includes desserts, 17:00 onward is "dinner" and excludes them. Dimension 4 scored 15/15 at 16:20 and 12/15 at 18:01 on identical code, and CI fires at arbitrary times, so the suite was never reproducible. It is now pinned to 16:00 with `MEALSIGHT_NOW`, a deliberate testability seam that does nothing unless set. **Freshness at dinner hours is therefore untested** (the cases were written for the snack window), and **Dimensions 2 and 5 are not established as clock-independent**: both have only ever run in snack hours.
+- **A provider failure was scored as a system failure.** A Mistral 429 on one extraction call became a freshness failure. A case that ends in a provider error after its retries is now **unmeasured**: left out of the score and counted, and a dimension with more than two of them fails outright.
+
+Dimension 4 is two entries because one mixed a check that can be exact (the expiring and waste lists, every freshness flag and the ranking, with the model calls stubbed) with one that depends on a model. Dimension 1 moved from 0.5423 to 0.5478 with nothing it reads changed (same photos, prompt, model and synonym table), which is the model variance the earlier runs showed. Method, history and the exact hashes: [docs/EVALUATION.md](mealsight/docs/EVALUATION.md) sections 2 and 3b.
 
 CI gates on **regression** against a committed baseline, not on the overall verdict, which would be permanently red. A dimension below its recorded level, or a broken safety invariant, fails. Dimension 3 runs on every pull request ([docs/CI.md](mealsight/docs/CI.md)).
 
@@ -127,6 +136,10 @@ Each passed its unit tests: the code was correct and was never called correctly,
 | Untagged restrictions were dead filters (12 of 17) | Dimension 2 audit | Requests like peanut-free matched zero recipes and were refused, not protected |
 | Saved profile restrictions ignored entirely | Dimension 5 | A vegetarian profile was served salmon; a saved nut allergy would have been dropped too |
 | Cuisine learning dead in production (case mismatch: `Italian` looked up as `italian`) | Dimension 5 | Learned cuisine preferences never changed a ranking outside tests |
+| Dimension 2 verified dietary tags against the tags the filter used | Review of the check | It would have scored 1.000 with every tag wrong; on the old corpus the ingredient check flags 45 contradictions across 36 recipes |
+| 45 dietary tags contradicted their own ingredients (gluten-free on Lasagne, nut-free on a recipe with hazelnuts) | Dimension 2, once it checked ingredients | A user relying on a tag could be served a recipe that broke the restriction |
+| The freshness bonus paid full credit for expired food | Dimension 4 | 28 recipes on the live pantry earned it for that reason alone |
+| The suite scored differently by hour (15/15 at 16:20, 12/15 at 18:01) | Dimension 4 | Not reproducible; CI fires at arbitrary times |
 | Nutrition about 4x too high (scaled after dividing by servings) | Evaluation work | Per-serving figures roughly four times too high |
 | Reasoning made unsupported claims in 7 of 10 runs | Manual faithfulness check ([VISION_FINDINGS §7](mealsight/docs/VISION_FINDINGS.md)) | Pantry items attributed to recipes that lack them ("uses chicken"; it has none) |
 | MCP subprocesses did not inherit the environment | First clean-checkout CI run | Servers fail to start when keys come from real environment variables (CI, Docker); a local `.env` hid it |
@@ -143,17 +156,19 @@ Each passed its unit tests: the code was correct and was never called correctly,
 
 ## Operating characteristics
 
-- **About 64 seconds per photo recommendation** (three real WebSocket runs: 62 to 64 s), nearly all of it rate-limit waiting. Mistral cut its free tier mid-project: `ministral-8b-2512` now allows **2 requests and 40,000 tokens per minute**, measured from live response headers (it was 3.13 requests per second and 625,000 tokens per minute at the start). Text-only takes about 33 s. That is a demo, not an interactive tool; a paid tier removes the wait. Re-verify with `python -m eval.preflight` rather than trusting numbers written here.
+- **About 62 to 64 seconds per photo recommendation from an idle limiter, and slower back to back.** Three real WebSocket runs took 62 to 64 s, but each started with a full token bucket, so the first model calls did not wait: a first-run number, not a steady state. At steady state each model call waits about 30 s (the limit is 2 requests a minute, 0.033 a second): the evaluation's 105 text requests (two model calls each) averaged 59 to 60 s, and its photos (one vision call each) 29 s. A photo recommendation makes three calls, so back to back it should take about 90 s (derived from those figures, not timed end to end). Text-only took about 33 s from an idle limiter and about 60 s back to back. **The cost is the provider's limit, not compute**: Mistral cut its free tier mid-project to **2 requests and 40,000 tokens per minute**, measured from live response headers (it was 3.13 requests per second and 625,000 tokens per minute at the start). That is a demo, not an interactive tool; a paid tier removes the wait. Re-verify with `python -m eval.preflight` rather than trusting numbers written here.
 - **The UI never goes silent for long.** Provider-calling stages send a progress line every 2.5 s, a countdown while queued behind the limiter. The longest gap in the trace was 2.51 s.
-- **Cost:** a full evaluation run is about 426,000 tokens, roughly 4 cents against a $10 monthly allowance (the account's figure) with pay-as-you-go disabled, so the project cannot incur charges. Throughput, not tokens, is the constraint.
+- **Cost:** a full evaluation run is about 467,000 tokens (466,559 in the recorded run), roughly 5 cents at the rate the earlier 426,000-token figure used, against a $10 monthly allowance (the account's figure) with pay-as-you-go disabled, so the project cannot incur charges. Throughput, not tokens, is the constraint: a full run took 1 h 46 min.
 
 ## Limitations and known gaps
 
 - Single user by design: no authentication. Taste preferences (restrictions, dislikes, household size, cook time, protein, favourite cuisines) are kept per browser in localStorage and sent with each request; the pantry, meal history, grocery list and the rated-meal cuisine scores are one shared set on the server.
-- The demo pantry is one pantry: 68 of 250 recipes are cookable from it (photo items, spices, and a hand-added section of kitchen basics), so passes speak to this pantry only.
+- The demo pantry is one pantry: 73 of 250 recipes are cookable from it (photo items, spices, and a hand-added section of kitchen basics), so passes speak to this pantry only. That count was 68 before water and ice stopped being treated as shoppable ingredients; on the author's live 80-row pantry the same change took cookable recipes from 6 to 13 of 250.
 - Dimension 1 fails and will until a stronger vision model is reachable.
 - The full evaluation cannot complete on the current rate limit, so it is manual-only (`eval-full.yml`). Dimension 3 still gates every PR.
-- The reasoning step can override a correct freshness ranking (`d4_13` fails in every run).
+- `d4_13`, the case where the reasoning step once overrode a correct freshness ranking, failed in all 7 recorded runs from 2026-11-06 to 2026-12-11 and in a 2026-12-26 dinner-hour re-run, and has passed in all 5 runs since. The cause of the change is not established.
+- Freshness at dinner hours is untested, and at dinner hours an expiring ingredient whose only recipes are desserts is flagged and then matched to nothing (the search drops desserts at 17:00); the user is not told why. Dimension 5 reads corpus tags for five restrictions (the tautology Dimension 2 had), and Dimensions 2 and 5 are not established as clock-independent.
+- The meal planner's ingredient-overlap term reduces the number of distinct ingredients to buy by 3.4% pooled (3.4% to 7.7% across the pantry states and histories tried), and its median effect is 0%: the typical plan sees no change. It helped in 35 of 100 scenarios, changed nothing in 41 and made the plan worse in 24 (`scripts/measure_overlap_effect.py`). The earlier "about 22%" is retracted.
 - `cooking_skill` and `budget_sensitivity` have no code effect; they reach the model only as prompt text.
 - Nutritional restrictions are disclosed, not enforced. Halal and kosher are partial: slaughter and certification cannot be verified.
 - More in [docs/KNOWN_ISSUES.md](mealsight/docs/KNOWN_ISSUES.md).
@@ -206,14 +221,14 @@ cd ../frontend && npm run typecheck && npm run lint && npm run build
 cd mealsight/backend
 PYTHONPATH=. uv run python -m eval dimension3     # free, under a second; needs the three env vars set, placeholders are fine
 PYTHONPATH=. uv run python -m eval.preflight      # one call per provider; prints the live rate limits
-PYTHONPATH=. uv run python -m eval                # all five: real API calls, about an hour at the current rate limit
+PYTHONPATH=. uv run python -m eval                # all five: real API calls, about 1 h 45 min at the current rate limit (measured)
 ```
 
 Scorecards land in `backend/eval/results/`; compare one with the baseline via `python -m eval.compare <scorecard>`.
 
 ## Tech stack
 
-Python 3.11, FastAPI, LangGraph, FastMCP, SQLite (aiosqlite), Pydantic; React 18, TypeScript, Vite, Tailwind; Mistral, Groq, OpenWeatherMap, TheMealDB (recipe corpus); uv, ruff, mypy `--strict`, pytest (977 tests), GitHub Actions.
+Python 3.11, FastAPI, LangGraph, FastMCP, SQLite (aiosqlite), Pydantic; React 18, TypeScript, Vite, Tailwind; Mistral, Groq, OpenWeatherMap, TheMealDB (recipe corpus); uv, ruff, mypy `--strict`, pytest (2,671 backend tests), vitest (450 frontend tests), GitHub Actions.
 
 ## More detail
 

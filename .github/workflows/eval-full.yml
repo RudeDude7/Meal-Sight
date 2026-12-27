@@ -2,10 +2,10 @@
 #
 # WHY: the provider reduced free-tier throughput mid-project. ministral-8b-2512 went from 3.13 requests/s
 # and 625,000 tokens/min to 2 requests/minute (0.033 RPS) and 40,000 tokens/min, measured from live
-# x-ratelimit headers on 2026-11-07. The suite makes ~205 provider calls (two per pipeline run), which at 2 per
-# minute is about an hour and three quarters of rate-limit waiting alone, longer than this job's timeout. That is a change in what the provider
-# allows, NOT a defect in the suite or the pipeline. Tokens are not the constraint (~426,000 per run
-# is about 4 cents against a $10 monthly allowance); throughput is.
+# x-ratelimit headers on 2026-11-07. The suite makes ~210 provider calls (two per pipeline run), which at 2 per
+# minute took 1 h 46 min in the recorded run (2026-12-26), longer than this job's timeout. That is a change in what the provider
+# allows, NOT a defect in the suite or the pipeline. Tokens are not the constraint (~467,000 per run
+# is about 5 cents against a $10 monthly allowance, at the rate the earlier figure implied); throughput is.
 #
 # TO RE-ENABLE: when the preflight (python -m eval.preflight) shows >= 10 requests/minute again, restore
 #   schedule:
@@ -67,7 +67,9 @@ jobs:
           OPENWEATHER_API_KEY: ${{ secrets.OPENWEATHER_API_KEY }}
         run: uv run env PYTHONPATH=. python -m eval.preflight --min-rpm "${{ inputs.min_rpm || '10' }}"
       - name: Run all five dimensions
-        # A real run takes 11-17 minutes; 30 minutes is about 2x the slowest observed. Secrets are exposed to
+        # At 10+ requests a minute a real run waits about 21 minutes, which 30 fits; at the current key's 2 a minute it
+        # took 1 h 46 min (2026-12-26), so a manual run with a lowered min_rpm needs this raised to 120 or more (and
+        # the job's timeout-minutes to 130 or more). Secrets are exposed to
         # this step (and the preflight) only. The suite exits 1 on its own overall FAIL, which is expected
         # today; the gate below decides pass/fail. Exit 3 means the run was ABORTED by the circuit breaker
         # (systemic rate limiting or provider errors): that is an infrastructure failure and fails the job

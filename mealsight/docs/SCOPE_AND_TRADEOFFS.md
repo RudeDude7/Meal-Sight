@@ -20,7 +20,7 @@ The project is a single-user demo on free tiers. Everything below follows from t
 - **A recommendation takes about 62 seconds, almost all of it waiting.** The free tier allows 2 requests and 40,000
   tokens per minute (measured from response headers), and one run makes several model calls. The pipeline spends that
   time on a visible countdown rather than failing.
-- **Dimension 1 fails at 0.542 against a 0.60 threshold, and the threshold was kept.** It was set against
+- **Dimension 1 fails at 0.5478 against a 0.60 threshold, and the threshold was kept.** It was set against
   `mistral-medium-2505` (mean F1 0.64). The provider retired that model and the medium tier is unavailable on this
   account's free plan. Lowering the bar to fit the replacement would turn a measured result into a pass by definition.
   CI gates on regression instead, so the failure is recorded and cannot get worse unnoticed.
@@ -35,7 +35,7 @@ The project is a single-user demo on free tiers. Everything below follows from t
   British- and international-leaning, which also shapes the dietary tags (see KNOWN_ISSUES #1).
 - **The demo pantry is one pantry.** It is real photo output (kept uncurated, vision noise included), hand-added
   oils, salt and spices, and a hand-added `kitchen_basics` section of what a typical kitchen holds (eggs, rice, pasta,
-  stock and so on); 68 of 250 recipes are cookable from it under the gap rule (9 from the photos and spices alone).
+  stock and so on); 73 of 250 recipes are cookable from it under the gap rule (68 before water and ice stopped being treated as shoppable; the older "9 from the photos and spices alone" was measured before that change and has not been re-measured).
   Refusal is still common for a constrained request, and every evaluation pass describes this pantry, not pantries in
   general.
 - **Ingredient equivalence is a short, explicit list, not a taxonomy.** A pantry "bread" partly satisfies a recipe's
@@ -61,7 +61,7 @@ The project is a single-user demo on free tiers. Everything below follows from t
 - **Pantry: deliberate, confirmed.** "Add groceries from a photo" is for coming back from the shop. Vision *proposes*
   items; each becomes an editable form (name, quantity, unit, category and the expiry fields), pre-filled with what vision
   found and the shelf-life table's estimate, and blank wherever vision found nothing. The user corrects, removes what is
-  wrong, adds what was missed, and confirms. **Nothing is written until then.** Vision scores F1 0.542 on this corpus (precision 0.65), so
+  wrong, adds what was missed, and confirms. **Nothing is written until then.** Vision scores F1 0.5478 on this corpus (precision 0.65), so
   roughly a third of what it reports is wrong, and more on a cluttered shelf, which is why this path exists.
 - **Add, not replace, by default.** What was just bought comes on top of what is already there, so a confirmed quantity is
   added to existing stock. Replacing would silently erase the rest of the stock. Each item that already exists shows the
@@ -147,7 +147,7 @@ display only. It never changes `can_cook`, the score, a threshold or any evaluat
 250 match scores were identical before and after), because a gate that bites only the measurable lines is arbitrary:
 
 - **Only about a fifth of lines can be checked** on a pantry where nobody has entered container amounts. Measured on the
-  demo fixture: of 491 matched lines in the 68 cookable recipes, 19% checkable, 80% not. On a real pantry 36% of the lines
+  demo fixture: of 491 matched lines in the 68 recipes that were cookable when this was measured (2026-12-14; the demo pantry now has 73 and the split has not been re-measured), 19% checkable, 80% not. On a real pantry 36% of the lines
   in its cookable recipes, 50% across the corpus. Blocking the one recipe that is measurably short while a dozen
   unmeasurable ones pass would look rigorous and be selective.
 - **Unknown passes, visibly.** "Quantities not checked for 4 of 6 lines you have" is always shown, with the reason per line.
@@ -196,7 +196,7 @@ handful (lime, tomatoes, olive oil, cumin, flour), so the tracking is correct an
 
 These are choices about how the suite was built. Full detail is in [EVALUATION.md](EVALUATION.md) section 6.
 
-- **The pantry fixture is one pantry** (68 of 250 recipes cookable; all five recorded scores were measured on it); about twenty of Dimension 2's thirty original
+- **The pantry fixture is one pantry** (73 of 250 recipes cookable; all the recorded scores were measured on it); about twenty of Dimension 2's thirty original
   recommendations came from the same six recipes.
 - **Dimension 2 was re-baselined after the fact.** The first run scored 20/30 with 0 violations. Three expectations were then found to
   be wrong against the pantry and corrected, one changed by design, and the pipeline changed too. Original values are kept, but 20/30
@@ -323,6 +323,9 @@ current ones.
 
 - **`cooking_skill` and `budget_sensitivity` are stored and have no code effect.** They reach the model only as a line of prompt
   text. This is a limitation, not a choice: nothing in ranking or filtering reads them.
-- **The reasoning step can override a correct freshness ranking.** Dimension 4 measures this at 1 case in 15 (d4_13: the
-  ranking puts Mince Pies first because it uses the expiring butter; the model chooses Pancakes). It fails identically in
-  every run. Fixing it means deciding how far the final choice may depart from the ranking, and that has not been decided.
+- **The reasoning step could override a correct freshness ranking, and the recorded run shows it not doing so.** Dimension 4's d4_13
+  is the case: the ranking put Mince Pies, which uses the expiring butter, first and the model chose Pancakes, which does not. It
+  failed in all 7 recorded runs from 2026-11-06 to 2026-12-11 and in a 2026-12-26 dinner-hour re-run, and passed in all 5 runs
+  since (the 16:20 full run, three pinned repeats and the recorded run). The cause of the change is not established. How far the final
+  choice may depart from the ranking is still not decided; the guard against choosing a recipe the user rated 1 star (above) is a
+  narrow answer to one version of it.

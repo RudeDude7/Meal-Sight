@@ -1,6 +1,7 @@
 # MealSight eval
 
-Run from `backend/`: `PYTHONPATH=. .venv/bin/python -m eval [dimension1] [dimension2] [--limit N] [--sampled]`.
+Run from `backend/`: `PYTHONPATH=. .venv/bin/python -m eval [dimension1 ... dimension5 | dimension4_mechanics | dimension4_outcome] [--limit N] [--sampled]`
+(no argument runs all five; every run is pinned to 16:00, see the 2026-12-26 entries).
 Every run writes one JSON scorecard to `eval/results/` and records model ids, prompt hashes, git commit
 (plus whether the working tree was dirty and a hash of the uncommitted changes), a timestamp, and the
 pantry fixture hash.
@@ -12,11 +13,18 @@ Before a run, reset the pantry so every run starts from identical conditions:
 
 - **Dimension 1, ingredient recognition.** Real `analyze_fridge_photo` over all 30 photos, scored by
   `eval/matching.py` against `test_data/eval_cases/image_ground_truth.csv`. Pass threshold F1 0.60.
-- **Dimension 2, constraint satisfaction.** 30 natural-language cases through the full pipeline. Hard
-  constraints (dietary, cook time, servings, avoid lists) are binary and checked against the
-  hand-authored constraints in `eval/cases.py` as well as what the pipeline extracted. Soft constraints
-  (cuisine; protein when a case sets one) are scored separately against their own threshold (0.5). Honest
-  refusal passes only on cases authored as unsatisfiable; a satisfiable request that is refused fails.
+- **Dimension 2, constraint satisfaction.** 55 natural-language cases (30 originally, 25 added after the first run) through the
+  full pipeline. Hard constraints (dietary, cook time, servings, avoid lists) are binary and checked against the hand-authored
+  constraints in `eval/cases.py` as well as what the pipeline extracted; dietary restrictions are verified by INGREDIENT with the
+  scorer's own word list (see the 2026-12-26 entry below). Soft constraints (cuisine; protein when a case sets one) are scored
+  separately against their own threshold (0.5). Honest refusal passes only on cases authored as unsatisfiable; a satisfiable
+  request that is refused fails.
+- **Dimension 3, match accuracy.** 32 hand-derived cases (`eval/cases3.py`) check the matcher's numeric score and its
+  per-ingredient classification separately. No model calls.
+- **Dimension 4, freshness prioritization.** 15 cases (`eval/cases4.py`), each a pantry with an item near expiry. Reported as two
+  entries: `dimension4_freshness_mechanics` (no model call; must be exact) and `dimension4_freshness_prioritization` (the
+  end-to-end outcome with the real model).
+- **Dimension 5, personalization.** 20 cases (`eval/cases5.py`): a profile is seeded and the recommendation must align with it.
 
 ## What the Dimension 1 headline figure does and does not measure
 
@@ -254,3 +262,12 @@ recorded together in one `--update`; no threshold changed. The Dimension 4 outco
 top-level `notes` list that every report prints (the clock, Dimension 4's history, d4_13, the d4_06 rule change, dinner hours,
 Dimensions 2 and 5, unmeasured cases). d4_13 failed in all 7 recorded runs from 2026-11-06 to 2026-12-11 and in a dinner-hour re-run,
 and passed in all 5 since; the cause of the change is not established. Pinned Dimension 4 outcome repeats before it: 1.000, 0.933, 1.000.
+
+**Attainability labels re-derived (2026-12-26, third round).** `cases.py` said its labels were derived against 68 of 250 recipes cookable;
+the demo pantry has 73 now (water and ice stopped being shoppable on 2026-12-21). All 55 Dimension 2 labels (`expect_refusal` and
+`cuisine_attainable`) were re-derived with the scorer's own checks and no provider call, in three views (whole corpus; the 16:00 snack-hour
+view; snack-hour with restriction-aware matching). One changed: d2_28 `cuisine_attainable` False to True (Pizza Express Margherita is
+cookable again); the other 54 held, `d2_15` is still the only unsatisfiable case. The Dimension 4 and 5 labels (expected situation, waste
+and expiring lists, hand-derived aligned recipes) are re-derived on every run as case-defect checks; Dimension 3's are checked every run
+against the matcher (32/32). A `CORRECTIONS` entry records it. The soft metrics re-score from the recorded scorecard's per-case data (no
+re-run): headline 1.000 over 11 attainable cases instead of 10, unexpected hits none.

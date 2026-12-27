@@ -43,7 +43,8 @@ class Case:
     expectation_note: str = ""
     # For cases with cuisine_soft: whether the seeded pantry can cook a recipe of that cuisine that
     # satisfies the request's hard constraints (checked against the cookable list; re-derived 2026-12-11
-    # against the 90-row pantry fixture, 68 of 250 recipes cookable; see CORRECTIONS). None when the
+    # against the 90-row pantry fixture and the current corpus, 73 of 250 recipes cookable, 71 in the pinned
+    # snack-hour view; re-derived 2026-12-26, see CORRECTIONS). None when the
     # case sets no cuisine. Lets the soft score separate a miss that was avoidable
     # from an honest miss that no recommendation could have avoided.
     cuisine_attainable: bool | None = None
@@ -210,6 +211,15 @@ _AUTHORED: dict[str, dict[str, object]] = {
 # (Greek + vegetarian) stay unattainable because their cookable Japanese and Greek recipes break the
 # other constraint. The changes follow from the fixture and the cookability rule, not from any system
 # failure. The original values stay in the case definitions; CORRECTIONS overrides them.
+#
+# THIRD ROUND, 2026-12-26. Every one of the 55 labels was re-derived again, with the scorer's own checks and
+# no model or pipeline call, against the current corpus (42f091e503d0) and the 90-row demo pantry (content
+# 25a1ce931d91): 73 of 250 recipes are cookable (71 in the snack-hour view the pinned clock gives, 71 again
+# with restriction-aware matching). The first round's pantry had 68 cookable; water and ice stopped being
+# treated as shoppable on 2026-12-21 (981a290). Result: ONE label changed, d2_28 cuisine_attainable False ->
+# True; the other 54 are unchanged, in all three views (whole corpus, snack-hour, snack-hour with
+# restriction-aware matching). Found by run_1798341095 itself, which listed d2_28 under
+# soft_unattainable_unexpected_hits.
 CORRECTIONS: dict[str, dict[str, object]] = {
     "d2_10": {
         "expect_refusal": False,
@@ -268,14 +278,17 @@ CORRECTIONS: dict[str, dict[str, object]] = {
     # attainable only if a COOKABLE recipe of the cuisine also satisfies the case's other hard
     # constraints.
     "d2_28": {
-        "cuisine_attainable": False,
+        "cuisine_attainable": True,
         "expectation_note": (
-            "cuisine_attainable was True (Pizza Express Margherita was cookable, score 0.545, on the "
-            "64-row fixture). Changed to False on 2026-12-11 by the cookability rule, not by any "
-            "system failure: under the gap rule (at most a third of the critical-and-important lines "
-            "missing) the Margherita is no longer cookable (it lacks yeast, passata, mozzarella and "
-            "water), and no other Italian vegetarian recipe is cookable even from the enriched "
-            "pantry."
+            "cuisine_attainable was True on the 64-row fixture (Pizza Express Margherita was cookable, "
+            "score 0.545). Changed to False on 2026-12-11 by the cookability rule, not by any system "
+            "failure: under the gap rule (at most a third of the critical-and-important lines missing) "
+            "the Margherita lacked yeast, passata, mozzarella and water and was no longer cookable, and "
+            "no other Italian vegetarian recipe was cookable even from the enriched pantry. Changed "
+            "back to True on 2026-12-26: water and ice stopped being treated as shoppable on 2026-12-21 "
+            "(981a290), which removed one of the four missing lines, and the Margherita is cookable "
+            "again (the only cookable Italian vegetarian recipe). Found because the recorded run listed "
+            "d2_28 under soft_unattainable_unexpected_hits."
         ),
     },
     "d2_39": {

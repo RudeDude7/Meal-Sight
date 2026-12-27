@@ -306,7 +306,7 @@ scores and all its provenance hashes were re-recorded from it in one operation.
 | Dimension | Score | Detail | Tokens | Wall-clock |
 |---|---|---|---|---|
 | 1 ingredient recognition | 0.548 (0.5423 before) | precision 0.651, adjusted recall 0.475; 30/30 photos answered | 101,159 | 878.6 s |
-| 2 constraint satisfaction | 1.000 (55/55) | 0 violations, 1 correct refusal (d2_15), none wrongly refused; soft cuisine 1.000 over the 10 attainable cases, 0.733 pooled over all 15 | 227,995 | 3,270.1 s |
+| 2 constraint satisfaction | 1.000 (55/55) | 0 violations, 1 correct refusal (d2_15), none wrongly refused; soft cuisine 1.000 over the 10 cases its labels called attainable when scored (11 once d2_28's label was corrected on 2026-12-26, re-scored from this run's per-case data), 0.733 pooled over all 15 either way | 227,995 | 3,270.1 s |
 | 3 match accuracy | 1.000 (32/32) | all four accuracies 1.00 | 0 | 0.1 s |
 | 4 freshness, mechanics | 1.000 (15/15) | 45/45 freshness flags agree with the independent rule; no case defects | 0 | 105.8 s |
 | 4 freshness, outcome | 1.000 (15/15) | 10 cases with a real opportunity, all 10 passed; same 45/45 flags | 58,827 | 878.1 s |
@@ -414,6 +414,13 @@ These are open, measured, and deliberately not hidden by the passing scores abov
   only eggs to the old pantry unlocks 12; garlic loses 13, chicken stock 7, lemon 6, baking powder 6, ground ginger 5,
   bay leaf 5. 36 recipes carried a required "water" line the pantry cannot satisfy (KNOWN_ISSUES #4, resolved by #11).
   The photo items remain raw and uncurated; only the two hand-added sections were typed.
+- **Dimension 2's hand labels were re-derived a third time on 2026-12-26** against the current corpus and the 90-row demo pantry
+  (73 of 250 recipes cookable, not the 68 of the second round), with the scorer's own checks and no provider call: one label changed,
+  d2_28's `cuisine_attainable` False to True (water and ice stopped being shoppable on 2026-12-21, which made Pizza Express
+  Margherita cookable again), and the other 54 held in every view tried (whole corpus; the 16:00 snack-hour view the pinned clock
+  gives; and with restriction-aware matching). The recorded run had itself flagged d2_28 under `soft_unattainable_unexpected_hits`.
+  Re-scored from that run's per-case data (the method reproduces the recorded soft metrics exactly under the old labels), the soft
+  headline is 1.000 over 11 attainable cases instead of 10; nothing the baseline gates moved.
 - **Dimension 2's hand labels were re-derived against the new fixture (2026-12-11).** All 55 were re-derived from the
   pantry, the corpus and the matcher's cookability rule, using the scorer's own constraint checks, with no pipeline or
   model call. Six changed, recorded with old value, new value, date and reason in `eval/cases.py` (`CORRECTIONS`):

@@ -12,7 +12,7 @@ copies: section 3 (numbers), section 4 (open items: strike or delete what is don
 section 5 (what the recorded evaluation scores describe). Keep entries short; if one
 needs a page, give it its own notes file and leave a pointer here.
 
-Last updated: 2026-12-27 (entries 1-86). Sections 1, 3, 4, 5 and 6 were rewritten on that date: they had not been kept in
+Last updated: 2026-12-27 (entries 1-87). Sections 1, 3, 4, 5 and 6 were rewritten on that date: they had not been kept in
 place since 2026-12-14 and described a system that no longer exists.
 
 
@@ -1540,6 +1540,25 @@ place since 2026-12-14 and described a system that no longer exists.
    plan (updated only when the user presses the button). Notice now takes the case: draft, confirmed in step, or confirmed pending
    (says nothing, the banner is the one statement). Open: the drift banner's "Update the shopping list" still collides with "Update
    the Grocery list". Verified in Chrome on scratch data; backend 2767 tests, frontend 481, ruff and mypy clean.
+
+87. LAST OF THE TESTER REPORT: FIVE FIXES, THREE REPORTS (2026-12-27; frontend only, not committed)
+ - Input survives navigation: Grocery add-item (name, quantity, unit) and Profile "add a disliked ingredient" now persist per tab with
+   usePersistedState, like Pantry's add form. Verified in Chrome across in-app navigation on Grocery, Profile and Pantry. NOT
+   persisted: row-edit forms (Grocery and Pantry), Stock-in-pantry, swap-picker filter, cook form (open-editor modes; Pantry's own row
+   editor is not kept either). Offered, not done.
+ - "Start a new recommendation" no longer deletes the stored result: it is kept until a new run starts and replaces it; the form shows
+   "kept until you ask for a new one" with "Show it again" (Home remounts and reads the store, one restore path).
+ - Drift banner button is now "Refresh this plan" (re-derives the plan; says the Grocery list is updated separately); the confirm bar
+   keeps "Update the Grocery list". Replace prompt: a list of only hand-added lines reads "which you wrote by hand", a mixed one
+   "from a recommendation, plus N lines you added by hand", and says hand-added lines stay (a plan's list never removes them).
+ - Onboarding over /recipe/:id: NOT reproduced. Onboarding is Home's content, not a modal; a fresh profile sees the recipe with no
+   dialog. Added a routing-level test (passes before and after, there was no bug).
+ - Reports. (6) A re-planned day returns unlocked: correct, only unlocked days are ever re-planned. (7) Ticked item vanishing into the
+   basket: cheapest honest fix is a transient "X is in the basket. Undo" line, about 25 lines; not built. (8) Mushrooms for beef: the
+   substitutions table (beef -> mushrooms, lentils, TVP; every meat or fish row offers a plant swap). The matcher is restriction-aware
+   but the "if you're missing something, try" display passes NO restrictions: 21 of 57 offered substitutes break vegan, 4 vegetarian, 4
+   nut-free, 2 gluten-free. The lexicon also wrongly excludes plant milks as dairy (14 of 57 for dairy-free). Not fixed.
+ - Frontend 491 tests, backend 2767, ruff and mypy clean.
 
 ---------------------------------------------------------------------
 5. WHAT THE RECORDED EVALUATION SCORES DESCRIBE

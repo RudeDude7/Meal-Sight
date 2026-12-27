@@ -1,8 +1,7 @@
-import { useState } from 'react'
-
 import { Button } from '@/components/primitives/Button'
 import { Well } from '@/components/primitives/Well'
 import { CUISINE_OPTIONS, RESTRICTION_OPTIONS } from '@/lib/browserProfile'
+import { usePersistedState } from '@/lib/usePersistedState'
 import type { BrowserProfile } from '@/lib/browserProfile'
 
 /** The same fields in the first-visit flow and on the Profile page, so there is one definition of the form. Every
@@ -34,7 +33,13 @@ function toggle(list: string[], item: string): string[] {
 }
 
 export function DietFields({ value, onChange }: FieldsProps) {
-  const [draft, setDraft] = useState('')
+  // A half-typed disliked ingredient is kept (this tab) if the page is left, like the rest of the Profile draft.
+  const [draft, setDraft] = usePersistedState<string>(
+    'mealsight.profile.dislike.draft.v1',
+    'session',
+    '',
+    (v) => (typeof v === 'string' ? v : null),
+  )
 
   function addDislike(): void {
     const item = draft.trim()

@@ -26,7 +26,6 @@ import { profileToRequestField } from '@/lib/browserProfile'
 import { useBrowserProfile } from '@/lib/browserProfileContext'
 import {
   RESULT_KEEP_DAYS,
-  clearRun,
   describeAge,
   loadDraft,
   loadRun,
@@ -63,7 +62,16 @@ function disabledReason(photo: File | null, audio: File | null, text: string): s
   return null
 }
 
+/**
+ * The page, remounted by `onShowLast`: "Show it again" after "Start a new recommendation" brings the stored run back
+ * exactly as arriving on the page does (loadRun), so there is one way a kept result comes back, not two.
+ */
 export function Home() {
+  const [epoch, setEpoch] = useState(0)
+  return <HomeInner key={epoch} onShowLast={() => setEpoch((n) => n + 1)} />
+}
+
+function HomeInner({ onShowLast }: { onShowLast: () => void }) {
   // What this browser kept from the last visit: the request being typed, and the last run (running, finished or
   // failed). Read once, here; everything after is written back as it changes (see lib/homeState.ts).
   const [loaded] = useState(() => loadRun())
@@ -212,6 +220,7 @@ export function Home() {
       setLive(true)
       setSessionId(accepted.session_id)
       setAppState('streaming')
+      setLastKept(false)
       setDroppedNote(false)
       setCookedReceipt(undefined)
       setRecheck(null)
@@ -228,8 +237,12 @@ export function Home() {
     }
   }
 
+  // The stored run is NOT deleted by "Start a new recommendation": it stays until a new run actually starts and
+  // replaces it (remember), so a misclick loses nothing and the previous result can be shown again from the form.
+  const [lastKept, setLastKept] = useState(false)
+
   function handleStartNew(): void {
-    clearRun()
+    setLastKept(runRef.current !== null)
     runRef.current = null
     saveDraft('')
     setLive(true)
@@ -307,6 +320,20 @@ export function Home() {
           <p className="mt-2 text-body-lg text-ink-600">
             Upload a photo of your pantry, record a voice memo, or describe what you're craving.
           </p>
+
+          {lastKept && !isBusy && (
+            <div
+              className="mt-4 flex flex-wrap items-center gap-3 rounded-sm bg-paper-1 p-3"
+              data-testid="last-result-kept"
+            >
+              <p className="text-label text-ink-600">
+                Your last recommendation is kept until you ask for a new one.
+              </p>
+              <Button variant="ghost" onClick={onShowLast}>
+                Show it again
+              </Button>
+            </div>
+          )}
 
           <div className="mt-6 flex flex-col gap-6">
             <PhotoInput file={photo} onChange={setPhoto} disabled={isBusy} />

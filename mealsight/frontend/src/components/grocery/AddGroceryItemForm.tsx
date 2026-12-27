@@ -3,6 +3,7 @@ import { useState, type FormEvent } from 'react'
 import { ApiError } from '@/api/client'
 import { Button } from '@/components/primitives/Button'
 import { Ticket } from '@/components/primitives/Ticket'
+import { usePersistedState } from '@/lib/usePersistedState'
 
 interface AddGroceryItemFormProps {
   /** Adds the item; rejects with the reason (for example, it is already on the list). */
@@ -17,9 +18,16 @@ const FIELD =
  * optional. It is a real form, so Enter submits it, and a refusal is said in words.
  */
 export function AddGroceryItemForm({ onAdd }: AddGroceryItemFormProps) {
-  const [name, setName] = useState('')
-  const [quantity, setQuantity] = useState('')
-  const [unit, setUnit] = useState('')
+  // The three fields are kept (this tab) if the page is left half-filled in, as on the Pantry page's add form.
+  const str = (v: unknown): string | null => (typeof v === 'string' ? v : null)
+  const [name, setName] = usePersistedState('mealsight.grocery.add.name.v1', 'session', '', str)
+  const [quantity, setQuantity] = usePersistedState(
+    'mealsight.grocery.add.qty.v1',
+    'session',
+    '',
+    str,
+  )
+  const [unit, setUnit] = usePersistedState('mealsight.grocery.add.unit.v1', 'session', '', str)
   const [adding, setAdding] = useState(false)
   const [error, setError] = useState<string | null>(null)
 

@@ -601,13 +601,34 @@ export function planListHash(plan: MealPlanResult): string {
   return hash.toString(16).padStart(8, '0')
 }
 
+/**
+ * Where an active list without a plan came from, by what is on it: a line is the user's own when they typed it in and
+ * no recipe asked for it (manual, with nothing in needed_for); every other line was put there for a recipe. So a list
+ * of hand-added lines is not "made by a recommendation".
+ */
+function describeOrigin(sections: GroceryList['sections']): string {
+  const items = sections.flatMap((s) => s.items)
+  const own = items.filter((i) => i.manual && i.needed_for.length === 0).length
+  const fromRecipes = items.length - own
+  if (own === 0) return 'made by a recommendation'
+  if (fromRecipes === 0) return 'which you wrote by hand'
+  return `from a recommendation, plus ${own} line${own === 1 ? '' : 's'} you added by hand`
+}
+
+/** True when the list holds lines the user typed in by hand, which a plan's list never removes (carry_forward). */
+export function hasHandAddedLines(list: GroceryList): boolean {
+  return shoppableSections(list.sections).some((s) =>
+    s.items.some((i) => i.manual && i.needed_for.length === 0),
+  )
+}
+
 /** What the replace prompt says is already on the Grocery list, in a sentence. */
 export function describeActiveList(list: GroceryList): string {
   const sections = shoppableSections(list.sections)
   const items = sections.reduce((n, s) => n + s.items.length, 0)
   const ticked = sections.reduce((n, s) => n + s.items.filter((i) => i.checked).length, 0)
   const lines = `${items} item${items === 1 ? '' : 's'}${ticked > 0 ? `, ${ticked} ticked off` : ''}`
-  if (!list.plan) return `the current Grocery list, made by a recommendation (${lines})`
+  if (!list.plan) return `the current Grocery list, ${describeOrigin(sections)} (${lines})`
   const shown = list.plan.recipes.slice(0, 3).join(', ')
   const more = list.plan.recipes.length - 3
   const recipes = more > 0 ? `${shown} and ${more} more` : shown

@@ -200,15 +200,62 @@ describe('a finished recommendation comes back', () => {
     expect(localStorage.getItem(HOME_RUN_KEY)).toBeNull()
   })
 
-  it('"Start a new recommendation" clears it for good', async () => {
+  it('"Start a new recommendation" shows the form but deletes nothing: a misclick loses no result', async () => {
+    // Found 2026-12-27: it deleted the stored result at once, even if no new request was ever sent.
     keep(stored())
     const page = await mount()
     const button = [...page.querySelectorAll('button')].find(
       (b) => b.textContent === 'Start a new recommendation',
     )
     await act(async () => button?.click())
-    expect(localStorage.getItem(HOME_RUN_KEY)).toBeNull()
+
+    expect(localStorage.getItem(HOME_RUN_KEY)).not.toBeNull()
     expect(page.textContent).toContain("What's for dinner?")
+    expect(text(page, 'last-result-kept')).toContain('kept until you ask for a new one')
+  })
+
+  it('"Show it again" brings the kept result back, exactly as coming back to the page does', async () => {
+    keep(stored())
+    const page = await mount()
+    await act(async () => {
+      ;[...page.querySelectorAll('button')]
+        .find((b) => b.textContent === 'Start a new recommendation')
+        ?.click()
+    })
+    await act(async () => {
+      ;[...page.querySelectorAll('button')].find((b) => b.textContent === 'Show it again')?.click()
+    })
+
+    expect(text(page, 'result-view')).toBe('Cook the Pierogi')
+    expect(page.querySelector('[data-testid="last-result-kept"]')).toBeNull()
+  })
+
+  it('the kept result is replaced only when a new run actually starts', async () => {
+    keep(stored())
+    postRecommend.mockResolvedValue({ session_id: 'new-run' })
+    const page = await mount()
+    await act(async () => {
+      ;[...page.querySelectorAll('button')]
+        .find((b) => b.textContent === 'Start a new recommendation')
+        ?.click()
+    })
+    expect(JSON.parse(localStorage.getItem(HOME_RUN_KEY) ?? '{}').run.sessionId).toBe('s1')
+
+    const input = page.querySelector('textarea') as HTMLTextAreaElement
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')?.set?.call(
+        input,
+        'something quick',
+      )
+      input.dispatchEvent(new Event('input', { bubbles: true }))
+    })
+    await act(async () => {
+      ;[...page.querySelectorAll('button')]
+        .find((b) => b.textContent === 'Get a recommendation')
+        ?.click()
+    })
+
+    expect(JSON.parse(localStorage.getItem(HOME_RUN_KEY) ?? '{}').run.sessionId).toBe('new-run')
   })
 })
 

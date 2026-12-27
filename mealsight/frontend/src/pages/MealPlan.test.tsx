@@ -483,7 +483,7 @@ describe('persistence', () => {
     const notice = again.querySelector('[data-testid="pantry-drift"]')
     expect(notice?.textContent).toContain('You would now buy 5 distinct ingredients instead of 2')
     expect(again.querySelector('[data-testid="plan-range"]')?.textContent).toContain('2')
-    await click(button('Update the shopping list', again))
+    await click(button('Refresh this plan', again))
     expect(again.querySelector('[data-testid="pantry-drift"]')).toBeNull()
     expect(again.querySelector('[data-testid="plan-range"]')?.textContent).toContain('5')
   })
@@ -541,7 +541,7 @@ describe('persistence', () => {
 
     expect(page.querySelector('[data-testid="plan-shopping-list"]')?.textContent).toContain('0.25')
     expect(page.querySelector('[data-testid="pantry-drift"]')).not.toBeNull()
-    await click(button('Update the shopping list', page))
+    await click(button('Refresh this plan', page))
     const shown = page.querySelector('[data-testid="plan-shopping-list"]')?.textContent ?? ''
     expect(shown).toContain('Carrot')
     expect(shown).not.toContain('0.25')
@@ -584,7 +584,7 @@ describe('persistence', () => {
     const again = await mount()
 
     expect(again.querySelector('[data-testid="pantry-drift"]')).not.toBeNull()
-    await click(button('Update the shopping list', again))
+    await click(button('Refresh this plan', again))
     expect(again.querySelector('[data-testid="runs-out"]')?.textContent).toContain('Eggs runs out')
     expect(again.querySelector('[data-testid="plan-readiness"]')?.textContent).toContain('4')
   })
@@ -776,7 +776,7 @@ describe('cooking a planned day', () => {
 
     await cookDay(1)
 
-    expect(button('Update the shopping list')).toBeUndefined()
+    expect(button('Refresh this plan')).toBeUndefined()
     expect(document.querySelector('[data-testid="plan-range"]')?.textContent).toContain('9')
     expect(document.querySelector('[data-testid="after-cook"]')?.textContent).toContain(
       "This plan's shopping list is up to date.",
@@ -1051,6 +1051,68 @@ describe('confirming a plan', () => {
     await click(button('Confirm this plan', page))
     expect(page.querySelector('[data-testid="replace-prompt"]')?.textContent).toContain(
       'made by a recommendation',
+    )
+  })
+
+  const handLine = (
+    name: string,
+    extra: Partial<GroceryList['sections'][number]['items'][number]> = {},
+  ) => ({
+    name,
+    quantities: [],
+    needed_for: [] as string[],
+    importance: 'important' as const,
+    section: 'produce' as const,
+    is_staple: false,
+    verify_note: null,
+    checked: false,
+    manual: true,
+    ...extra,
+  })
+
+  it('a list holding only hand-added lines is not called "made by a recommendation", and says they stay', async () => {
+    // Found 2026-12-27: the prompt said "made by a recommendation" about a list the user wrote by hand.
+    getGroceryList.mockResolvedValue(
+      withGrocery({
+        plan: null,
+        sections: [{ section: 'produce', items: [handLine('milk'), handLine('paper towel')] }],
+      }),
+    )
+    const page = await draft()
+    await click(button('Confirm this plan', page))
+
+    const prompt = page.querySelector('[data-testid="replace-prompt"]')?.textContent ?? ''
+    expect(prompt).toContain('which you wrote by hand (2 items)')
+    expect(prompt).not.toContain('made by a recommendation')
+    expect(prompt).toContain('The lines you added by hand would stay on it.')
+  })
+
+  it("a list with both says how many lines are the user's own", async () => {
+    getGroceryList.mockResolvedValue(
+      withGrocery({
+        plan: null,
+        sections: [
+          {
+            section: 'produce',
+            items: [handLine('milk'), handLine('leek', { manual: false, needed_for: ['Soup'] })],
+          },
+        ],
+      }),
+    )
+    const page = await draft()
+    await click(button('Confirm this plan', page))
+
+    expect(page.querySelector('[data-testid="replace-prompt"]')?.textContent).toContain(
+      'from a recommendation, plus 1 line you added by hand (2 items)',
+    )
+  })
+
+  it('a list a recommendation made does not claim any hand-added lines stay', async () => {
+    getGroceryList.mockResolvedValue(withGrocery({ plan: null }))
+    const page = await draft()
+    await click(button('Confirm this plan', page))
+    expect(page.querySelector('[data-testid="replace-prompt"]')?.textContent).not.toContain(
+      'by hand',
     )
   })
 

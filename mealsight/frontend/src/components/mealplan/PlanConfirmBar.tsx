@@ -30,6 +30,8 @@ interface PlanConfirmBarProps {
   onConfirm: () => void
   /** Set while the user is being asked whether to replace what is on the Grocery list now. */
   replacePrompt: string | null
+  /** The list being replaced has lines the user typed in; they stay on it, so the question says so. */
+  keepsHandAdded?: boolean
   onReplace: () => void
   onKeep: () => void
   /** The Grocery list could not be updated, or another plan replaced it. */
@@ -58,6 +60,7 @@ export function PlanConfirmBar({
   confirming,
   onConfirm,
   replacePrompt,
+  keepsHandAdded = false,
   onReplace,
   onKeep,
   problem,
@@ -152,6 +155,7 @@ export function PlanConfirmBar({
         <div className="mt-3 flex flex-col gap-2" role="alertdialog" data-testid="replace-prompt">
           <p className="text-body-lg text-ink-900">
             Replace {replacePrompt}? This plan&apos;s list would take its place.
+            {keepsHandAdded && ' The lines you added by hand would stay on it.'}
           </p>
           <div className="flex flex-wrap items-center gap-2">
             <Button variant="secondary" onClick={onReplace} disabled={confirming}>

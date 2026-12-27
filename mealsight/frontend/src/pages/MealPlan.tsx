@@ -24,6 +24,7 @@ import {
   clearStoredPlan,
   cookableOnlySpecs,
   describeActiveList,
+  hasHandAddedLines,
   leftoverSpecs,
   loadSeenRecipes,
   markCooked,
@@ -150,7 +151,10 @@ export function MealPlan() {
   )
   const [serverList, setServerList] = useState<GroceryList | null>(null)
   const [confirming, setConfirming] = useState(false)
-  const [replacePrompt, setReplacePrompt] = useState<string | null>(null)
+  const [replacePrompt, setReplacePrompt] = useState<{
+    what: string
+    keepsHandAdded: boolean
+  } | null>(null)
   const [listProblem, setListProblem] = useState<{
     text: string
     action: string
@@ -544,7 +548,10 @@ export function MealPlan() {
       const holdsSomething =
         existing !== null && (existing.plan != null || existing.sections.length > 0)
       if (existing && holdsSomething) {
-        setReplacePrompt(describeActiveList(existing))
+        setReplacePrompt({
+          what: describeActiveList(existing),
+          keepsHandAdded: hasHandAddedLines(existing),
+        })
         setConfirming(false)
         return
       }
@@ -710,6 +717,8 @@ export function MealPlan() {
                     {drift.drift.buyNow === drift.drift.buyBefore
                       ? 'You would still buy the same number of ingredients.'
                       : `You would now buy ${drift.drift.buyNow} distinct ingredient${drift.drift.buyNow === 1 ? '' : 's'} instead of ${drift.drift.buyBefore}.`}
+                    {confirmed !== null &&
+                      ' Refreshing changes this plan only; your Grocery list is updated separately.'}
                   </p>
                   <Button
                     variant="secondary"
@@ -718,7 +727,7 @@ export function MealPlan() {
                       setDrift(null)
                     }}
                   >
-                    Update the shopping list
+                    Refresh this plan
                   </Button>
                   <Button variant="ghost" onClick={() => setDrift(null)}>
                     Keep as it was
@@ -763,7 +772,8 @@ export function MealPlan() {
               busy={busy}
               confirming={confirming}
               onConfirm={() => void startConfirm()}
-              replacePrompt={replacePrompt}
+              replacePrompt={replacePrompt?.what ?? null}
+              keepsHandAdded={replacePrompt?.keepsHandAdded ?? false}
               onReplace={() => void doConfirm()}
               onKeep={() => setReplacePrompt(null)}
               pending={listPending}

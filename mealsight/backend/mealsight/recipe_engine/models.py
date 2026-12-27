@@ -168,6 +168,8 @@ class NutritionResult(BaseModel):
     fiber_g: float | None
     sodium_mg: float | None
     withheld: bool = False
+    # True for a figure computed from only some of the ingredients: a floor, shown as "at least".
+    lower_bound: bool = False
     # Every ingredient left out of the sum, the most important first (all of them, not just the shown few).
     unmeasured_ingredients: list[str] = []
     ingredients_covered: int

@@ -31,11 +31,14 @@ const shown: NutritionResult = {
   coverage_pct: 90,
   tags: ['high_protein'],
   coverage_note: 'Nutrition calculated from 9 of 10 ingredients (90% coverage).',
+  lower_bound: true,
 }
 
 describe('NutritionPanel', () => {
-  it('shows the figures and the coverage note for a recipe that has them', () => {
+  it('reads every figure as "at least" when only some of the ingredients were counted', () => {
     const host = render(shown)
+    expect(host.querySelectorAll('[data-testid="at-least"]')).toHaveLength(6)
+    expect(host.querySelector('dl')?.textContent).toContain('at least412.5')
     expect(host.textContent).toContain('412.5')
     expect(host.textContent).toContain('high_protein')
     expect(host.querySelector('[data-testid="nutrition-withheld"]')).toBeNull()
@@ -63,5 +66,18 @@ describe('NutritionPanel', () => {
     expect(host.querySelector('dl')).toBeNull()
     expect(host.textContent).not.toContain('23.1')
     expect(host.textContent).not.toContain('kcal')
+  })
+
+  it('reads a full-coverage recipe as plain figures, with no "at least" anywhere', () => {
+    const host = render({
+      ...shown,
+      ingredients_covered: 10,
+      coverage_pct: 100,
+      lower_bound: false,
+      coverage_note: 'Nutrition calculated from all 10 ingredients.',
+    })
+    expect(host.querySelectorAll('[data-testid="at-least"]')).toHaveLength(0)
+    expect(host.textContent).not.toContain('at least')
+    expect(host.textContent).toContain('412.5')
   })
 })

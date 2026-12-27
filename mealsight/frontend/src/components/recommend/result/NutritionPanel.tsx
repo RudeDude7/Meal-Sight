@@ -35,12 +35,15 @@ export function NutritionPanel({ nutrition }: NutritionPanelProps) {
     )
   }
   const isPartial = nutrition.coverage_pct <= MIN_COVERAGE_PCT_FOR_TAGS
+  // Computed from only some of the ingredients: a floor, not an estimate, so every figure reads "at least".
+  const isFloor = nutrition.lower_bound ?? nutrition.coverage_pct < 100
 
   return (
     <div className="flex flex-col gap-3">
       <div className="flex items-center gap-3">
         <h3 className="text-heading text-ink-900">Nutrition (per serving)</h3>
         {isPartial && <Stamp signal="info">partial nutrition data</Stamp>}
+        {!isPartial && isFloor && <Stamp signal="info">at least</Stamp>}
       </div>
 
       {isPartial && (
@@ -62,7 +65,14 @@ export function NutritionPanel({ nutrition }: NutritionPanelProps) {
         ).map(([label, value]) => (
           <div key={label} className="rounded-sm bg-paper-1 p-3">
             <dt className="text-label text-steel-400">{label}</dt>
-            <dd className="mt-1 font-mono text-heading text-ink-900">{value}</dd>
+            <dd className="mt-1 font-mono text-heading text-ink-900">
+              {isFloor && (
+                <span className="mr-1 font-sans text-label text-steel-400" data-testid="at-least">
+                  at least
+                </span>
+              )}
+              {value}
+            </dd>
           </div>
         ))}
       </dl>

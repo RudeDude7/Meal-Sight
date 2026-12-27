@@ -123,3 +123,64 @@ def test_a_week_of_nothing_but_withheld_days_has_no_average_at_all() -> None:
     week = summarize_week([_day(i, withheld()) for i in range(3)])
     assert week["confidence"] == "poor" and week["average_per_complete_day"] is None
     assert week["no_data_days"] == 3 and week["total_calories"] == 0
+
+
+def partial() -> dict[str, Any]:
+    return {
+        "recipe_id": "2",
+        "servings": 2,
+        "calories": 472.0,
+        "protein_g": 20.0,
+        "carbs_g": 30.0,
+        "fat_g": 25.0,
+        "fiber_g": 2.0,
+        "sodium_mg": 800.0,
+        "withheld": False,
+        "lower_bound": True,
+        "unmeasured_ingredients": ["Bread", "Cheddar Cheese", "Colby Jack Cheese"],
+        "ingredients_covered": 11,
+        "ingredients_total": 14,
+        "coverage_pct": 78.6,
+        "tags": [],
+        "coverage_note": (
+            "Nutrition calculated from 11 of 14 ingredients (79% coverage); bread, cheddar cheese and "
+            "colby jack cheese couldn't be measured, so these figures are lower bounds and the real "
+            "values are higher."
+        ),
+    }
+
+
+def test_the_model_is_told_a_partial_figure_is_a_floor_and_not_to_call_the_dish_light() -> None:
+    text = reason_module._format_nutrition(partial())
+    assert "calories at least 472.0 kcal" in text and "protein at least 20.0 g" in text
+    assert "THESE ARE LOWER BOUNDS" in text
+    assert "Do not call this recipe light, low-calorie or low in anything" in text
+
+
+def test_a_full_coverage_figure_reads_plain_to_the_model() -> None:
+    complete = {**partial(), "lower_bound": False, "ingredients_covered": 14, "coverage_pct": 100.0}
+    text = reason_module._format_nutrition(complete)
+    assert "at least" not in text and "LOWER BOUNDS" not in text
+    assert "calories 472.0 kcal" in text
+
+
+def test_a_result_with_no_flag_falls_back_to_its_coverage() -> None:
+    old = {k: v for k, v in partial().items() if k != "lower_bound"}
+    assert "LOWER BOUNDS" in reason_module._format_nutrition(old)
+
+
+def test_the_reasoning_panel_and_text_answer_say_at_least_for_a_partial_recipe() -> None:
+    fact = nutrition_dimension({"nutrition_info": partial()})
+    assert "at least 472.0 kcal" in fact["reasoning"] and "lower bounds" in fact["reasoning"]
+    text = _format_available_response(
+        detail={"name": "Grilled Mac and Cheese Sandwich"},
+        scaled=None,
+        nutrition_info=partial(),
+        matched_entry=None,
+        substitutions=[],
+        grocery_list=None,
+        top_recommendation={},
+        target_servings=2,
+    )
+    assert "Nutrition (per serving): at least 472.0 cal, at least 20.0g protein" in text
+    assert "lower bounds" in text

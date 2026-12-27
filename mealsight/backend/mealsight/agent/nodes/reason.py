@@ -57,7 +57,7 @@ from pydantic import BaseModel
 
 from mealsight.agent.context import AgentContext
 from mealsight.agent.nodes.match_rank import NUTRITION_TOP_K, RECIPE_GUARD_ADJUSTMENT
-from mealsight.agent.reasoning_facts import compose_reasoning, protein_met, rating_stars
+from mealsight.agent.reasoning_facts import compose_reasoning, is_lower_bound, protein_met, rating_stars
 from mealsight.agent.reasoning_facts import describe_expiry as _describe_expiry
 from mealsight.agent.reasoning_facts import expiring_used_by as _expiring_used_by
 from mealsight.agent.reasoning_facts import item_names as _item_names
@@ -234,10 +234,20 @@ def _format_nutrition(nutrition: dict[str, Any]) -> str:
     ]
     if not any(key in nutrition for key, _, _ in fields):
         return f"nutrition: {nutrition.get('totals', nutrition)} (coverage: {coverage})"
-    values = ", ".join(f"{label} {nutrition[key]} {unit}" for key, label, unit in fields if key in nutrition)
+    floor = is_lower_bound(nutrition)
+    lead = "at least " if floor else ""
+    values = ", ".join(
+        f"{label} {lead}{nutrition[key]} {unit}" for key, label, unit in fields if key in nutrition
+    )
     servings = nutrition.get("servings")
     basis = f"per serving, at {servings} serving(s)" if servings else "per serving"
-    return f"nutrition ({basis}): {values} (coverage: {coverage})"
+    text = f"nutrition ({basis}): {values} (coverage: {coverage})"
+    if floor:
+        text += (
+            " THESE ARE LOWER BOUNDS: part of the recipe is not counted, so the real figures are higher. "
+            "Do not call this recipe light, low-calorie or low in anything on the strength of them."
+        )
+    return text
 
 
 def _format_recipe(

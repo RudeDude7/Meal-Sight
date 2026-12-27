@@ -88,6 +88,8 @@ export interface NutritionResult {
   sodium_mg: number | null
   /** True when no figure is given (under half the ingredients measured, or a main ingredient left out). */
   withheld?: boolean
+  /** True when computed from only some of the ingredients: a floor, shown as "at least". */
+  lower_bound?: boolean
   /** Every ingredient left out of the sum, the most important first. */
   unmeasured_ingredients?: string[]
   ingredients_covered: number

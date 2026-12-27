@@ -192,7 +192,8 @@ async def calculate_nutrition(db: Database, recipe_id: str, servings: int) -> Nu
     else:
         coverage_note = (
             f"Nutrition calculated from {covered} of {total_ingredients} ingredients "
-            f"({coverage_pct:.0f}% coverage) — totals likely understate the real values."
+            f"({coverage_pct:.0f}% coverage); {_names_phrase(unmeasured_names)} couldn't be measured, so "
+            "these figures are lower bounds and the real values are higher."
         )
 
     return NutritionResult(
@@ -205,6 +206,7 @@ async def calculate_nutrition(db: Database, recipe_id: str, servings: int) -> Nu
         fiber_g=None if withheld else round(per_serving["fiber"], 1),
         sodium_mg=None if withheld else round(per_serving["sodium"], 1),
         withheld=withheld,
+        lower_bound=not withheld and covered < total_ingredients,
         unmeasured_ingredients=unmeasured_names,
         ingredients_covered=covered,
         ingredients_total=total_ingredients,

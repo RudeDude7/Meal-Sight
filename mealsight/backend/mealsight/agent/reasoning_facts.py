@@ -232,6 +232,16 @@ def freshness_dimension(
     }
 
 
+def is_lower_bound(nutrition: dict[str, Any]) -> bool:
+    """A figure computed from only some of the ingredients is a floor, not an estimate. Older results carry
+    no flag, so fall back to the coverage they do carry."""
+    flag = nutrition.get("lower_bound")
+    if isinstance(flag, bool):
+        return flag
+    pct = nutrition.get("coverage_pct")
+    return isinstance(pct, int | float) and pct < 100.0
+
+
 def nutrition_dimension(recipe: dict[str, Any]) -> dict[str, Any]:
     nutrition = recipe.get("nutrition_info")
     if not isinstance(nutrition, dict):
@@ -255,10 +265,16 @@ def nutrition_dimension(recipe: dict[str, Any]) -> dict[str, Any]:
         ("fiber_g", "fiber", "g"),
         ("sodium_mg", "sodium", "mg"),
     ]
+    floor = is_lower_bound(nutrition)
+    lead = "at least " if floor else ""
     parts = []
     for key, label, unit in fields:
         if key in nutrition:
-            parts.append(f"{nutrition[key]} kcal" if label == "kcal" else f"{nutrition[key]} {unit} {label}")
+            parts.append(
+                f"{lead}{nutrition[key]} kcal"
+                if label == "kcal"
+                else f"{lead}{nutrition[key]} {unit} {label}"
+            )
     servings = nutrition.get("servings")
     basis = f"Per serving (recipe sized for {servings} serving(s))" if servings else "Per serving"
     sentences = [f"{basis}: {', '.join(parts)}."]

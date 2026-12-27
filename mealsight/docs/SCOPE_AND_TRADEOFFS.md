@@ -181,6 +181,31 @@ Measured effect: adding cross-day depletion tracking, which fixed a real bug whe
 changed the demo plan's cookable count from 4 of 7 to 4 of 7. On that pantry the checkable lines in a 7-day plan are a
 handful (lime, tomatoes, olive oil, cumin, flour), so the tracking is correct and rarely visible until someone enters amounts.
 
+### Where nutrition reaches
+
+Nutrition is computable for 126 of the 250 recipes; for the other 124 the corpus gives a count (4 eggs, 2 large carrots)
+rather than a weight for too much of the dish, and no weight is invented, so no figure is shown and the reason names the
+ingredients that could not be measured. That is a stated boundary, not a defect: it is the quantity boundary above applied
+to calories. A line is weighed only when its unit says how much it is (grams, cups, tablespoons, and the four countable units
+with one accepted size: a clove of garlic, a 400 g can, a pinch, a dash). A bare count is left out, and so are the units whose
+weight depends on what is being counted: `stick` was once 113 g (a US butter stick) and in this corpus is only ever celery or
+rosemary, and `slice`, `piece`, `bunch`, `packet` and `handful` are the same kind of guess. A weight written in the recipe
+("2 (460g) Chicken Legs") is read, because it is stated and not estimated.
+
+Three rules follow, each chosen so that a number is never more confident than its data:
+
+- **A figure needs at least half the ingredients counted and no critical ingredient left out.** Otherwise it is withheld. Rosol,
+  a chicken soup, summed to 6 kcal with its chicken left out; a caveat under that number does not stop anyone reading it.
+- **A figure from only some of the ingredients is a floor, and reads "at least".** In the panel, the plan, the weekly grade, the
+  text answer, the reasoning facts and the model's prompt (which is also told not to call the dish light). Only a recipe with
+  every ingredient counted (7 of 250) reads as a plain figure. The `low_carb` and `low_calorie` tags need every ingredient
+  counted too, because a floor can show "at least" and never "at most".
+- **Coverage is measured by ingredient line, not by mass.** A figure that passes the floor can still understate badly when a
+  dropped line was a large part of the dish. Grilled Mac and Cheese Sandwich shows "at least 472 kcal" at 79% coverage, with
+  its bread and both cheeses unmeasured: 11 of 14 lines counted, and the missing three are most of what a sandwich is. The
+  figure is true as a lower bound and says so, and is still far from the dish's real total. A mass-weighted floor would need
+  the weights we decided not to estimate.
+
 ## What the system refuses to claim
 
 - **Nutritional restrictions are disclosed, not enforced:** low-carb, keto, low-sodium, low-fat and paleo. Measured over the
@@ -265,8 +290,9 @@ shrinkage the cuisine scores use, so one rating is weak evidence.
 - **Weekly nutrition is graded, not summed blindly.** `calculate_nutrition` is per serving with a per-recipe ingredient
   coverage. A week is one serving per EATING day, so a leftover day counts again but is not a second cook. Every day complete:
   totals. Average ingredient coverage at least 75%: totals shown as "at least". Below that: no weekly figure, only the average
-  of the days that are complete, labelled. Real corpus: 96 of 250 recipes have full coverage, 218 have at least 75%, so
-  most real weeks are "at least". Done days are included (their nutrition is looked up); a removed recipe counts as no data.
+  of the days that are complete, labelled. Real corpus (2026-12-27): 7 of 250 recipes have full coverage, 119 more have a figure that is a
+  lower bound, and 124 have no figure; a day with no figure counts as no data, so a week with several of them has no weekly figure
+  and the plan names the ingredients that could not be measured. Done days are included (their nutrition is looked up); a removed recipe counts as no data.
 - **Export has no dependency.** Print uses the browser's print dialog (which can save as PDF) and a small `@media print`
   rule; copy uses the clipboard API with a hidden-textarea fallback. The shopping list copies as plain `[ ] item - amount`
   lines by store section, with ticks as they stand.

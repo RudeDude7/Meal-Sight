@@ -12,7 +12,7 @@ copies: section 3 (numbers), section 4 (open items: strike or delete what is don
 section 5 (what the recorded evaluation scores describe). Keep entries short; if one
 needs a page, give it its own notes file and leave a pointer here.
 
-Last updated: 2026-12-27 (entries 1-84). Sections 1, 3, 4, 5 and 6 were rewritten on that date: they had not been kept in
+Last updated: 2026-12-27 (entries 1-85). Sections 1, 3, 4, 5 and 6 were rewritten on that date: they had not been kept in
 place since 2026-12-14 and described a system that no longer exists.
 
 
@@ -1505,6 +1505,25 @@ place since 2026-12-14 and described a system that no longer exists.
    Verified in the browser on the plan page (scratch data); the panel only by component test (a live recommendation needs a provider
    call). OWED: reparse-db on the live recipes.db (app stopped); baseline corpus hash re-record (CI matcher gate red until then); a full
    eval run for the model-driven dimensions (prompt content changed). Not committed.
+
+85. SIX MORE GUESSED WEIGHTS REMOVED; PARTIAL FIGURES READ "AT LEAST"; THE BOUNDARY DOCUMENTED (2026-12-27)
+ - Removed from the nutrition weight table: stick (113 g, a US butter stick; in this corpus only celery and rosemary), piece, bunch,
+   packet, slice, handful. Kept: clove 5 g, can 400 g, pinch, dash. Predicted before applying: 126 of 250 recipes still show a figure
+   (130 before); 4 moved to withheld (Ribollita, Beef Sunday Roast, Chicken & mushroom Hotpot, Lasagna Sandwiches; slice caused 3).
+   Recipes at full coverage 11 -> 7. Matching and corpus hash unchanged (1f5fd8a37952).
+ - Known weakness, stated not fixed: coverage is counted by ingredient LINE, not mass, so a shown figure can still understate when a
+   dropped line was most of the dish (Grilled Mac and Cheese Sandwich: bread and both cheeses unmeasured, "important" not
+   "critical", so it passes the floor at 79%).
+ - Any figure with coverage under 100% (lower_bound flag, fallback to coverage_pct) now reads "at least" in the panel (per cell and a
+   stamp), the text answer, the reasoning facts and the model prompt, which also says THESE ARE LOWER BOUNDS and not to call the dish
+   light. The coverage note names the unmeasured ingredients. Full coverage (7 recipes) reads plain. Plan day list still shows a
+   percentage for partial days (names only for withheld days).
+ - Docs: SCOPE_AND_TRADEOFFS.md new "Where nutrition reaches" (126 of 250, the three rules, Grilled Mac and Cheese as the example);
+   its stale weekly-nutrition numbers fixed (7 full, 119 lower-bound, 124 none). Root README.md: new bullet "computed for 126 of 250
+   recipes and withheld for the rest"; the 13 g / 241 g figures now labelled as from the invented-100 g era.
+ - Verified in Chrome on scratch data: panel for a partial, a full and a withheld recipe, and a week mixing full, partial and
+   withheld days. Backend 2759 tests, frontend 477, ruff and mypy clean. Still owed: reparse-db on the live recipes.db, baseline
+   corpus-hash re-record, full eval run. Not committed.
 
 ---------------------------------------------------------------------
 5. WHAT THE RECORDED EVALUATION SCORES DESCRIBE

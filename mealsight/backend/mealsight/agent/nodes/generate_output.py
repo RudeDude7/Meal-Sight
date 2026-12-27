@@ -40,6 +40,7 @@ from langgraph.runtime import Runtime
 
 from mealsight.agent.context import AgentContext
 from mealsight.agent.grocery_feed import grocery_ingredients as _grocery_ingredients
+from mealsight.agent.reasoning_facts import is_lower_bound
 from mealsight.agent.state import MealSightState
 from mealsight.matching.normalize import normalize_ingredient
 from mealsight.pantry.sufficiency import check_sufficiency
@@ -309,10 +310,12 @@ def _format_available_response(
         if nutrition_info.get("withheld"):
             lines.append(f"\n{coverage_note}")
         else:
+            lead = "at least " if is_lower_bound(nutrition_info) else ""
             lines.append(
-                f"\nNutrition (per serving): {nutrition_info.get('calories')} cal, "
-                f"{nutrition_info.get('protein_g')}g protein, {nutrition_info.get('carbs_g')}g carbs, "
-                f"{nutrition_info.get('fat_g')}g fat. {coverage_note}"
+                f"\nNutrition (per serving): {lead}{nutrition_info.get('calories')} cal, "
+                f"{lead}{nutrition_info.get('protein_g')}g protein, "
+                f"{lead}{nutrition_info.get('carbs_g')}g carbs, "
+                f"{lead}{nutrition_info.get('fat_g')}g fat. {coverage_note}"
             )
 
     lines.extend(_format_grocery_list(grocery_list))

@@ -16,9 +16,11 @@ const deletePantryItem = vi.fn()
 const deletePantryItems = vi.fn()
 const logWaste = vi.fn()
 const createMealPlan = vi.fn()
+const getExpiring = vi.fn()
+const getRecipeByIngredients = vi.fn()
 vi.mock('@/api/pantry', () => ({
   getPantry: (...a: unknown[]) => getPantry(...a),
-  getExpiringPantryItems: () => Promise.resolve({ items: [], count: 0 }),
+  getExpiringPantryItems: () => getExpiring(),
   deletePantryItem: (...a: unknown[]) => deletePantryItem(...a),
   deletePantryItems: (...a: unknown[]) => deletePantryItems(...a),
   editPantryItem: vi.fn(),
@@ -30,6 +32,9 @@ vi.mock('@/api/pantry', () => ({
 }))
 vi.mock('@/api/waste', () => ({ logWaste: (...a: unknown[]) => logWaste(...a) }))
 vi.mock('@/api/mealPlan', () => ({ createMealPlan: (...a: unknown[]) => createMealPlan(...a) }))
+vi.mock('@/api/recipes', () => ({
+  getRecipeByIngredients: (...a: unknown[]) => getRecipeByIngredients(...a),
+}))
 
 const row = (id: number, name: string, extra: Partial<PantryItem> = {}): PantryItem => ({
   id,
@@ -164,8 +169,17 @@ beforeEach(() => {
   localStorage.clear()
   vi.useFakeTimers({ toFake: ['Date'] })
   vi.setSystemTime(new Date('2026-12-23T12:00:00Z'))
-  for (const fn of [getPantry, deletePantryItem, deletePantryItems, logWaste, createMealPlan])
+  for (const fn of [
+    getPantry,
+    deletePantryItem,
+    deletePantryItems,
+    logWaste,
+    createMealPlan,
+    getExpiring,
+    getRecipeByIngredients,
+  ])
     fn.mockReset()
+  getExpiring.mockResolvedValue({ items: [], count: 0 })
   getPantry.mockResolvedValue({ items: PANTRY, count: PANTRY.length })
   deletePantryItem.mockResolvedValue(undefined)
   deletePantryItems.mockResolvedValue({
@@ -256,5 +270,58 @@ describe('removing something the plan uses', () => {
 
     expect(logWaste).toHaveBeenCalledTimes(2)
     expect(planNote(page)).toContain('of your plan use what you threw out.')
+  })
+})
+
+describe('recipes that use an expiring item', () => {
+  const expiringItem = (name: string, days: number) => ({
+    name,
+    quantity: 4,
+    unit: null,
+    days_remaining: days,
+    suggested_action: `Use ${name} soon.`,
+  })
+  const toggles = (page: HTMLElement) => [
+    ...page.querySelectorAll<HTMLButtonElement>('[data-testid="recipes-using-toggle"]'),
+  ]
+
+  it('offers the disclosure on expiring-soon rows only, and asks for nothing on load', async () => {
+    getExpiring.mockResolvedValue({
+      items: [expiringItem('egg', 2), expiringItem('milk', -3), expiringItem('cream', -3)],
+      count: 3,
+    })
+    const page = await mount()
+
+    expect(toggles(page)).toHaveLength(1) // egg: kiwi is not expiring, milk and cream are expired
+    expect(toggles(page)[0]?.getAttribute('aria-label')).toBe('Show recipes that use egg')
+    expect(getRecipeByIngredients).not.toHaveBeenCalled()
+  })
+
+  it('looks the recipes up only when one is opened, and each links to its page', async () => {
+    getExpiring.mockResolvedValue({ items: [expiringItem('egg', 2)], count: 1 })
+    getRecipeByIngredients.mockResolvedValue({
+      results: [
+        {
+          id: '52855',
+          name: 'Banana Pancakes',
+          cuisine: null,
+          meal_type: null,
+          cook_time_minutes: 20,
+          match_percentage: 1,
+          matched_ingredient_names: ['Egg'],
+          recipe_ingredient_count: 6,
+        },
+      ],
+      total_matched: 1,
+    })
+    const page = await mount()
+
+    await click(toggles(page)[0])
+
+    expect(getRecipeByIngredients).toHaveBeenCalledTimes(1)
+    expect(getRecipeByIngredients.mock.calls[0]?.[0]).toEqual(['egg'])
+    expect(page.querySelector('[data-testid="recipes-using-list"] a')?.getAttribute('href')).toBe(
+      '/recipe/52855',
+    )
   })
 })

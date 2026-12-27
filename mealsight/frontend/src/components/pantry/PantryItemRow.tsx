@@ -3,6 +3,7 @@ import { useState } from 'react'
 import { ApiError } from '@/api/client'
 import { AmountFields } from '@/components/pantry/AmountFields'
 import { ExpiryEditor } from '@/components/pantry/ExpiryEditor'
+import { RecipesUsing } from '@/components/pantry/RecipesUsing'
 import { Button } from '@/components/primitives/Button'
 import { FillBar } from '@/components/primitives/FillBar'
 import { Stamp } from '@/components/primitives/Stamp'
@@ -378,6 +379,8 @@ export function PantryItemRow({
             {expiry.detail && <p className="text-label text-steel-400">{expiry.detail}</p>}
             {/* The backend's own real suggested_action copy, never rewritten here. */}
             {expiring && <p className="text-label text-ink-600">{expiring.suggested_action}</p>}
+            {/* Only for food that is still good: an expired item is thrown out, not cooked. */}
+            {expiringSoon && <RecipesUsing name={item.name} label={label} />}
             {!expiring && !expired && stale && (
               <p className="text-label text-signal-info">
                 Not seen in the pantry for {daysSinceLastSeen(item.last_seen_date)} days — worth

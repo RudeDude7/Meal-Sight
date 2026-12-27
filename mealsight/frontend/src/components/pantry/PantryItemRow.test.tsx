@@ -305,3 +305,31 @@ describe('editing the expiry', () => {
     expect(el.textContent).toContain('Enter the expiry date printed on the pack')
   })
 })
+
+describe('recipes that use it', () => {
+  const soon = {
+    name: 'meat look like ham or pork',
+    quantity: 1,
+    unit: 'pack',
+    days_remaining: 2,
+    suggested_action: 'Use it soon.',
+  }
+  const has = (el: HTMLElement) => el.querySelector('[data-testid="recipes-using-toggle"]') !== null
+
+  it('is offered on an item that is expiring soon', () => {
+    const el = mount(row({ ...ITEM, days_remaining: 2 }, { expiring: soon }))
+    expect(has(el)).toBe(true)
+  })
+
+  it('is not offered on an expired item, which is thrown out, not cooked', () => {
+    const el = mount(
+      row({ ...ITEM, days_remaining: -1 }, { expiring: { ...soon, days_remaining: -1 } }),
+    )
+    expect(has(el)).toBe(false)
+  })
+
+  it('is not offered on an item that is not expiring', () => {
+    const el = mount(row({ ...ITEM, days_remaining: 20 }))
+    expect(has(el)).toBe(false)
+  })
+})

@@ -1430,6 +1430,20 @@ Last updated: 2026-12-14 (entries 1-38).
  - Tests: parametrised step-down cases, an "it is the same amount" check, splash, and a real-corpus guard that no ingredient renders "0" at 1 to 12 servings. Backend 2691, frontend 450, ruff, mypy --strict,
    npm run check clean. Not committed.
 
+80. "RECIPES THAT USE IT" UNDER EXPIRING PANTRY ITEMS (2026-12-27)
+ - Built (frontend only; no backend, matching or scoring change): components/pantry/RecipesUsing.tsx, a collapsed toggle under each EXPIRING-SOON row on the Pantry page, one line added to PantryItemRow (rendered when
+   the row is expiring and not expired, so the expired panel keeps only "Throw out"). It fetches ONLY when opened, with the existing getRecipeByIngredients([item name]); lists each recipe as a link to /recipe/:id
+   with its cook time; caps the list at 8 (RECIPES_SHOWN) and says "and N more recipes use it" with N = total_matched minus 8; says "No recipe in the collection uses kiwi." for an empty answer; shows the server's
+   message with a retry on failure; reuses the answer on close and reopen. Unranked by design (no cookability ranking: that needs a new endpoint; the recipe page shows what is missing). Tests: RecipesUsing.test.tsx
+   (8), three PantryItemRow cases (expiring offered, expired not, non-expiring not), two Pantry page cases (one toggle for the one expiring-soon row, none for kiwi or the two expired ones; no request on load; open
+   asks once with ['egg'] and links through). Pantry.test.tsx's expiring mock became controllable and it now mocks @/api/recipes; nothing outside the Pantry page was edited.
+ - Verified in the browser (scratch backend with dummy API keys, so no provider could be reached; scratch pantry of 91 rows with 25 expiring-soon items, 2 expired, onion and kiwi): loading /pantry made 7 API
+   calls and ZERO to by-ingredients, all 25 collapsed; 25 toggles on the 25 expiring rows and 0 on the 2 expired rows; opening onion made exactly 1 request (reopening 0 more) and listed 8 recipes with "and 88 more
+   recipes use it" (the search returns 96 for onion, not the 84 exact-name figure, because it resolves synonyms); the first link went to /recipe/52885 and the recipe page loaded; kiwi showed the empty state.
+ - Caught by looking at the screenshot: the full-size ghost Button made every row about 46px taller (25 rows is a lot of page); the toggle now uses the same Button with a compact override (!px-0 !py-0 !text-label).
+ - Limits: the by-ingredients endpoint returns only its first 20 recipes, so the overflow count is true but the rest cannot be reached from here (that would need a change to the endpoint). A corpus recipe name has a
+   leading space (" Bubble & Squeak"), an existing data oddity, not touched. Backend 2691, frontend 463, ruff, mypy --strict, npm run check (from a clean dist) clean. Not committed.
+
 ---------------------------------------------------------------------
 5. WHAT THE RECORDED EVALUATION SCORES DESCRIBE
 ---------------------------------------------------------------------

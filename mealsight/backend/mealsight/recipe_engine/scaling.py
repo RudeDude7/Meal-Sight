@@ -8,8 +8,15 @@ Deterministic, no LLM calls. The three rules that matter here:
   2. Countable units (a clove of garlic, a can of tomatoes) round to a
      whole number, minimum 1 — you can't buy 0.375 cloves of garlic, and
      scaling down should never make a real ingredient disappear.
-  3. To-taste and dash-style quantities (dash, pinch, handful, or no
-     quantity at all) are left alone; there is nothing to scale.
+  3. To-taste and dash-style quantities (dash, pinch, handful, splash, or
+     no quantity at all) are left alone; there is nothing to scale.
+  4. A measure scaled too small for its unit steps DOWN the unit instead
+     of rounding to zero (1/16 cup becomes "1 tbsp", 1/32 cup becomes
+     "1/2 tsp" territory), and where even the smallest unit leaves a
+     negligible amount it says so in words ("1 pinch"). A required
+     ingredient is never shown as "0". This is the mirror of the grocery
+     list rounding countable things UP: nobody buys a quarter carrot, and
+     nobody measures out 0 cups of oil.
 """
 
 from __future__ import annotations
@@ -30,9 +37,32 @@ COUNTABLE_UNITS: frozenset[str] = frozenset({"clove", "can", "slice", "stick", "
 
 # Left unscaled entirely: a "dash" or "pinch" is inherently a rough,
 # to-taste amount, not a precise quantity meant to be multiplied.
-NON_SCALING_UNITS: frozenset[str] = frozenset({"dash", "pinch", "handful"})
+NON_SCALING_UNITS: frozenset[str] = frozenset({"dash", "pinch", "handful", "splash"})
 
 _FRACTION_DENOMINATOR_LIMIT = 8
+
+# The next unit down for a measure too small to read in its own unit: unit -> (the smaller unit, how many of
+# it make one of this unit, and below how many of THIS unit to step down). 1 cup is 16 tbsp, 1 tbsp is 3 tsp,
+# 1 l is 1000 ml, 1 kg is 1000 g, 1 lb is 16 oz, 1 oz is 28.35 g. A quarter of a cup is the smallest cup
+# measure people use ("1/8 cup" reads as 2 tbsp); under a tablespoon is teaspoons ("1/2 tbsp" reads as 1 1/2
+# tsp).
+_STEP_DOWN: dict[str, tuple[str, float, float]] = {
+    "cup": ("tbsp", 16.0, 0.25),
+    "tbsp": ("tsp", 3.0, 1.0),
+    "l": ("ml", 1000.0, 0.25),
+    "kg": ("g", 1000.0, 0.25),
+    "lb": ("oz", 16.0, 0.25),
+    # Under an eighth of an ounce (3.5 g) is grams; 1/16 oz is about 2 g, which is not a pinch.
+    "oz": ("g", 28.3495, 0.125),
+}
+
+# The smallest unit of each ladder, and below how much of it to stop giving a number and say so in words:
+# unit -> (the smallest amount worth writing, the word for less than that). 1/16 tsp is the classic pinch.
+_NEGLIGIBLE: dict[str, tuple[float, str]] = {
+    "tsp": (0.125, "pinch"),
+    "g": (0.5, "pinch"),
+    "ml": (0.5, "dash"),
+}
 
 # Cook time is only adjusted outside this scale-factor band — see
 # _adjust_cook_time's docstring for why, and how.
@@ -53,11 +83,53 @@ def _format_quantity(value: float) -> str:
     return f"{whole} {remainder_numerator}/{fraction.denominator}"
 
 
-def _scale_quantity(quantity: float, unit: str | None, scale_factor: float) -> str:
+def _format_eighths(value: float) -> str:
+    """A small quantity as a mixed fraction in eighths ("1/8", "1 1/2"), halves rounding up. Eighths only:
+    a small amount snapped to fifths or sevenths ("1/5 tsp") is not a measure anyone has a spoon for."""
+    eighths = max(1, int(value * 8 + 0.5))
+    whole, remainder = divmod(eighths, 8)
+    fraction = Fraction(remainder, 8)
+    if remainder == 0:
+        return str(whole)
+    text = f"{fraction.numerator}/{fraction.denominator}"
+    return text if whole == 0 else f"{whole} {text}"
+
+
+def _format_metric(value: float) -> str:
+    """Grams or millilitres after stepping down: whole numbers from 10 up, halves below ("2", "1.5")."""
+    if value >= 10:
+        return str(int(value + 0.5))
+    halves = max(1, int(value * 2 + 0.5))
+    whole, half = divmod(halves, 2)
+    return f"{whole}.5" if half else str(whole)
+
+
+def _scale_measure(value: float, unit: str) -> tuple[str, str]:
+    """(quantity_display, unit) for a continuous measure after scaling: the unit steps down while the amount
+    is too small for it, and an amount negligible even in the smallest unit becomes "1 pinch" or "1 dash".
+    Never "0"."""
+    stepped = False
+    while unit in _STEP_DOWN and value < _STEP_DOWN[unit][2]:
+        unit, per, _ = _STEP_DOWN[unit]
+        value *= per
+        stepped = True
+    negligible = _NEGLIGIBLE.get(unit)
+    if negligible is not None and value < negligible[0]:
+        return "1", negligible[1]
+    if stepped and unit in ("g", "ml"):
+        return _format_metric(value), unit
+    if stepped or (unit in _NEGLIGIBLE and value < 1):
+        return _format_eighths(value), unit
+    display = _format_quantity(value)
+    # A quantity that still rounds to nothing (a unit this module has no ladder for) is at least one.
+    return ("1" if display == "0" else display), unit
+
+
+def _scale_quantity(quantity: float, unit: str | None, scale_factor: float) -> tuple[str, str | None]:
     scaled = quantity * scale_factor
     if unit in COUNTABLE_UNITS or unit is None:
-        return str(max(1, round(scaled)))
-    return _format_quantity(scaled)
+        return str(max(1, round(scaled))), unit
+    return _scale_measure(scaled, unit)
 
 
 def scaled_cook_time(
@@ -118,12 +190,12 @@ async def scale_recipe(db: Database, recipe_id: str, target_servings: int) -> Sc
             )
             continue
 
-        display = _scale_quantity(ingredient.quantity, ingredient.unit, scale_factor)
+        display, unit = _scale_quantity(ingredient.quantity, ingredient.unit, scale_factor)
         scaled_ingredients.append(
             ScaledIngredient(
                 name=ingredient.name,
                 quantity_display=display,
-                unit=ingredient.unit,
+                unit=unit,
                 importance=ingredient.importance,
                 notes=ingredient.notes,
             )

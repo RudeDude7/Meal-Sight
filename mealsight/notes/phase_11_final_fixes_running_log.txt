@@ -1378,7 +1378,57 @@ Last updated: 2026-12-14 (entries 1-38).
    (142 ingredients unitless in one recipe and by weight in another), #19 (the grocery migration runs every startup). Water and ice (#11) was already there.
  - SCOPE_AND_TRADEOFFS: plans in localStorage; grocery list shared; boolean purchase tracking; two days past an estimated shelf life still available and earns nothing; vision aliases only when the model
    repeats its wording; tags removed, not asserted, where provenance cannot be verified; animal-rennet cheese stays vegetarian; numeric ingredient names accepted on purpose ("00 flour", "7UP"; moved here
-   from the issue list); the overlap measurement (note 73). README and EVALUATION.md NOT yet updated for the new baseline. Not committed.
+   from the issue list); the overlap measurement (note 73). README and EVALUATION.md were not yet updated for the new baseline at this point (see note 76).
+
+76. README.md AND EVALUATION.md UPDATED FROM THE RECORDED RUN; WHAT WAS VERIFIED BEFORE WRITING (2026-12-26; committed by the user as 05a7e55)
+ - Verified, not copied: the MCP tool count is 44 (recipe_engine 7, pantry_manager 26, user_intelligence 11), from the source and from the live health checks in the run log; the README said 26 (pantry_manager
+   8). The demo pantry has 73 of 250 recipes cookable, not 68 (68 was 2026-12-14, before water and ice stopped being shoppable); the 6 to 13 figure is the author's 80-row live pantry. The Dimension 2
+   evidence: the old corpus rebuilt from the committed snapshot with the seeder as it stood before afab011, checked with the eval's own ingredient word list, flags 45 tag/ingredient contradictions across
+   36 recipes (17 gluten-free, 16 vegetarian, 7 vegan, 3 dairy-free, 2 nut-free); the current corpus flags 0. Timings from the recorded run: 59.5 s per Dimension 2 request, 58.5 s per Dimension 4, 60.0 s per
+   Dimension 5 (two model calls each, about 30 s per call), 29.3 s per photo; 466,559 tokens; 1 h 46 min. A back-to-back photo recommendation (three calls, about 90 s) is DERIVED, never timed.
+ - EVALUATION.md: new headline table (six entries with tolerances), new methodology paragraphs (D2 verifies by ingredient, with the independence caveat; the clock; the D4 split; unmeasured cases; scores and
+   hashes re-recorded together), a new section 3b for the recorded run (3a kept as history), known gaps (d4_13 facts only, D5 reads tags, D2 and D5 clock-independence not established, dinner-hour
+   freshness untested), caveats, four new rows in the bugs table. README.md: tool count, scores table, cookable count, token cost, run time, test counts (2,671 backend, 450 frontend), the D2 tautology, the
+   clock bug, the overlap figure (matching SCOPE_AND_TRADEOFFS), the timings corrected (62 to 64 s is a first-run number from a full bucket; the cost is the provider limit, not compute).
+ - D2's tolerance is 0.02 (one case) in the baseline, not 0 as the request said; the docs say what the baseline says. SCOPE_AND_TRADEOFFS lines on d4_13 rewritten from the baseline note (facts only).
+
+77. STALE FIGURES SWEPT; TIMEOUTS FIXED; PREFLIGHT MESSAGE (2026-12-26; commit d341f02, first of two)
+ - Fixed: SCOPE_AND_TRADEOFFS (Dimension 1 0.5478 twice; the 491-line split is labelled as measured on the 68 recipes cookable on 2026-12-14, because the figures belong to that set, not relabelled 73),
+   CI.md (0.5478; 467,000 tokens, about 5 cents at the rate the earlier 4-cent figure implied, not re-verified against a price list; about 210 calls; 1 h 46 min), EVALUATION section 3 (the 11 to 17 minutes is
+   labelled as the old allowance and 1 h 46 min is what a reader sees first), item 6 (the quirk observed clean on 2026-12-26: every evaluation process that day exited by itself).
+ - eval-full.yml: the step timeout is now 120 minutes and the job 130 (were 30 and 40; a real run at 2 requests a minute is 1 h 46 min, so the workflow could not finish). The min_rpm input still defaults to
+   10, so a manual dispatch needs --min-rpm 2 to pass preflight; its description says so. eval/preflight.py: FULL_RUN_CALLS = 210 and the low-rate message computes the wait from the key's limit.
+ - A repo-wide grep of 0.542, 22%, 4.4%, 68 cookable, 26 tools and the old pantry_manager count found nothing left apart from dated history. eval/README.md gained an entry for the clock pin, the D4 split, the
+   freshness rule, unmeasured cases and the re-recorded baseline, and its opening list now covers D1 to D5 (D2 at 55 cases). (My earlier statement that it had no 2026-12-26 entry was wrong: it already had
+   the D2 ingredient-check entry.)
+
+78. ATTAINABILITY LABELS RE-DERIVED; d2_28 CORRECTED (2026-12-26; commit d341f02, second of two)
+ - cases.py said the labels were derived against 68 of 250 cookable; the demo pantry has 73 (71 in the pinned snack-hour view). All 55 D2 labels (expect_refusal and cuisine_attainable) were re-derived with the
+   scorer's own checks, no provider call, in three views (whole corpus; snack-hour; snack-hour with restriction-aware matching). One disagreement: d2_28 cuisine_attainable False to True (Pizza Express Margherita,
+   the only cookable Italian vegetarian recipe, lacked water among four lines on 2026-12-11 and water stopped being shoppable on 2026-12-21, 981a290). The other 54 held; d2_15 is still the only unsatisfiable
+   case. D4 (15) and D5 (20) re-derive with no label defects, and D3's 32 match the matcher every run. The run itself had flagged d2_28 under soft_unattainable_unexpected_hits.
+ - CORRECTIONS entry for d2_28 keeps the history (True on the 64-row fixture, False on 2026-12-11 by the gap rule, True again on 2026-12-26) and a third-round comment block was added. The soft metrics re-score
+   from the recorded scorecard's per-case data with no re-run (the method reproduces the recorded numbers exactly under the old labels): headline 1.000 over 11 attainable cases instead of 10, unexpected hits
+   none, pooled 0.733 unchanged. Nothing the baseline gates moves; the scorecard file is not edited.
+ - A stray `git stash` in one command was popped at once (all five modified files restored, stash empty). A first D5 label-derivation job stalled behind a buffering pipe and was killed; the re-run completed
+   in minutes with no rate-limit waits, so no provider calls were made. Backend 2671, ruff, mypy --strict clean.
+
+79. SCALED RECIPES NO LONGER RENDER "0 cup Olive Oil" (2026-12-27)
+ - Report first (as asked): Feteer Meshaltet is stored for 4 servings with olive oil 0.25 cup and salt 0.25 tsp; at 1 serving both scale to 0.0625 and scaling._format_quantity (nearest eighth or coarser) snaps
+   exactly-halfway 1/16 to "0". The zero is ONLY in the display string: ScaledIngredient carries just quantity_display, computed per request and persisted nowhere. Cooking never reads it; cook.py uses the numeric
+   scaled_quantity(quantity, factor) = 0.0625, so the deduction was already right. The "not checked for 2 of 2 lines" line was unrelated: those pantry rows are held as "1 bottle/container with no amount
+   entered", so sufficiency stops before comparing. Census over the corpus: 49 lines in 31 recipes rendered "0" at 1 serving (29 tsp, 18 cup, 1 lb, 1 oz), 2 at 2 servings, none at 3 or more.
+ - Fix in recipe_engine/scaling.py (the one place every consumer reads: the page, the written final response, the recipe page): a measure too small for its unit steps DOWN (cup below 1/4 to tbsp, tbsp below 1 to
+   tsp, l to ml, kg to g, lb to oz, oz below 1/8 to g); where the smallest unit is still negligible it says "1 pinch" (under 1/8 tsp or 0.5 g) or "1 dash" (under 0.5 ml); a required ingredient is never "0" and is
+   still listed. Stepped amounts snap to eighths (grams and millilitres: whole numbers from 10, halves below); readable amounts are untouched; "splash" now joins dash and pinch as unscaled. The mirror of the
+   grocery list rounding countables UP. My first oz threshold read 0.0625 oz (about 1.8 g) as "1 pinch Yeast"; caught in the browser and changed to step oz down to grams ("2 g"). The request's example
+   (0.025 cup = half a teaspoon) is about 1.2 tsp; the principle was unaffected.
+ - Verified in a scratch backend and frontend with dummy API keys (no provider reachable): Feteer at 1 / 2 / 4 servings reads "1 pinch Salt, 1 tbsp Olive Oil" / "1/8 tsp Salt, 2 tbsp Olive Oil" / "1/4 tsp
+   Salt, 1/4 cup Olive Oil"; 8 other recipes at 1 serving (Arrabiata, Dal fry, General Tsos, Beef Lo Mein, Krispy Kreme, ...) have no zero. Cooking Feteer at 1 serving with olive oil and salt tracked by
+   amount: olive oil 500 -> 485.21 ml, salt 100 -> 99.62 g (0.0625 cup and 0.0625 tsp). The "not checked" line is unchanged by the fix: 0 checked, 3 not on container-only rows; salt and olive oil become
+   checked (2 checked, 1 not) once amounts are entered. Left alone: an existing "3/7 cup Water" (a seven-denominator fraction) in the Krispy Kreme recipe.
+ - Tests: parametrised step-down cases, an "it is the same amount" check, splash, and a real-corpus guard that no ingredient renders "0" at 1 to 12 servings. Backend 2691, frontend 450, ruff, mypy --strict,
+   npm run check clean. Not committed.
 
 ---------------------------------------------------------------------
 5. WHAT THE RECORDED EVALUATION SCORES DESCRIBE

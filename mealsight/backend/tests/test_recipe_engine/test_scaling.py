@@ -158,3 +158,92 @@ async def test_raises_for_non_positive_target_servings(recipe_db: Database) -> N
 
     with pytest.raises(ValueError):
         await scale_recipe(recipe_db, "1", target_servings=0)
+
+
+@pytest.mark.parametrize(
+    ("quantity", "unit", "factor", "display", "shown_unit"),
+    [
+        (0.25, "cup", 0.25, "1", "tbsp"),  # 1/16 cup used to render as "0 cup"
+        (0.25, "cup", 0.5, "2", "tbsp"),  # 1/8 cup reads as 2 tbsp
+        (1.0, "cup", 0.03, "1 1/2", "tsp"),  # cup -> tbsp -> tsp
+        (0.5, "tbsp", 0.5, "3/4", "tsp"),
+        (0.25, "tsp", 0.25, "1", "pinch"),  # 1/16 tsp used to render as "0 tsp"
+        (1.0, "tsp", 0.05, "1", "pinch"),
+        (1.0, "lb", 0.1, "1 5/8", "oz"),
+        (0.25, "oz", 0.25, "2", "g"),  # 1/16 oz is about 2 g, not a pinch
+        (0.5, "oz", 0.5, "1/4", "oz"),
+        (1.0, "l", 0.1, "100", "ml"),
+        (1.0, "kg", 0.2, "200", "g"),
+        (2.0, "g", 0.1, "1", "pinch"),
+        (1.0, "ml", 0.25, "1", "dash"),
+        # Amounts already readable in their own unit are left exactly as they were.
+        (1.0, "cup", 0.5, "1/2", "cup"),
+        (1.5, "cup", 0.25, "3/8", "cup"),
+        (0.25, "tsp", 0.5, "1/8", "tsp"),
+        (4.0, "cup", 0.25, "1", "cup"),
+    ],
+)
+async def test_a_measure_too_small_for_its_unit_steps_down_and_is_never_zero(
+    recipe_db: Database, quantity: float, unit: str, factor: float, display: str, shown_unit: str
+) -> None:
+    await insert_recipe(
+        recipe_db,
+        recipe_id="1",
+        name="Test",
+        servings_base=100,
+        ingredients=[
+            {"name": "x", "quantity": quantity, "unit": unit, "importance": "important", "raw_measure": ""}
+        ],
+    )
+
+    scaled = await scale_recipe(recipe_db, "1", target_servings=int(100 * factor))
+
+    assert (scaled.ingredients[0].quantity_display, scaled.ingredients[0].unit) == (display, shown_unit)
+    assert scaled.ingredients[0].quantity_display != "0"
+
+
+async def test_the_stepped_down_amount_is_the_same_amount(recipe_db: Database) -> None:
+    """Stepping down changes the unit, not the quantity: 1/16 cup is 1 tbsp, to the eighth of a tsp."""
+    from fractions import Fraction
+
+    per = {"cup": 48.0, "tbsp": 3.0, "tsp": 1.0}  # in teaspoons
+    for quantity, unit, servings in [(1.0, "cup", 3), (0.5, "cup", 7), (2.0, "tbsp", 11), (0.75, "cup", 5)]:
+        await insert_recipe(
+            recipe_db,
+            recipe_id="s",
+            name="S",
+            servings_base=100,
+            ingredients=[
+                {
+                    "name": "x",
+                    "quantity": quantity,
+                    "unit": unit,
+                    "importance": "important",
+                    "raw_measure": "",
+                }
+            ],
+        )
+        got = (await scale_recipe(recipe_db, "s", target_servings=servings)).ingredients[0]
+        assert got.unit in per
+        text = got.quantity_display or ""
+        parts = text.split()
+        shown = sum(Fraction(p) for p in parts)
+        actual_tsp = quantity * servings / 100 * per[unit]
+        assert abs(float(shown) * per[got.unit] - actual_tsp) <= 0.5 * per[got.unit] / 8 + 1e-9
+        await recipe_db.execute("DELETE FROM recipes WHERE id = 's'")
+
+
+async def test_splash_is_left_unscaled_like_a_dash(recipe_db: Database) -> None:
+    await insert_recipe(
+        recipe_db,
+        recipe_id="1",
+        name="Test",
+        servings_base=4,
+        ingredients=[
+            {"name": "oil", "quantity": 1.0, "unit": "splash", "importance": "optional", "raw_measure": ""}
+        ],
+    )
+
+    scaled = await scale_recipe(recipe_db, "1", target_servings=1)
+
+    assert (scaled.ingredients[0].quantity_display, scaled.ingredients[0].unit) == ("1", "splash")

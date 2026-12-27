@@ -12,7 +12,7 @@ copies: section 3 (numbers), section 4 (open items: strike or delete what is don
 section 5 (what the recorded evaluation scores describe). Keep entries short; if one
 needs a page, give it its own notes file and leave a pointer here.
 
-Last updated: 2026-12-27 (entries 1-85). Sections 1, 3, 4, 5 and 6 were rewritten on that date: they had not been kept in
+Last updated: 2026-12-27 (entries 1-86). Sections 1, 3, 4, 5 and 6 were rewritten on that date: they had not been kept in
 place since 2026-12-14 and described a system that no longer exists.
 
 
@@ -1524,6 +1524,22 @@ place since 2026-12-14 and described a system that no longer exists.
  - Verified in Chrome on scratch data: panel for a partial, a full and a withheld recipe, and a week mixing full, partial and
    withheld days. Backend 2759 tests, frontend 477, ruff and mypy clean. Still owed: reparse-db on the live recipes.db, baseline
    corpus-hash re-record, full eval run. Not committed.
+
+86. THREE TESTER DEFECTS, THREE COMMITS (2026-12-27; af8ad4f, e5eb05f, b9f0010; not pushed)
+ - History hid older meals (af8ad4f): the page called get_meal_history with no arguments and inherited the tool's default
+   days_back=14, which is the recommender's "lately" window (an accident of inheritance, not a choice). 3 of 9 meals unreachable
+   (real data: 8 logged, 5 shown). Profile "All time" insights counted all of them, so the two disagreed. The Requests tab had the
+   same cutoff (30 days, 50 rows) over a table that keeps only the latest 200 by design. days_back may now be None (no window); the
+   History and interactions endpoints default to everything; the recommender keeps 14. Each tab states what it shows.
+ - Kept card adopted manual lines (e5eb05f): reproduced. The recommendation's returned list carries hand-typed lines and any earlier
+   kept lines (carry_forward); Keep adopted all of it ("have 2 of 5" with 0 of the recipe's 3), and DROP DELETED the user's hand-typed
+   lines. Now a line is the recipe's only if its needed_for names the recipe (case and spaces ignored); drop never removes a manual
+   line. The exact "2 of 2" in the report was NOT reproduced; the mechanism is the same.
+ - Contradictory notices (b9f0010): the after-cook notice said "The shopping list is up to date" over the "changes pending" banner.
+   Banner right, notice wrong: the notice meant the plan's own list (re-derived at once), the banner the Grocery list of a confirmed
+   plan (updated only when the user presses the button). Notice now takes the case: draft, confirmed in step, or confirmed pending
+   (says nothing, the banner is the one statement). Open: the drift banner's "Update the shopping list" still collides with "Update
+   the Grocery list". Verified in Chrome on scratch data; backend 2767 tests, frontend 481, ruff and mypy clean.
 
 ---------------------------------------------------------------------
 5. WHAT THE RECORDED EVALUATION SCORES DESCRIBE

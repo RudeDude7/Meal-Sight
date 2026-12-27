@@ -1316,6 +1316,70 @@ Last updated: 2026-12-14 (entries 1-38).
    10,000,000 bytes (photo) and 25,000,000 (audio), about 5% tighter than before.
  - Backend 2659, frontend 433, ruff, mypy --strict, npm run check clean. Not committed.
 
+72. THE EVALUATION'S SCORE DEPENDED ON THE HOUR IT RAN; DIMENSION 4 SPLIT; PROVIDER FAILURES ARE UNMEASURED; BASELINE RE-RECORDED (2026-12-26)
+ - Trigger: the first full run scored D4 1.000 (started 16:20); a D4-only re-run of the same commit, databases and code scored 0.800 (started 18:01: d4_02, d4_06, d4_13 failed). My earlier
+   prediction that D4 would DROP (from the eval's stale flat +0.15 freshness rule) had also been wrong, and that is what started the trace.
+ - Where the variance enters: NOT the reasoning model. reason.py does still pick the recipe (RecipeDecision.chosen_recipe_id; only the factual dimensions are rendered from data), but a trace of
+   the three cases, 4 repeats each (12 of 12 runs), gave the SAME ranking and the SAME prompt before the model call every time, and the pipeline had one cookable recipe for d4_02 and d4_13.
+   The input differs by run time: get_context_signals reads datetime.now() (user_intelligence/context.py), the hour sets meal_type (05-10 breakfast, 11-14 lunch, 15-16 snack, 17-20 dinner,
+   21-04 snack) and search_recipes filters the corpus by it (MEAL_TYPE_TO_CORPUS_TYPES: dinner = main and side, 179 of 250; snack = everything but breakfast). The cases' expiring-item recipes
+   (Pancakes, Polskie Nalesniki, Chocolate Gateau, Sugar Pie) are desserts, so they exist at 16:00 and not at 18:00. Every earlier D4 run I could place (Nov 6 to Dec 26) fell in a snack hour
+   except the 0.733 run (started 20:56, case defects) and the 18:01 re-run. CI fires at arbitrary times, so the suite was not reproducible. It does NOT explain d4_13, which failed in snack hours too.
+ - Fix: MEALSIGHT_NOW (ISO datetime) overrides the clock in get_context_signals (_now(); an explicit current_time still wins; a malformed value falls back to the real clock; 3 tests). New
+   eval/clock.py: PINNED_NOW 2026-12-26T16:00:00 and SNACK_MEAL_TYPES (restated, not imported). The runner sets MEALSIGHT_NOW for every dimension (subprocesses inherit it) and the scorecard
+   records eval_clock. D4's hand analysis and D5's aligned set filter by the same meal-type view.
+ - D4 split into two scorecard entries over the same 15 cases. dimension4_freshness_mechanics: no model call (perception and reasoning providers replaced by a stub; the reasoning stub declines to
+   choose, so the node takes its own top-cookable rule): expiring and waste lists, every freshness flag against the independent rule, ranking order; must be exact. dimension4_freshness_prioritization
+   (name kept): the end-to-end outcome. python -m eval dimension4_mechanics / dimension4_outcome run either alone. Measured: mechanics 1.000 four times (one at the real 19:23); outcome 1.000, 0.933,
+   1.000 pinned, the one miss being d4_01 losing its extraction call to a Mistral 429 after retries (scored as failed_to_prioritize).
+ - Freshness rule rewritten from intent in eval/analysis.py with no import from mealsight.matching: expired earns nothing; urgency (4 - days)/4 for 0..3 days; credit 0.15 x min(1, sum of
+   urgencies), so sooner earns more and more items earn more. d4_06 (thyme at -2 days) now expects no_opportunity (CORRECTIONS entry, original kept); its lists are unchanged.
+ - Provider failures are UNMEASURED: a case in which a provider call failed after its retries is left out of the score and counted (Dimensions 2, 4, 5; eval/circuit.py lost_a_call, MAX_UNMEASURED
+   = 2; more than 2 and the dimension fails, run_valid false). D1 still scores a failed call as zero. Outcome tolerance set to 0 as a result (no model variance seen pinned).
+ - Baseline: committed the eval work first (c18b625) so the full run has honest provenance (git_dirty false, diff sha e3b0c44298fc = empty). Full run run_1798341095, pinned, no unmeasured:
+   D1 0.5478 (fails 0.60, inside 0.035), D2 1.000 (55), D3 1.000 (32), D4 mechanics 1.000, D4 outcome 1.000, D5 1.000 (20). All predicted. Re-recorded from that ONE scorecard in one --update
+   (scores plus diet_groups 2b2536c5ce6c -> 6a3ac3a0c04a, avoid_groups ce4fbf73ce94 -> 620a2cce3c79, ranking_weights 88efd6a108e6 -> f89bd382ceaf, recipe_corpus 98dc361f9ff2 -> 42f091e503d0); no
+   threshold changed; D1 stays known_failing. New: the mechanics entry (tolerance 0), run_valid as an invariant on D2/D4/D5, and a top-level baseline notes list printed with every report (7 notes).
+   Gate: all six entries OK; the CI matcher gate (dimension3, then --strict-data) PASSED. 16 test_compare tests updated to the new baseline.
+ - Not established, and written that way in the baseline notes: why d4_13 changed from failing in 7 of 7 runs (Nov 6 to Dec 11) and the Dec 26 dinner-hour re-run to passing in 5 of 5 since (my earlier
+   explanations, model flakiness and a deliberate fix, were not supported); whether D2 and D5 depend on the clock (both only ever ran in lunch and snack hours); freshness at dinner hours (untested,
+   KNOWN_ISSUES #15). The "reasoning step overrides a correct freshness ranking ... identically in every run" lines in SCOPE_AND_TRADEOFFS.md are stale and not yet rewritten.
+ - Backend 2671, ruff, mypy --strict clean. Scorecards run_1798341095 and run_1798341179 (the D3 gate run) are untracked. Real databases untouched (scratch copies). Not committed beyond c18b625.
+
+73. THE 4.4% OVERLAP FIGURE DID NOT REPRODUCE; THE MEAN WAS DROPPED (2026-12-26)
+ - The 125-scenario harness behind notes 53 and 54 was never committed. It survived in scratch (ovl_measure.py, ovl_analyse.py, five raw outputs); the stored outputs do give 4.4% (mean), median 0%,
+   43/68/12, but that only shows the file agrees with itself. Re-run on the current code on copies of the same five pantry states: mean 1.9% (old corpus) and 1.3% (current corpus, 95% CI -4.0 to 6.7),
+   pooled 7.7% and 6.4%. 84 of the 125 scenarios gave a different result than on Dec 22 (all 25 of the seeded and expiring states). Not bisected (the user said not to); the Dec 22 figures predate the
+   freshness scaling and the water fix, which change distinct-ingredient counts by design.
+ - The mean of per-scenario percentages is the unstable part: a plan needing 1 ingredient instead of 3 scores -200% (3- and 4-day plans on the full and expiring pantries), so tiny denominators
+   dominate. The pooled total (what is bought) stays positive.
+ - scripts/measure_overlap_effect.py (new, uncommitted): rebuilds four pantry states from the demo fixture (full, every second row, every fourth row, full with 15 items due
+   in 1-3 days; the 'seeded' state was a snapshot of the live database with TEST rows and cannot be rebuilt; --extra NAME=PATH adds one), empty history, dates pinned, 100 scenarios, about 15 s per
+   state, no provider calls, reads data/recipes.db read-only and writes only its workdir. Result: pooled 3.4% (1,333 against 1,380), median 0%, helped 35 / unchanged 41 / worse 24, mean -6.5%
+   (not quoted), 95% CI includes 0. Docs now say: pooled 3.4% (3.4% to 7.7% across the runs), median 0, the split, why the mean was dropped, the 22% retracted, 4.4% superseded. The old 4.4% text in
+   notes/phase_9_5_multiday_meal_planning.txt is unchanged.
+
+74. THE RECIPE PAGE, AND FOUR LINKS (2026-12-26; built and verified in a scratch copy, then applied to the working tree)
+ - /recipe/:recipeId (pages/Recipe.tsx): RecreatedRecipe extracted from History's RecreatedSection into components/recipe/RecreatedRecipe.tsx and exported (History uses it); serving stepper 1-100 held
+   in the address (?servings=N; out-of-range or non-numeric ignored); CookThis with a per-visit idempotency key and its receipt kept; loading, 404 ("not in the recipe database", Back) and any other error
+   with a retry. No pantry have/missing (the 2-3 day version). Nothing backend: GET /api/recipes/{id}/scaled exists and vercel.json already rewrites to index.html.
+ - Links: plan day name to the recipe (planned, leftover, cooked; plain text with no recipe id; none on a removed-recipe day); History's rebuilt section "Open the recipe page" at the recorded servings
+   (both history shapes); kept card to /grocery-list (prop showGroceryLink, on only for Home); the recommendation's grocery section to /grocery-list. Three test files rendered cards without a router and
+   now wrap them in one; 17 new tests. Frontend 450, npm run check clean on the real tree. Not opened in a browser yet.
+ - Left alone, with what each would take: grocery line to recipe (needed_for holds recipe NAMES; carry ids through the aggregator, saved lists and the manual/kept merge rules; about a day); expiring
+   pantry item to recipes (by-ingredients with one ingredient already returns them, unranked by cookability; a list under the Pantry expiring row; about half a day).
+
+75. KNOWN_ISSUES AND SCOPE_AND_TRADEOFFS UPDATED (2026-12-26)
+ - KNOWN_ISSUES: #10 gains the measured effect (4 of 7 cookable before and after); #5 gains Lasagne and the root cause (two definitions, now one); new resolved #12 (freshness bonus paid full credit
+   for expired food; 28 recipes on the live pantry), #13 (re-roll left a leftover day attached; fixed 2026-12-22 when the leftover day became user-selectable: a pairing is held on re-roll and the user removes
+   the leftover day first), #14 (an effect pushed the rebuilt list to the server on every edit of a confirmed plan; replaced 2026-12-22 by a pending-changes banner needing explicit acceptance, shown only
+   when the list would change, surviving a reload); new open #15 (dinner-hour search drops desserts, so an expiring ingredient with only dessert recipes matches nothing and the user is told only "this
+   recipe does not use it"; the too-few-results relaxation never fires at 179), #16 (D5 reads corpus tags for the five tag-backed restrictions), #17 (more than one grocery_lists row can be 'active'), #18
+   (142 ingredients unitless in one recipe and by weight in another), #19 (the grocery migration runs every startup). Water and ice (#11) was already there.
+ - SCOPE_AND_TRADEOFFS: plans in localStorage; grocery list shared; boolean purchase tracking; two days past an estimated shelf life still available and earns nothing; vision aliases only when the model
+   repeats its wording; tags removed, not asserted, where provenance cannot be verified; animal-rennet cheese stays vegetarian; numeric ingredient names accepted on purpose ("00 flour", "7UP"; moved here
+   from the issue list); the overlap measurement (note 73). README and EVALUATION.md NOT yet updated for the new baseline. Not committed.
+
 ---------------------------------------------------------------------
 5. WHAT THE RECORDED EVALUATION SCORES DESCRIBE
 ---------------------------------------------------------------------

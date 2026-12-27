@@ -739,6 +739,7 @@ export function MealPlan() {
 
             {afterCook && (
               <AfterCookNotice
+                list={confirmed === null ? 'draft' : listPending ? 'pending' : 'synced'}
                 cookedDate={afterCook.date}
                 affected={afterCook.affected}
                 seconds={afterCook.seconds}

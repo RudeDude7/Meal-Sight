@@ -779,9 +779,64 @@ describe('cooking a planned day', () => {
     expect(button('Update the shopping list')).toBeUndefined()
     expect(document.querySelector('[data-testid="plan-range"]')?.textContent).toContain('9')
     expect(document.querySelector('[data-testid="after-cook"]')?.textContent).toContain(
-      'The shopping list is up to date.',
+      "This plan's shopping list is up to date.",
     )
     expect(dayEl(3).textContent).toContain('Recipe r3')
+  })
+
+  async function cookOnConfirmedPlan(fresh: ReturnType<typeof afterCook>): Promise<void> {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    vi.setSystemTime(new Date('2026-12-14T12:00:00Z')) // inside the plan, as the other confirmed-plan tests do
+    NOTHING_ON_THE_LIST()
+    const page = await withPlan()
+    await click(button('Confirm this plan', page))
+    getGroceryList.mockResolvedValue(
+      withGrocery({ plan: { ...putPlanGroceryList.mock.calls[0]?.[0] } }),
+    )
+    putPlanGroceryList.mockClear()
+    createMealPlan.mockResolvedValueOnce(fresh)
+    await cookDay(1)
+    expect(putPlanGroceryList).not.toHaveBeenCalled() // nothing is sent behind the user's back
+  }
+
+  it('on a confirmed plan whose list changed, the notice does not say "up to date" over the pending banner', async () => {
+    // Found 2026-12-27: "The shopping list is up to date." sat directly above "changes pending". The notice
+    // spoke for the plan's own list, the banner for the Grocery list, which only updates when the user says so.
+    const egg = {
+      name: 'egg',
+      quantities: [{ quantity: 2, unit: null }],
+      needed_for: ['Recipe r3'],
+      importance: 'important' as const,
+      section: 'dairy' as const,
+      is_staple: false,
+      verify_note: null,
+      checked: false,
+    }
+    await cookOnConfirmedPlan({
+      ...afterCook({ 3: ['egg'] }),
+      grocery_list: {
+        id: 0,
+        status: 'plan',
+        created_at: '',
+        sections: [{ section: 'dairy', items: [egg] }],
+      },
+    })
+
+    const notice = document.querySelector('[data-testid="after-cook"]')?.textContent ?? ''
+    expect(notice).toContain('Cooking Wed Dec 16 changed 1 later day.')
+    expect(notice).not.toMatch(/up to date/i)
+    expect(document.querySelector('[data-testid="pending-changes"]')?.textContent).toContain(
+      'changed since the Grocery list was last updated',
+    )
+  })
+
+  it('on a confirmed plan whose list did not change, the notice says the Grocery list is up to date and there is no banner', async () => {
+    await cookOnConfirmedPlan(afterCook({}))
+
+    expect(document.querySelector('[data-testid="after-cook"]')?.textContent).toContain(
+      'The Grocery list is up to date.',
+    )
+    expect(document.querySelector('[data-testid="pending-changes"]')).toBeNull()
   })
 
   it('Re-plan opens only the affected days the user has not locked, and excludes what they were', async () => {

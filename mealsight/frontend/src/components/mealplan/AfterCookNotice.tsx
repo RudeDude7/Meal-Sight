@@ -4,7 +4,15 @@ import { Ticket } from '@/components/primitives/Ticket'
 import { formatDay } from '@/lib/planDates'
 import type { AffectedDay } from '@/lib/planState'
 
+/**
+ * Which list the page is talking about, and where it stands. A draft plan has only its own shopping list, which is
+ * re-derived at once. A confirmed plan's list lives on the Grocery page and is theirs: it is updated only when the
+ * user presses the button, so right after a cook it is "pending" and the confirm bar below says so (once).
+ */
+export type AfterCookList = 'draft' | 'pending' | 'synced'
+
 interface AfterCookNoticeProps {
+  list: AfterCookList
   /** The date of the day just cooked. */
   cookedDate: string
   affected: AffectedDay[]
@@ -27,11 +35,12 @@ const what = (day: AffectedDay): string => {
 /**
  * Shown right after a planned day is cooked. Cooking uses ingredients later days were counting on; the plan checks
  * the later days against the pantry as it now is and says which ones changed. It never rearranges itself: the user
- * chooses whether to re-plan the affected days or leave them. The shopping list and the rest are already brought up to
- * date (every recipe kept) before this appears, so there is nothing to refresh by hand. A locked
- * day is listed as affected but is never touched by a re-plan, since the lock was deliberate.
+ * chooses whether to re-plan the affected days or leave them. It says the list is up to date only where that is true
+ * (see AfterCookList): never over a "changes pending" banner. A locked day is listed as affected but is never touched
+ * by a re-plan, since the lock was deliberate.
  */
 export function AfterCookNotice({
+  list,
   cookedDate,
   affected,
   seconds,
@@ -52,7 +61,8 @@ export function AfterCookNotice({
             {affected.length === 0
               ? `Cooking ${formatDay(cookedDate)} doesn't change any day after it.`
               : `Cooking ${formatDay(cookedDate)} changed ${affected.length} later ${affected.length === 1 ? 'day' : 'days'}.`}{' '}
-            The shopping list is up to date.
+            {list === 'draft' && "This plan's shopping list is up to date."}
+            {list === 'synced' && 'The Grocery list is up to date.'}
           </p>
           <span className="text-label text-steel-400" data-testid="after-cook-timing">
             Checked {daysChecked} {daysChecked === 1 ? 'day' : 'days'} against your pantry in{' '}

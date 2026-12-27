@@ -6,6 +6,7 @@ import { Stamp } from '@/components/primitives/Stamp'
 import { Ticket } from '@/components/primitives/Ticket'
 import { formatDay } from '@/lib/planDates'
 import { SwapPicker } from '@/components/mealplan/SwapPicker'
+import { RecipeLink } from '@/components/recipe/RecipeLink'
 import { SufficiencyNote } from '@/components/sufficiency/SufficiencyNote'
 import type { CookedRecord } from '@/lib/planState'
 import type { CookResponse } from '@/types/cook'
@@ -127,7 +128,11 @@ export function PlanDayCard({
           <div className="flex items-start justify-between gap-3">
             <div>
               <p className="text-label text-steel-400">{heading}</p>
-              <h3 className="text-heading text-ink-900">{day.recipe_name ?? 'A cooked recipe'}</h3>
+              <h3 className="text-heading text-ink-900">
+                <RecipeLink recipeId={day.recipe_id}>
+                  {day.recipe_name ?? 'A cooked recipe'}
+                </RecipeLink>
+              </h3>
               <p className="mt-1 text-label text-steel-400">
                 {day.cuisine ?? 'cuisine unknown'} · {day.servings} serving
                 {day.servings === 1 ? '' : 's'}
@@ -179,7 +184,9 @@ export function PlanDayCard({
           <div className="flex items-start justify-between gap-3">
             <div>
               <p className="text-label text-steel-400">{heading}</p>
-              <h3 className="text-heading text-ink-900">{day.recipe_name}</h3>
+              <h3 className="text-heading text-ink-900">
+                <RecipeLink recipeId={day.recipe_id}>{day.recipe_name}</RecipeLink>
+              </h3>
               <p className="mt-1 text-label text-steel-400" data-testid="leftover-line">
                 Leftovers from {formatDay(day.source_date)}: nothing to cook, nothing to buy.
               </p>
@@ -274,7 +281,9 @@ export function PlanDayCard({
         <div className="flex items-start justify-between gap-3">
           <div>
             <p className="text-label text-steel-400">{heading}</p>
-            <h3 className="text-heading text-ink-900">{day.recipe_name}</h3>
+            <h3 className="text-heading text-ink-900">
+              <RecipeLink recipeId={day.recipe_id}>{day.recipe_name}</RecipeLink>
+            </h3>
             <p className="mt-1 text-label text-steel-400">
               {day.cuisine ?? 'cuisine unknown'}
               {day.protein_type ? ` · ${day.protein_type}` : ''} · {day.servings} serving

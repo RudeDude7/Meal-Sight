@@ -277,6 +277,7 @@ export function Home() {
           // The recommendation on screen has its own Cook and its own recipe when it is the kept one.
           showCook={!(isKeptRun && appState === 'complete' && recommendationAvailable)}
           showRecipeToggle={!(isKeptRun && appState === 'complete')}
+          showGroceryLink
           onChanged={() => void kept.refresh()}
           onDropped={(removed) => {
             setDropNote(

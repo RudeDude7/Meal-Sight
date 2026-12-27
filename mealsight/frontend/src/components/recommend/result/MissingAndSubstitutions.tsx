@@ -1,3 +1,5 @@
+import { Link } from 'react-router-dom'
+
 import { shoppable, shoppableSections } from '@/lib/assumedAvailable'
 import type { Importance } from '@/types/matching'
 import type { GroceryList } from '@/types/pantry'
@@ -75,7 +77,12 @@ export function MissingAndSubstitutions({
 
       {sections.length > 0 && (
         <div>
-          <h3 className="text-heading text-ink-900">Grocery list</h3>
+          <div className="flex flex-wrap items-baseline justify-between gap-2">
+            <h3 className="text-heading text-ink-900">Grocery list</h3>
+            <Link to="/grocery-list" className="text-label underline hover:text-ink-600">
+              Open the full grocery list
+            </Link>
+          </div>
           <div className="mt-2 flex flex-col gap-4">
             {sections.map((section) => (
               <div key={section.section}>

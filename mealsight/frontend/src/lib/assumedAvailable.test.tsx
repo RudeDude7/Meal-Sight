@@ -1,5 +1,6 @@
 import { act } from 'react'
 import { createRoot } from 'react-dom/client'
+import { MemoryRouter } from 'react-router-dom'
 import { afterEach, describe, expect, it } from 'vitest'
 
 import { MissingAndSubstitutions } from '@/components/recommend/result/MissingAndSubstitutions'
@@ -17,7 +18,7 @@ function render(node: React.ReactNode): HTMLElement {
   const host = document.createElement('div')
   document.body.append(host)
   hosts.push(host)
-  act(() => createRoot(host).render(node))
+  act(() => createRoot(host).render(<MemoryRouter>{node}</MemoryRouter>))
   return host
 }
 afterEach(() => hosts.splice(0).forEach((h) => h.remove()))

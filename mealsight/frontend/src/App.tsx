@@ -11,6 +11,7 @@ import { MealPlan } from '@/pages/MealPlan'
 import { Pantry } from '@/pages/Pantry'
 import { Preview } from '@/pages/Preview'
 import { Profile } from '@/pages/Profile'
+import { Recipe } from '@/pages/Recipe'
 
 export function App() {
   return (
@@ -30,6 +31,7 @@ export function App() {
               <Route path="grocery-list" element={<GroceryList />} />
               <Route path="history" element={<History />} />
               <Route path="profile" element={<Profile />} />
+              <Route path="recipe/:recipeId" element={<Recipe />} />
             </Route>
           </Routes>
         </BrowserProfileProvider>

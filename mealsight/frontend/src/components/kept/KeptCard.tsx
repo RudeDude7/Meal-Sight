@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { Link } from 'react-router-dom'
 
 import { ApiError } from '@/api/client'
 import { addGroceryItem } from '@/api/grocery'
@@ -26,6 +27,8 @@ interface KeptCardProps {
   showCook: boolean
   /** Offer to open the recipe (it is not otherwise on screen). */
   showRecipeToggle: boolean
+  /** Link to the grocery list, where this card's items are listed. False on the grocery page itself. */
+  showGroceryLink?: boolean
 }
 
 /**
@@ -42,6 +45,7 @@ export function KeptCard({
   onCooked,
   showCook,
   showRecipeToggle,
+  showGroceryLink = false,
 }: KeptCardProps) {
   const kept = status.kept
   const [confirmingDrop, setConfirmingDrop] = useState(false)
@@ -182,6 +186,11 @@ export function KeptCard({
         )}
 
         <div className="mt-3 flex flex-wrap items-center gap-2">
+          {showGroceryLink && (
+            <Link to="/grocery-list" className="text-label underline hover:text-ink-600">
+              See these on your grocery list
+            </Link>
+          )}
           {exists && showRecipeToggle && (
             <Button
               variant="ghost"

@@ -1,5 +1,6 @@
 import { act } from 'react'
 import { createRoot } from 'react-dom/client'
+import { MemoryRouter } from 'react-router-dom'
 import type { Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
@@ -80,7 +81,11 @@ async function open(interaction: InteractionRecord): Promise<HTMLElement> {
   document.body.append(container)
   root = createRoot(container)
   await act(async () => {
-    root?.render(<InteractionDetail interaction={interaction} />)
+    root?.render(
+      <MemoryRouter>
+        <InteractionDetail interaction={interaction} />
+      </MemoryRouter>,
+    )
   })
   return container
 }

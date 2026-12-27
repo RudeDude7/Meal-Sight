@@ -1,11 +1,21 @@
 import { act } from 'react'
-import { createRoot } from 'react-dom/client'
+import { createRoot as createBareRoot } from 'react-dom/client'
+import { MemoryRouter } from 'react-router-dom'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
 import { PlanDayCard } from '@/components/mealplan/PlanDayCard'
 import type { LeftoverOption, MealPlanDay, PlannedDay } from '@/types/mealPlan'
 
 ;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
+
+/** The cards link to the recipe page, so every render sits inside a router. */
+function createRoot(host: HTMLElement) {
+  const root = createBareRoot(host)
+  return {
+    render: (node: React.ReactNode) => root.render(<MemoryRouter>{node}</MemoryRouter>),
+    unmount: () => root.unmount(),
+  }
+}
 
 const hosts: HTMLElement[] = []
 afterEach(() => hosts.splice(0).forEach((h) => h.remove()))
@@ -366,5 +376,28 @@ describe('a settled plan (confirmed, not being edited)', () => {
     render(false)
 
     expect(host.querySelector('[data-testid="leftover-picker"]')).toBeNull()
+  })
+})
+
+describe('the recipe name', () => {
+  it('opens the recipe page, on a planned day and on a leftover day', () => {
+    const planned = render(base)
+    expect(planned.querySelector('h3 a')?.getAttribute('href')).toBe('/recipe/r1')
+    expect(planned.querySelector('h3 a')?.textContent).toBe('Pierogi')
+  })
+
+  it('is plain text when the day has no recipe to open', () => {
+    const done = render({
+      state: 'done',
+      day_index: 2,
+      date: '2026-12-16',
+      locked: true,
+      recipe_id: null,
+      recipe_name: null,
+      cuisine: null,
+      servings: 2,
+    } as MealPlanDay)
+    expect(done.querySelector('h3 a')).toBeNull()
+    expect(done.querySelector('h3')?.textContent).toBe('A cooked recipe')
   })
 })

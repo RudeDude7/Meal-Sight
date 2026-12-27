@@ -22,6 +22,7 @@ from mealsight.db import get_recipe_db
 from mealsight.matching.normalize import normalize_ingredient
 from mealsight.matching.synonyms import load_synonym_map, resolve_canonical
 from mealsight.pantry.expiring import usable_pantry_names
+from mealsight.pantry.grocery_kept import recommendation_lines
 from mealsight.pantry.models import GroceryListSection, KeptRecommendation
 
 router = APIRouter(prefix="/api/kept", tags=["kept"])
@@ -80,7 +81,8 @@ class KeepBody(BaseModel):
     recipe_id: str = Field(min_length=1, max_length=64)
     recipe_name: str = Field(min_length=1, max_length=200)
     servings: int | None = Field(default=None, ge=1, le=100)
-    # The recommendation's own grocery list: what it is missing.
+    # The recommendation's grocery list as returned: it also carries the user's hand-typed lines, and only the
+    # lines generated for THIS recipe are kept (pantry.grocery_kept.recommendation_lines).
     sections: list[GroceryListSection] = Field(max_length=8)
     # True once the user has agreed to replace the recommendation already kept.
     replace: bool = False
@@ -95,7 +97,7 @@ async def keep(body: KeepBody, manager: MCPManagerDep) -> dict[str, Any]:
         recipe_id=body.recipe_id,
         recipe_name=body.recipe_name,
         servings=body.servings,
-        item_names=[i.name for s in body.sections for i in s.items],
+        item_names=[i.name for i in recommendation_lines(body.sections, body.recipe_name)],
     )
     result = await manager.call_tool(
         "pantry_manager",

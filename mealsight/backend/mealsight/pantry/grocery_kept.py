@@ -34,6 +34,27 @@ from mealsight.pantry.models import (
 )
 
 
+def _same_name(a: str, b: str) -> bool:
+    return " ".join(a.split()).casefold() == " ".join(b.split()).casefold()
+
+
+def recommendation_lines(sections: Sequence[GroceryListSection], recipe_name: str) -> list[GroceryListItem]:
+    """The lines that were generated FOR this recommendation: the ones whose `needed_for` names its recipe.
+
+    The list a recommendation returns is the merged active list, which also carries what the user typed in
+    by hand and the lines of any recommendation already kept (grocery.carry_forward). Those are not this
+    recipe's missing ingredients, so keeping must not adopt them: the card would count them as
+    ingredients the recipe has, and dropping it would delete them. Provenance decides, not membership of
+    the list: a hand-typed line the recipe ALSO needs has taken the recipe's `needed_for` and is its own.
+    """
+    return [
+        item
+        for section in sections
+        for item in section.items
+        if any(_same_name(recipe_name, needed) for needed in item.needed_for)
+    ]
+
+
 async def get_kept(pantry_db: Database | None = None) -> KeptRecommendation | None:
     db = pantry_db or get_pantry_db()
     row = await db.fetch_one("SELECT * FROM kept_recommendation WHERE id = 1")
@@ -65,13 +86,14 @@ def _without_unbought(
 ) -> tuple[list[GroceryListItem], list[GroceryListItem]]:
     """(what stays, what goes): a line this recommendation put there goes only if nothing was bought
     for it yet
-    (not ticked, not added to the pantry). A bought one stays and simply stops being the recommendation's."""
+    (not ticked, not added to the pantry). A bought one stays and simply stops being the recommendation's.
+    A line the user typed in by hand is theirs and always stays, even if the recipe needed it too."""
     stay: list[GroceryListItem] = []
     gone: list[GroceryListItem] = []
     for item in items:
         if not item.for_kept:
             stay.append(item)
-        elif item.checked or item.stocked:
+        elif item.manual or item.checked or item.stocked:
             stay.append(item.model_copy(update={"for_kept": False}))
         else:
             gone.append(item)
@@ -91,7 +113,7 @@ async def keep_recommendation(
     (the "still working on it" answer).
     """
     db = pantry_db or get_pantry_db()
-    wanted = [i for s in sections for i in s.items]
+    wanted = recommendation_lines(sections, info.recipe_name)
     if not wanted:
         raise PantryEditError(
             "invalid",

@@ -126,7 +126,7 @@ async def test_keeping_sends_the_recommendations_items_and_asks_the_server_to_re
                     {
                         "name": "flour",
                         "quantities": [],
-                        "needed_for": [],
+                        "needed_for": ["Pierogi"],
                         "importance": "important",
                         "section": "pantry",
                         "is_staple": False,

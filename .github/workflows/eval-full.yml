@@ -11,7 +11,7 @@
 #   schedule:
 #     - cron: "17 3 * * *"
 # under `on:`. Until then a manual run fails the preflight on purpose, in seconds, unless you pass a lower
-# min_rpm (and accept a very long run; raise the step timeout too).
+# min_rpm (and accept a long run: 1 h 46 min at 2 requests a minute, which the timeouts below allow).
 #
 # The job passes or fails on the REGRESSION gate against eval/baseline/baseline.json, never on the
 # suite's own overall verdict (Dimension 1 is a documented, known failure; see docs/EVALUATION.md).
@@ -22,7 +22,7 @@ on:
   workflow_dispatch:
     inputs:
       min_rpm:
-        description: "Minimum requests/minute the preflight demands (default 10; the key currently allows 2)"
+        description: "Minimum requests/minute the preflight demands (default 10; the key currently allows 2, so pass 2 to run it; the run then takes about 1 h 46 min)"
         default: "10"
         required: false
 
@@ -37,7 +37,7 @@ jobs:
   eval:
     name: Full evaluation + regression gate
     runs-on: ubuntu-latest
-    timeout-minutes: 40
+    timeout-minutes: 130
     defaults:
       run:
         working-directory: mealsight/backend
@@ -67,14 +67,14 @@ jobs:
           OPENWEATHER_API_KEY: ${{ secrets.OPENWEATHER_API_KEY }}
         run: uv run env PYTHONPATH=. python -m eval.preflight --min-rpm "${{ inputs.min_rpm || '10' }}"
       - name: Run all five dimensions
-        # At 10+ requests a minute a real run waits about 21 minutes, which 30 fits; at the current key's 2 a minute it
-        # took 1 h 46 min (2026-12-26), so a manual run with a lowered min_rpm needs this raised to 120 or more (and
-        # the job's timeout-minutes to 130 or more). Secrets are exposed to
+        # A real run takes about 21 minutes of waiting at 10+ requests a minute and 1 h 46 min at the current key's 2 a
+        # minute (measured 2026-12-26), so the step allows 120 minutes and the job 130: a manual run with a lowered
+        # min_rpm can finish. Secrets are exposed to
         # this step (and the preflight) only. The suite exits 1 on its own overall FAIL, which is expected
         # today; the gate below decides pass/fail. Exit 3 means the run was ABORTED by the circuit breaker
         # (systemic rate limiting or provider errors): that is an infrastructure failure and fails the job
         # here, without being scored. A missing scorecard also fails the job.
-        timeout-minutes: 30
+        timeout-minutes: 120
         env:
           MISTRAL_API_KEY: ${{ secrets.MISTRAL_API_KEY }}
           GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}

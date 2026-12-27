@@ -119,8 +119,10 @@ mention it), or a short always-available list in the matcher, applied before the
 
 > **Tags: resolved 2026-12-26.** 36 recipes lost 45 tags that their ingredients contradicted (fish, oxtail, suet,
 > gelatin and anchovy tagged vegetarian or vegan; pastry, biscuits and pasta tagged gluten-free; feta and creme fraiche
-> tagged dairy-free; hazelnuts spelt "Hazlenuts" tagged nut-free). The seeder's own blocklist was deleted and tags now
-> come from the enforcement lexicon in `mealsight/matching/diet.py`. `tests/test_seed/test_corpus_tags.py` fails if any
+> tagged dairy-free; hazelnuts spelt "Hazlenuts" tagged nut-free; `gluten_free` on Lasagne). **Root cause: two definitions.**
+> The tag generator had its own blocklist, separate from the lexicon that enforces the restriction, so a term could be
+> enforced and still not tagged, and the two drifted. The seeder's own blocklist was deleted and tags now
+> come from the enforcement lexicon in `mealsight/matching/diet.py`: one definition. `tests/test_seed/test_corpus_tags.py` fails if any
 > tag contradicts its ingredients, and Dimension 2 now checks ingredients, not tags. The cook-time half of this entry
 > is still open.
 
@@ -213,6 +215,10 @@ one where every day draws (the shopping list and the "all N if you buy X" claim)
 takes its share once cooked. It is a gate on `can_cook` for plan days only, never on the score or the schedule. Still true: it
 binds only on lines whose units can be compared (see "Where quantity tracking reaches" in SCOPE_AND_TRADEOFFS.md).
 
+**Measured effect** (the demo plan, 7 days): 4 of 7 days cookable before depletion tracking and 4 of 7 after. The fix corrects
+a plan that could promise the same ingredient to several days; on this pantry few lines can be checked (a handful: lime,
+tomatoes, olive oil, cumin, flour), so the count did not move.
+
 *Original reasoning, kept:*
 
 **Why deferred:** the fix changes how a plan is scored, not how a day is shown. It needs a running pantry through the
@@ -256,3 +262,88 @@ the only thing short was water, so the matcher change above was made as well.
 
 **Why it had been deferred:** treating water as available inside the matcher changes `can_cook`, the scores and the recorded
 evaluation baselines, so it is a decision about the measurements, not about display.
+
+## 12. The freshness bonus paid full credit for food that had already expired (resolved 2026-12-26)
+
+**Where:** `backend/mealsight/agent/nodes/match_rank.py` (the freshness term) and the meal planner's scheduler, which reads the same flag.
+
+**Description:** A recipe that used an expiring ingredient earned the full freshness bonus, and an ingredient already past its
+date still counted as expiring. Food up to two days past its estimated shelf life stays usable for matching (see
+SCOPE_AND_TRADEOFFS.md, "How expiry works"), so it kept being flagged and kept paying out. On the live pantry 28 recipes earned
+the bonus for that reason alone.
+
+**Resolved:** expired food now earns nothing. The credit also scales with how soon the food goes, and a recipe that uses more
+expiring items earns more, up to the same ceiling as before. The planner's scheduler reads the same rule, so the two cannot
+disagree. The evaluation's own freshness rule was rewritten from that intent and shares no code with the ranking.
+
+## 13. Re-rolling a plan could leave a leftover day attached to a source day that had been re-rolled (resolved 2026-12-22)
+
+**Description:** A leftover day eats from the day it was cooked on. Re-rolling re-rolled the source day of a leftover pairing
+while the leftover day stayed attached, so the leftover day served a dish nobody had chosen.
+
+**Resolved:** fixed when the leftover day became user-selectable. A leftover pairing is now held on re-roll, and the user removes
+the leftover day first if they want the source re-rolled. (Leftover days are described in SCOPE_AND_TRADEOFFS.md, "Leftovers, and
+what the weekly nutrition figure claims".)
+
+## 14. Editing a confirmed plan silently rewrote the server-side grocery list (resolved 2026-12-22)
+
+**Description:** An effect pushed the rebuilt shopping list to the server on every edit of a confirmed plan, with no banner and no
+prompt, so a list the user had already started shopping from could change underneath them.
+
+**Resolved:** the push is replaced by a pending-changes banner that needs explicit acceptance. It appears only when the list
+would actually change, and it survives a reload, so a change is neither applied behind the user's back nor lost.
+
+## 15. At dinner hours the recipe search drops dessert recipes, so an expiring ingredient can match nothing (open)
+
+**Where:** `backend/mealsight/agent/nodes/search_recipes.py` (`MEAL_TYPE_TO_CORPUS_TYPES`, `MIN_MEAL_TYPE_POOL`) and the clock-to-meal-type
+rule in `backend/mealsight/user_intelligence/context.py` (`_meal_type_from_hour`).
+
+**Description:** At 17:00-20:59 the meal type is "dinner" and the search is limited to main and side recipes (179 of the 250).
+An ingredient whose only recipes are desserts is still flagged as expiring, and then matches nothing. The user is told
+"this recipe does not use it" and is not told that recipes using it were filtered out. The "too few results, searching every
+meal type" relaxation never fires, because the dinner pool is 179 recipes against a threshold of `MAX_SEARCH_RESULTS`.
+
+**Found by:** the evaluation. The Dimension 4 cases were authored for the afternoon-snack window, where desserts are included, and
+their score moved with the hour the evaluation ran. The evaluation is now pinned to 16:00 (`backend/eval/clock.py`), so this
+behaviour is **not measured**: freshness at dinner hours is untested.
+
+**What a fix would involve:** say so when the filter hides a recipe that uses an expiring item, or relax the meal-type filter for
+exactly those recipes, then add Dimension 4 cases authored for dinner and run them pinned to a dinner hour.
+
+## 16. Dimension 5 reads corpus tags for the five tag-backed restrictions (open)
+
+**Where:** `backend/eval/dimension5.py`, `in_aligned_set`.
+
+**Description:** For vegetarian, vegan, dairy_free, gluten_free and nut_free the scorer decides whether a recipe is "aligned" from
+the corpus tags. The system under test filters from the same lexicon the tags are derived from, so the check can agree with the
+system because they share a source, not because both are right. It is the same tautology Dimension 2 had before it was changed to
+check ingredients (see #5). Not yet fixed.
+
+**What a fix would involve:** check ingredients with the scorer's own rules, as Dimension 2 now does, and re-run Dimension 5.
+
+## 17. More than one `grocery_lists` row can hold status 'active' (open)
+
+**Where:** `backend/mealsight/pantry/grocery.py` and the `grocery_lists` table in `backend/mealsight/db/schema/pantry.sql`.
+
+**Description:** Reads take the most recent row with status 'active' (`ORDER BY id DESC LIMIT 1`), and writing a new list marks
+the old one 'replaced'. Nothing enforces the invariant that only one row is active: any path that inserted without first replacing
+would leave two, and reads would silently use only the newer.
+
+**What a fix would involve:** enforce it in the schema (a partial unique index on the active row), then decide what the one
+write that can violate it should do.
+
+## 18. 142 ingredients appear as a unitless count in one recipe and by weight or volume in another (open)
+
+**Description:** The same ingredient is written "2 onions" in one recipe and "200 g onion" in another, or "1 milk" and "250 ml
+milk". A plan that combines them can produce "1 milk plus 250 ml". The sum is meaningful for onions (a count can stand for a
+weight) and meaningless for milk (a count of what?). 142 ingredients have this shape.
+
+**What a fix would involve:** a per-ingredient decision about whether a bare count means anything, which is the same
+boundary as the unit-conversion decision in SCOPE_AND_TRADEOFFS.md ("Where quantity tracking reaches"), so it is not a patch.
+
+## 19. The grocery list migration runs on every startup (open)
+
+**Description:** A one-off cleanup of the grocery list tables runs each time the backend starts. It is idempotent, so running it
+again changes nothing, but it is a one-off living permanently in the boot path, which reads as though it were still needed.
+
+**What a fix would involve:** record that it has run, or remove it once no deployment still holds the old shape.

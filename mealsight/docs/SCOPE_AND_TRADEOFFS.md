@@ -97,6 +97,10 @@ enter `recipes.db`: that corpus is pinned reference data, and one person's corre
 what an ingredient means for recipes. The latest rename wins, renaming back removes the alias, and the Pantry page lists
 every alias with a Forget button.
 
+**Aliases apply only when the model repeats the same wording.** Vision re-words hedged answers between runs of the same photo,
+so a remembered correction can only help when the wording comes back. In one live check, 2 of 4 corrections applied on the first
+re-scan and 1 of 4 on the second (KNOWN_ISSUES #7). Matching by meaning would do better and was not built.
+
 ## How expiry works
 
 - **Three sources, never blurred.** An item's expiry date is **printed** (the user typed the date from the pack),
@@ -109,6 +113,9 @@ every alias with a Forget button.
   available guess. It was audited against typical USDA storage guidance; three rows were wrong and changed (whole winter
   squash 10 to 30 days, and pine nuts recategorised out of produce), and the known weaknesses are listed in
   KNOWN_ISSUES #8.
+- **Food up to two days past its ESTIMATED shelf life still counts as available for matching, and earns nothing.** Shelf life
+  is an estimate, and refusing anything past it would make a real pantry unusable. The freshness bonus gives that food nothing,
+  so it can be cooked but is never pushed.
 - **Expired items are separated, not hidden.** They are moved out of the main list into a panel above it (most overdue
   first, five shown, the rest one click away) with a count in its header, so a long list stays readable and nothing is
   buried. Each has a one-click "Throw out", which uses the existing `log_waste` tool (logs the waste and removes the
@@ -263,6 +270,54 @@ shrinkage the cuisine scores use, so one rating is weak evidence.
 - **Export has no dependency.** Print uses the browser's print dialog (which can save as PDF) and a small `@media print`
   rule; copy uses the clipboard API with a hidden-textarea fallback. The shopping list copies as plain `[ ] item - amount`
   lines by store section, with ticks as they stand.
+
+## Where plans and lists live
+
+- **Meal plans live in the browser's localStorage, not on the server.** The app has no authentication, so a server-side plan
+  would be shared across every visitor, as the grocery list already is (see the first row of the table at the top). Keeping the
+  plan in the browser keeps it one person's. The cost is that a plan does not follow the user to another browser.
+- **The grocery list is shared across all visitors of the demo.** There is one list on the server and no per-user isolation, for
+  the reason given in the architecture table.
+- **Purchase tracking is a boolean.** A line is bought or it is not, so "bought 2, now need 4" cannot be represented. The line is
+  marked when the quantity grows instead.
+
+## Dietary tags: remove rather than assert
+
+- **Where an ingredient's provenance cannot be verified, the tag is removed, not asserted.** This covers mincemeat, Christmas
+  pudding, shortening and red wine jelly. Wrongly excluding a recipe costs one dinner option; wrongly including one fails the user's actual requirement.
+- **Cheese made with animal rennet stays tagged vegetarian.** That is the common convention.
+
+## Ingredient names: digits are allowed
+
+- **A purely numeric string is accepted as an ingredient name.** This is deliberate. A rule that rejected digits-only names would
+  also reject real ones: "00 flour" and "7UP". The cost is that a mistyped quantity such as "123" is stored as an ingredient
+  instead of being refused. Accepting it is the smaller harm, so it is accepted.
+
+## The shopping-list overlap measurement
+
+The planner's overlap term (prefer recipes that share ingredients with what is already being bought) is meant to reduce the
+number of distinct things to buy. `scripts/measure_overlap_effect.py` measures it: the same plan is scheduled twice, term on and
+term off, through the real `generate_meal_plan` and the real recipe corpus, and `total_distinct_ingredients` is compared.
+
+**The condition it measures:** four pantry states built from the demo fixture (the full pantry, every second row of it, every
+fourth row of it, and the full pantry with 15 items due in 1 to 3 days), five constraint sets (none, vegetarian, gluten-free,
+at most 30 minutes, vegetarian and at most 30 minutes) and plan lengths of 3 to 7 days: 100 scenarios, each scheduled twice,
+from an empty meal history with every date pinned. It makes no provider calls.
+
+**The headline is the pooled reduction: 3.4% fewer distinct ingredients** (1,333 with the term against 1,380 without), and re-measuring
+on other pantry states and histories gave anywhere from 3.4% to 7.7%. **The median is 0%: the
+typical plan sees no change.** The term helped in 35 scenarios, changed nothing in 41 and made the plan worse in 24, so the
+effect is small and its sign varies with the pantry and the plan length.
+
+**No mean is quoted.** An earlier version averaged the per-scenario percentage, and a plan that needs 1 ingredient instead of 3
+scores -200%, so a few tiny denominators dominated the average. The pooled total, which is what a shopper would actually buy,
+does not have that problem. The scenarios share one corpus, one history and one date, so they are not independent and no
+confidence interval is claimed.
+
+**These figures supersede the earlier 4.4% (125 scenarios, December 22) and the "about 22%" before it, which is retracted:** it
+came from one 5-day plan on a pantry that no longer exists. The December 22 figures also predate the freshness scaling and the
+water fix, both of which change distinct-ingredient counts by design, so they are not a like-for-like comparison with the
+current ones.
 
 ## Features that are present but shallow
 

@@ -30,6 +30,44 @@ def test_parse_measure_plain_fractions_and_units(
 @pytest.mark.parametrize(
     ("raw", "expected_quantity"),
     [
+        ("3 tbs", 3.0),
+        ("1/2 tbs", 0.5),
+        ("2 tblsp", 2.0),
+        ("1 tbls", 1.0),
+        ("1 tbs chopped", 1.0),
+        ("3 tblsp chopped", 3.0),
+        ("1 Tbs", 1.0),
+    ],
+)
+def test_the_abbreviations_the_corpus_uses_for_a_tablespoon_are_a_tablespoon(
+    raw: str, expected_quantity: float
+) -> None:
+    """Found 2026-12-27: "tbs", "tblsp" and "tbls" parsed with no unit on 268 lines of 134 recipes, so
+    "2 tbs" of olive oil was a bare count of 2 (200 g of oil in the nutrition sum)."""
+    quantity, unit = parse_measure(raw)
+    assert quantity == pytest.approx(expected_quantity)
+    assert unit == "tbsp"
+
+
+@pytest.mark.parametrize(
+    ("raw", "expected_unit"),
+    [
+        ("1 tbsp", "tbsp"),
+        ("2 tablespoons", "tbsp"),
+        ("1 tsp", "tsp"),
+        ("1 teaspoon", "tsp"),
+        ("1 tsps", "tsp"),
+    ],
+)
+def test_the_new_tablespoon_spellings_do_not_capture_the_old_ones_or_the_teaspoon(
+    raw: str, expected_unit: str
+) -> None:
+    assert parse_measure(raw)[1] == expected_unit
+
+
+@pytest.mark.parametrize(
+    ("raw", "expected_quantity"),
+    [
         ("½ cup", 0.5),
         ("¼ tsp", 0.25),
         ("¾ cup", 0.75),

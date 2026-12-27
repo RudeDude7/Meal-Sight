@@ -46,6 +46,11 @@ _UNIT_ALIASES: list[tuple[str, str]] = [
     ("tablespoon", "tbsp"),
     ("tbsp", "tbsp"),
     ("tbsps", "tbsp"),
+    # TheMealDB's own abbreviations: "3 tbs" (210 lines), "2 tblsp" (40), "1 tbls" (18). One spelling each
+    # of the same measure; before they were listed these lines parsed with no unit and read as bare counts.
+    ("tblsp", "tbsp"),
+    ("tbls", "tbsp"),
+    ("tbs", "tbsp"),
     ("teaspoons", "tsp"),
     ("teaspoon", "tsp"),
     ("tsp", "tsp"),

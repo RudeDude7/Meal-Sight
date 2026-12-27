@@ -17,6 +17,8 @@ update eval/baseline/baseline.json in the same change):
 `retag` re-derives only each recipe's `dietary_tags` from its ingredients with mealsight.matching.diet
 (the same rules that enforce the restriction); `retag-db` does the same to the live recipes.db. Neither
 re-fetches anything.
+`reparse` / `reparse-db` do the same for units: a line stored with no unit gets the one parse_measure now
+reads from its raw_measure ("3 tbs" -> tbsp). Only a missing unit is filled in; quantities are never touched.
 """
 
 from __future__ import annotations
@@ -179,6 +181,63 @@ async def retag_database(db: Database) -> dict[str, Any]:
     return {"recipes_changed": len(changed), "changed": changed}
 
 
+def _reparse_rows(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Fills in a missing unit on each ingredient line from its raw_measure, in place. Only `unit`, and only
+    where it is None: a stored quantity is never rewritten, because a line merged from several ("2 tbs + 1
+    tbs" stored as 3) no longer matches what its raw text alone would parse to. Returns what changed."""
+    from mealsight.seed.recipe_parsing import parse_measure
+
+    changed: list[dict[str, Any]] = []
+    for row in rows:
+        lines = json.loads(row["ingredients"])
+        filled: list[dict[str, Any]] = []
+        for line in lines:
+            if line.get("unit") is not None:
+                continue
+            _quantity, unit = parse_measure(line.get("raw_measure"))
+            if unit is not None:
+                line["unit"] = unit
+                filled.append(
+                    {"ingredient": line["name"], "raw_measure": line.get("raw_measure"), "unit": unit}
+                )
+        if filled:
+            row["ingredients"] = json.dumps(lines)
+            changed.append({"id": row["id"], "name": row["name"].strip(), "lines": filled})
+    return changed
+
+
+def reparse_snapshot(path: Path | None = None) -> dict[str, Any]:
+    """Fills in the missing units of the committed snapshot and rewrites it with a fresh digest. Only
+    `ingredients` changes. Returns the impact."""
+    target = path or snapshot_path()
+    payload = json.loads(target.read_text())
+    rows: list[dict[str, Any]] = payload["recipes"]
+    changed = _reparse_rows(rows)
+    payload["_meta"]["sha256"] = digest_rows(rows)
+    target.write_text(json.dumps(payload, indent=1, ensure_ascii=False) + "\n")
+    lines = sum(len(entry["lines"]) for entry in changed)
+    return {
+        "recipes_changed": len(changed),
+        "lines_changed": lines,
+        "changed": changed,
+        "sha256": payload["_meta"]["sha256"],
+    }
+
+
+async def reparse_database(db: Database) -> dict[str, Any]:
+    """Fills in the missing units in the live recipes table, writing only the rows that change."""
+    rows = [dict(r) for r in await db.fetch_all("SELECT id, name, ingredients FROM recipes")]
+    changed = _reparse_rows(rows)
+    by_id = {r["id"]: r for r in rows}
+    for entry in changed:
+        await db.execute(
+            "UPDATE recipes SET ingredients = ? WHERE id = ?",
+            (by_id[entry["id"]]["ingredients"], entry["id"]),
+        )
+    lines = sum(len(entry["lines"]) for entry in changed)
+    return {"recipes_changed": len(changed), "lines_changed": lines, "changed": changed}
+
+
 async def _main(action: str) -> int:
     db = get_recipe_db()
     try:
@@ -189,6 +248,9 @@ async def _main(action: str) -> int:
         elif action == "retag-db":
             impact = await retag_database(db)
             print(json.dumps({k: v for k, v in impact.items() if k != "changed"}))
+        elif action == "reparse-db":
+            impact = await reparse_database(db)
+            print(json.dumps({k: v for k, v in impact.items() if k != "changed"}))
         else:
             print(f"loaded {await load_snapshot(db)} recipes")
     finally:
@@ -198,7 +260,10 @@ async def _main(action: str) -> int:
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("action", choices=["export", "load", "dedupe", "resplit", "retag", "retag-db"])
+    parser.add_argument(
+        "action",
+        choices=["export", "load", "dedupe", "resplit", "retag", "retag-db", "reparse", "reparse-db"],
+    )
     action = parser.parse_args().action
     if action == "dedupe":
         impact = dedupe_snapshot()
@@ -206,6 +271,10 @@ def main() -> int:
         return 0
     if action == "resplit":
         impact = resplit_snapshot()
+        print(json.dumps({k: v for k, v in impact.items() if k != "changed"}))
+        return 0
+    if action == "reparse":
+        impact = reparse_snapshot()
         print(json.dumps({k: v for k, v in impact.items() if k != "changed"}))
         return 0
     if action == "retag":

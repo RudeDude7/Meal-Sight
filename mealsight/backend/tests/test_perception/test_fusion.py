@@ -294,3 +294,80 @@ def test_saved_protein_preference_is_a_default_that_a_stated_one_overrides() -> 
     stated = merge_perceptions(None, None, _text(protein_preference="salmon"), profile)
     assert stated.protein_preference == "salmon" and stated.protein_preference_is_default is False
     assert merge_perceptions(None, None, _text(), _saved()).protein_preference is None
+
+
+def _notes(items: list[tuple[str, str]], restrictions: list[str]) -> dict[str, str | None]:
+    result = merge_perceptions(
+        _vision([_item(name, category=category) for name, category in items]),
+        _audio(dietary_restrictions=restrictions),
+        None,
+    )
+    return {i.name: i.note for i in result.available_ingredients}
+
+
+def test_a_dairy_free_user_photographing_almond_milk_is_not_told_it_conflicts() -> None:
+    """Found 2026-12-27: the check read the pantry CATEGORY, and almond milk is shelved under dairy. A dietary
+    question is answered by the dietary lexicon, from the name."""
+    notes = _notes([("almond milk", "dairy"), ("butter", "dairy"), ("soy milk", "dairy")], ["dairy-free"])
+
+    assert notes["almond milk"] is None
+    assert notes["soy milk"] is None
+    assert "dairy-free" in (notes["butter"] or "")
+
+
+def test_the_category_alone_no_longer_decides_a_conflict() -> None:
+    notes = _notes([("butter", "other"), ("coconut cream", "dairy")], ["dairy-free"])
+
+    assert "dairy-free" in (notes["butter"] or "")  # real dairy, whatever the shelf says
+    assert notes["coconut cream"] is None  # shelved as dairy, not dairy
+
+
+def test_nut_free_still_catches_the_nut_milks_and_peanut_butter() -> None:
+    notes = _notes(
+        [("almond milk", "dairy"), ("peanut butter", "pantry"), ("oat milk", "dairy")], ["nut-free"]
+    )
+
+    assert "nut-free" in (notes["almond milk"] or "")
+    assert "nut-free" in (notes["peanut butter"] or "")
+    assert notes["oat milk"] is None
+
+
+def test_the_other_restrictions_use_the_same_lexicon() -> None:
+    notes = _notes(
+        [
+            ("cheddar cheese", "dairy"),
+            ("chicken thighs", "protein"),
+            ("spaghetti", "grain"),
+            ("rice", "grain"),
+        ],
+        ["vegan", "gluten-free"],
+    )
+
+    assert "vegan" in (notes["cheddar cheese"] or "")
+    assert "vegan" in (notes["chicken thighs"] or "")
+    assert "gluten-free" in (notes["spaghetti"] or "")
+    assert notes["rice"] is None
+
+
+def test_a_restriction_the_lexicon_does_not_know_notes_nothing() -> None:
+    assert _notes([("milk", "dairy")], ["low-carb"]) == {"milk": None}
+
+
+@pytest.mark.parametrize(
+    "module",
+    [
+        "mealsight.matching.diet",
+        "mealsight.perception.fusion",
+        "mealsight.perception",
+        "mealsight.matching.avoid",
+    ],
+)
+def test_each_module_in_the_diet_and_perception_cycle_imports_first_on_its_own(module: str) -> None:
+    """fusion asks the dietary lexicon, and the lexicon imports perception.dietary, whose package imports
+    fusion. A plain top-level import made `import mealsight.matching.diet` fail when it ran first; this runs
+    each in a fresh interpreter, because inside pytest whichever module loaded first hides the cycle."""
+    import subprocess
+    import sys
+
+    done = subprocess.run([sys.executable, "-c", f"import {module}"], capture_output=True, text=True)
+    assert done.returncode == 0, done.stderr[-400:]

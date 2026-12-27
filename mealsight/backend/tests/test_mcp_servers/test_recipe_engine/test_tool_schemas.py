@@ -23,7 +23,7 @@ EXPECTED_TOOLS: dict[str, set[str]] = {
     "match_ingredients": {"recipe_id", "available_ingredients", "dietary_restrictions", "avoid_ingredients"},
     "scale_recipe": {"recipe_id", "target_servings"},
     "calculate_nutrition": {"recipe_id", "servings"},
-    "find_substitutions": {"ingredient_name", "reason"},
+    "find_substitutions": {"ingredient_name", "reason", "dietary_restrictions"},
     "get_recipe_by_ingredients": {"ingredients", "minimum_match_percentage"},
 }
 

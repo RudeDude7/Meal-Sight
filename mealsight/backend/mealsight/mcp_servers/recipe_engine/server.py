@@ -256,21 +256,21 @@ async def calculate_nutrition(recipe_id: str, servings: int) -> dict[str, Any]:
 
 
 @mcp.tool
-async def find_substitutions(ingredient_name: str, reason: str = "unavailable") -> dict[str, Any]:
+async def find_substitutions(
+    ingredient_name: str, reason: str = "unavailable", dietary_restrictions: list[str] | None = None
+) -> dict[str, Any]:
     """Suggests substitutes for one ingredient, ranked minimal
     flavor-impact first. Use this when match_ingredients reports a
     missing (or partially-matched) ingredient and a stand-in is needed,
     or whenever a user asks "what can I use instead of X".
 
     reason must be one of "unavailable", "allergic", "dietary", or
-    "dislike" — it is recorded on the result for context only. IMPORTANT:
-    this tool does NOT take a specific allergen or diet to filter
-    against, so passing reason="allergic" or reason="dietary" here does
-    NOT exclude any substitute on its own — it only labels the result.
-    For an actual hard exclusion (e.g. "no dairy substitutes"), use
-    match_ingredients instead and pass dietary_restrictions there; it
-    applies the identical exclusion rule to every substitute it
-    considers.
+    "dislike". Pass dietary_restrictions (e.g. ["dairy-free", "nut-free"])
+    together with reason="dietary" or "allergic" to EXCLUDE every substitute
+    that breaks one of them: it is the same rule match_ingredients applies
+    to the substitutes it considers (almond milk is not offered to a nut-free
+    user). With any other reason the restrictions do nothing, and the reason
+    is only recorded on the result for context.
 
     Returns a structured {"error": "validation_error", ...} naming the
     accepted reason values if reason isn't one of them.
@@ -283,7 +283,12 @@ async def find_substitutions(ingredient_name: str, reason: str = "unavailable") 
         )
     try:
         db = get_recipe_db()
-        result = await _find_substitutions(db, ingredient_name, reason)  # type: ignore[arg-type]
+        result = await _find_substitutions(
+            db,
+            ingredient_name,
+            reason,  # type: ignore[arg-type]
+            dietary_restrictions,
+        )
         return substitution_result_to_dict(result)
     except Exception:
         logger.error("find_substitutions_failed", exc_info=True, ingredient_name=ingredient_name)

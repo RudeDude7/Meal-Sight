@@ -16,8 +16,10 @@ Constraints are enforced HERE, not assumed from how the shortlist was built:
   dish is excluded, and the exclusion is reported. Its missing ingredients are never offered.
 - A ticked ingredient that would break a restriction is dropped with a reason, not ignored. For
   restrictions backed by a corpus tag the check is the corpus's own definition
-  (mealsight.matching.diet.derive_dietary_tags): an ingredient breaks "vegetarian" exactly when a
-  recipe containing it would not have been tagged vegetarian.
+  (mealsight.matching.diet.derive_dietary_tags): an ingredient is dropped exactly when a recipe containing
+  it would not have been tagged vegetarian. The reason says which: "it is not vegetarian" when it breaks the
+  restriction, "it cannot be confirmed vegetarian" when it is a known-ambiguous one (bread, stock cubes,
+  wine).
 - Restrictions the system cannot check (see mealsight.matching.diet.UNENFORCED) are returned so the
   caller can say so.
 """
@@ -39,7 +41,9 @@ from mealsight.matching.diet import (
     INGREDIENT_ENFORCED,
     TAG_BACKED,
     derive_dietary_tags,
+    ingredient_violations,
     split_restrictions,
+    suppression_reasons,
     violated_ingredient_restrictions,
 )
 from mealsight.matching.matcher import (
@@ -174,7 +178,12 @@ def tick_violation(name: str, restrictions: Sequence[str], avoid_terms: Sequence
         if restriction in TAG_BACKED:
             tag = restriction.replace("-", "_")
             if tag not in derive_dietary_tags([name]):
-                return f"it is not {restriction}"
+                if ingredient_violations(restriction, [name]):
+                    return f"it is not {restriction}"
+                # Not known to break it, but it cannot be verified either (diet.SUPPRESSORS), and a
+                # restriction is a hard filter: left out, with the honest reason.
+                why = suppression_reasons(restriction, [name])[0]
+                return f"it cannot be confirmed {restriction} ({why})"
         elif restriction in INGREDIENT_ENFORCED:
             hits = violated_ingredient_restrictions([restriction], [name])
             if hits:

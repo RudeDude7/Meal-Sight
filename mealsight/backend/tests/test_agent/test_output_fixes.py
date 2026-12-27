@@ -185,3 +185,69 @@ def test_the_signal_reaches_the_api_result() -> None:
     state: dict[str, Any] = {"sufficiency": {"servings": 2, "short": [], "checked_count": 0}}
 
     assert _serialize_result(state)["sufficiency"]["servings"] == 2  # type: ignore[arg-type]
+
+
+async def test_the_substitution_display_is_asked_under_the_users_dietary_restrictions() -> None:
+    """Found 2026-12-27: the lookup sent no restrictions, so the display offered almond milk to a nut-free
+    user and the matcher's own filter was bypassed."""
+    mcp = FakeMCP(
+        {
+            ("recipe_engine", "get_recipe"): ToolCallResult(success=True, data=_recipe_detail()),
+            ("recipe_engine", "scale_recipe"): ToolCallResult(success=True, data=_scaled_recipe()),
+            ("recipe_engine", "find_substitutions"): ToolCallResult(
+                success=True, data={"ingredient": "garlic", "suggestions": [], "excluded_count": 0}
+            ),
+            ("pantry_manager", "create_grocery_list"): ToolCallResult(success=True, data=_grocery_list()),
+        }
+    )
+    state: dict[str, Any] = {
+        "top_recommendation": {"available": True, "recipe_id": "r1", "overall_summary": "Good pick."},
+        "matched_recipes": [
+            {
+                "recipe_id": "r1",
+                "name": "Test Recipe",
+                "match_score": 0.6,
+                "missing_items": [{"name": "milk", "importance": "important"}],
+                "substitutable_items": [],
+            }
+        ],
+        "unified_request": _unified(servings=2, dietary_restrictions=["nut-free", "dairy-free"]),
+        "stream_messages": [],
+    }
+
+    await generate_output(state, _runtime(mcp))  # type: ignore[arg-type]
+
+    call = next(args for server, tool, args in mcp.calls if tool == "find_substitutions")
+    assert call["dietary_restrictions"] == ["nut-free", "dairy-free"]
+    assert call["reason"] == "dietary"
+
+
+async def test_with_no_restrictions_the_lookup_is_the_plain_unavailable_one() -> None:
+    mcp = FakeMCP(
+        {
+            ("recipe_engine", "get_recipe"): ToolCallResult(success=True, data=_recipe_detail()),
+            ("recipe_engine", "scale_recipe"): ToolCallResult(success=True, data=_scaled_recipe()),
+            ("recipe_engine", "find_substitutions"): ToolCallResult(
+                success=True, data={"ingredient": "garlic", "suggestions": [], "excluded_count": 0}
+            ),
+            ("pantry_manager", "create_grocery_list"): ToolCallResult(success=True, data=_grocery_list()),
+        }
+    )
+    state: dict[str, Any] = {
+        "top_recommendation": {"available": True, "recipe_id": "r1", "overall_summary": "Good pick."},
+        "matched_recipes": [
+            {
+                "recipe_id": "r1",
+                "name": "Test Recipe",
+                "match_score": 0.6,
+                "missing_items": [{"name": "garlic", "importance": "important"}],
+                "substitutable_items": [],
+            }
+        ],
+        "unified_request": _unified(servings=2),
+        "stream_messages": [],
+    }
+    await generate_output(state, _runtime(mcp))  # type: ignore[arg-type]
+
+    call = next(args for server, tool, args in mcp.calls if tool == "find_substitutions")
+    assert call["dietary_restrictions"] == [] and call["reason"] == "unavailable"

@@ -140,6 +140,10 @@ INGREDIENT_ENFORCED: dict[str, IngredientRule] = {
 #   * Rennet cheese (parmesan, gruyere, stilton) stays vegetarian. Whether a cheese was set with animal rennet
 #     cannot be read from a recipe, and treating all of it as meat would empty the vegetarian corpus. Strict
 #     vegetarians should know this; the profile page does not yet say so.
+#     REFINED 2026-12-27, not reversed: that convention is for the GENERIC case, where the recipe does not say
+#     and the cheese may be either. Parmigiano-Reggiano is a named DOP product whose rules require animal
+#     rennet, so there is nothing to be uncertain about: it breaks vegetarian (and, as cheese, vegan and
+#     dairy-free). Generic "parmesan" keeps the convention above.
 #   * Ingredients that MAY hold animal fat or gelatin and whose recipe does not say (mincemeat, Christmas
 # pudding,     shortening, jelly) remove the vegetarian and vegan tags. A tag we cannot verify is not
 # asserted: excluding a     recipe by mistake costs one dinner option, including one by mistake fails the
@@ -161,7 +165,10 @@ _ANIMAL_EXTRA = frozenset(
     }
 )
 _UNVERIFIABLE_ANIMAL = frozenset({"mincemeat", "christmas pudding", "shortening", "jelly"})
-_VEGETARIAN_EXCLUDE = _MEAT | _FISH_AND_SEAFOOD | _ANIMAL_EXTRA | _UNVERIFIABLE_ANIMAL
+_NAMED_ANIMAL_RENNET = frozenset(
+    {"parmigiano reggiano"}
+)  # DOP rules require animal rennet (see the policy above)
+_VEGETARIAN_EXCLUDE = _MEAT | _FISH_AND_SEAFOOD | _ANIMAL_EXTRA | _UNVERIFIABLE_ANIMAL | _NAMED_ANIMAL_RENNET
 _EGG = INGREDIENT_ENFORCED["egg-free"].exclude
 _GLUTEN = frozenset(
     {
@@ -229,6 +236,110 @@ TAG_RULES: dict[str, IngredientRule] = {
     "nut-free": IngredientRule(ALLERGEN_GROUPS["nut"], exempt_words=frozenset({"mushroom"})),
 }
 TAG_ORDER: tuple[str, ...] = ("vegetarian", "vegan", "dairy-free", "gluten-free", "nut-free")
+
+
+# --- ingredients that cannot settle a tag either way: they SUPPRESS it (decided 2026-12-27) ---
+#
+# An ingredient the lexicon does not recognise blocks nothing: an unknown ingredient proves nothing,
+# and treating every unknown as a violation would strip almost every tag. But a SMALL set of
+# ingredients are known to come in a compliant and a non-compliant form with the recipe not saying
+# which (naan may hold yogurt, a stock cube lactose or wheat, a splash of wine an animal fining
+# agent). For these the tag is not asserted.
+#
+# THE RULE, which is the decision and not the list: suppress a tag where the non-compliant form is
+# COMMON, keep it where the compliant form dominates. Plain bread, dried pasta, filo, refined sugar,
+# cocoa powder and plain flour are overwhelmingly compliant (or, for sugar, the convention most vegan
+# standards follow) and stay unmarked; naan, pastry, processed stock products and chocolate chips are
+# often not and are listed. Rennet cheese is NOT here: that is a recorded convention (see the policy
+# above), not an ambiguity. Stock is scoped by FORM, not flavour: cubes, bouillon, powder, granules
+# and gravy are processed and commonly hold wheat or lactose whatever the flavour; plain "chicken
+# stock" or "vegetable stock" may be homemade and is not listed.
+#
+# A suppressor only withholds a tag at tag-derivation time (derive_dietary_tags, tag_violations, so
+# also the corpus guard and the substitute filter). It is not a violation: a photographed loaf is
+# never reported as "conflicting" with a vegan restriction (ingredient_violations does not see these),
+# because nobody knows that it does. Scopes are per family and follow the convention each community
+# actually uses, the same structure as rennet cheese staying vegetarian and bone-char sugar staying
+# vegan: flour tortillas, shortcrust and pie crust can hold lard, so they also suppress vegetarian
+# (corn tortillas are masa, water and lime, and naan is dairy not lard, so neither does); wine, beer
+# and cider are fined with animal products, which vegan standards care about ("vegan wine" is a
+# marketed category) and vegetarian ones generally do not, so they suppress vegan only; distilled
+# spirits are not fined and are not listed.
+@dataclass(frozen=True)
+class Suppressor:
+    terms: frozenset[str]
+    suppresses: frozenset[str]  # restrictions, in the hyphenated spelling of TAG_ORDER
+    why: str
+    exempt_words: frozenset[str] = frozenset()  # an ingredient with one of these words is not this family
+
+
+_DAIRY_VEGAN = frozenset({"dairy-free", "vegan"})
+# FERMENTED drinks, which are clarified (fined) with animal products. Distilled spirits (brandy, rum,
+# whisky, vodka, gin, tequila, liqueurs) are not fined, so they are not here. Halal's _ALCOHOL still has them.
+_FINED_DRINKS = frozenset(
+    {"wine", "champagne", "prosecco", "sherry", "vermouth", "marsala", "beer", "ale", "lager", "stout"}
+    | {"cider", "sake", "mirin"}
+)
+SUPPRESSORS: tuple[Suppressor, ...] = (
+    Suppressor(frozenset({"chocolate"}), _DAIRY_VEGAN, "chocolate is often milk chocolate or holds milk fat"),
+    Suppressor(
+        frozenset({"naan"}),
+        _DAIRY_VEGAN,
+        "naan is made with yogurt or milk (plain bread, pita, buns and baguette are usually dairy-free)",
+    ),
+    Suppressor(
+        frozenset({"flour tortilla"}),
+        _DAIRY_VEGAN | {"vegetarian"},
+        "flour tortillas are often made with lard or milk (corn tortillas are masa, water and lime)",
+    ),
+    Suppressor(
+        frozenset({"shortcrust pastry", "pie crust"}),
+        _DAIRY_VEGAN | {"vegetarian"},
+        "shortcrust and pie crust are often made with butter or lard",
+    ),
+    Suppressor(
+        frozenset({"puff pastry"}),
+        _DAIRY_VEGAN,
+        "puff pastry is often all-butter (lard is the shortcrust and pie-crust tradition, not puff)",
+    ),
+    Suppressor(
+        frozenset({"stock cube", "bouillon", "stock powder", "stock granule", "gravy"}),
+        frozenset({"dairy-free", "gluten-free"}),
+        "stock cubes, bouillon, stock powder and gravy are processed products that commonly hold wheat or "
+        "lactose (plain stock, which may be homemade, is not listed)",
+    ),
+    Suppressor(
+        _FINED_DRINKS,
+        frozenset({"vegan"}),
+        "wine, beer and cider are often fined with isinglass, gelatin or casein (vegan standards care, "
+        "vegetarian ones generally do not; distilled spirits are not fined)",
+        exempt_words=frozenset({"vinegar"}),
+    ),
+    Suppressor(
+        frozenset({"curry paste", "madras paste"}),
+        frozenset({"vegetarian", "vegan"}),
+        "curry paste often contains shrimp paste",
+    ),
+    Suppressor(
+        frozenset({"digestive", "caramel", "toffee"}),
+        _DAIRY_VEGAN,
+        "biscuits, caramel and toffee are usually made with butter or milk",
+    ),
+    Suppressor(
+        frozenset({"enchilada sauce", "barbeque sauce", "barbecue sauce", "bbq sauce", "duck sauce"}),
+        frozenset({"gluten-free"}),
+        "these sauces are often thickened or flavoured with wheat",
+    ),
+)
+
+# An ingredient that names the restriction itself ("vegan butter", "gluten free bread") has said which
+# form it is.
+_STATES_COMPLIANCE: dict[str, frozenset[str]] = {
+    "vegetarian": frozenset({"vegetarian", "vegan"}),
+    "vegan": frozenset({"vegan"}),
+    "dairy-free": frozenset({"vegan", "dairy free", "non dairy"}),
+    "gluten-free": frozenset({"gluten free", "gf"}),
+}
 
 # --- group 3: not enforced, with the reason that is shown to the user ---
 #
@@ -324,17 +435,43 @@ def ingredient_violations(restriction: str, ingredient_names: Sequence[str]) -> 
     return found
 
 
+@lru_cache(maxsize=32768)
+def _suppression_reasons(restriction: str, name: str) -> tuple[str, ...]:
+    out: list[str] = []
+    stated = _STATES_COMPLIANCE.get(restriction, frozenset())
+    if stated and ingredient_hits(sorted(stated), [name]):
+        return ()
+    lowered = set(name.lower().replace("-", " ").split())
+    for rule in SUPPRESSORS:
+        if restriction not in rule.suppresses or rule.exempt_words & lowered:
+            continue
+        for term in ingredient_hits(sorted(rule.terms), [name]):
+            out.append(f"{term} ({name}): not verifiable, {rule.why}")
+            break
+    return tuple(out)
+
+
+def suppression_reasons(restriction: str, ingredient_names: Sequence[str]) -> list[str]:
+    """Why these ingredients withhold the tag without breaking it (see SUPPRESSORS)."""
+    return [why for name in ingredient_names for why in _suppression_reasons(restriction, name)]
+
+
 def tag_violations(tag: str, ingredient_names: Sequence[str]) -> list[str]:
-    """Why a recipe with these ingredients may NOT carry this tag (gluten_free or gluten-free)."""
-    return ingredient_violations(tag.replace("_", "-"), ingredient_names)
+    """Why a recipe with these ingredients may NOT carry this tag (gluten_free or gluten-free): an ingredient
+    that breaks it, or one that cannot be verified either way (SUPPRESSORS)."""
+    restriction = tag.replace("_", "-")
+    return ingredient_violations(restriction, ingredient_names) + suppression_reasons(
+        restriction, ingredient_names
+    )
 
 
 def derive_dietary_tags(ingredient_names: Sequence[str]) -> list[str]:
     """The corpus tags a recipe with these ingredients earns, in a fixed order (vegetarian, vegan, dairy_free,
-    gluten_free, nut_free). A tag is granted only when NO ingredient breaks it: an ingredient this module
-    does not recognise blocks nothing and proves nothing. The seeder calls this; so does the check on every
+    gluten_free, nut_free). A tag is granted only when NO ingredient breaks it and none is a known-ambiguous
+    one that suppresses it (SUPPRESSORS): an ingredient this module does not recognise blocks nothing and
+    proves nothing. The seeder calls this; so does the check on every
     substitute and every ticked what-if ingredient, so there is one answer to "is this vegetarian"."""
-    return [t.replace("-", "_") for t in TAG_ORDER if not ingredient_violations(t, ingredient_names)]
+    return [t.replace("-", "_") for t in TAG_ORDER if not tag_violations(t, ingredient_names)]
 
 
 def violated_ingredient_restrictions(restrictions: list[str], ingredient_names: list[str]) -> list[str]:

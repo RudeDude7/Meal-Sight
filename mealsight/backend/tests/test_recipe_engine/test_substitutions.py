@@ -66,3 +66,62 @@ async def test_no_substitutions_found_returns_empty_list(recipe_db: Database) ->
 
     assert result.suggestions == []
     assert result.excluded_count == 0
+
+
+async def test_a_dairy_free_user_is_offered_plant_milks_for_milk(recipe_db: Database) -> None:
+    """Found 2026-12-27: the lexicon read "almond milk" as dairy, so a dairy-free user lost every milk
+    substitute, which is the opposite of helpful."""
+    for substitute in ("almond milk", "oat milk", "soy milk", "heavy cream"):
+        await insert_substitution(recipe_db, "milk", substitute)
+
+    result = await find_substitutions(
+        recipe_db, "milk", reason="dietary", dietary_restrictions=["dairy-free"]
+    )
+
+    assert sorted(s.substitute for s in result.suggestions) == ["almond milk", "oat milk", "soy milk"]
+    assert result.excluded_count == 1
+
+
+async def test_a_nut_free_user_is_never_offered_almond_milk_or_cashew_cream(recipe_db: Database) -> None:
+    for original, substitute in (
+        ("milk", "almond milk"),
+        ("milk", "oat milk"),
+        ("heavy cream", "cashew cream"),
+    ):
+        await insert_substitution(recipe_db, original, substitute)
+
+    milk = await find_substitutions(recipe_db, "milk", reason="dietary", dietary_restrictions=["nut-free"])
+    cream = await find_substitutions(
+        recipe_db, "heavy cream", reason="dietary", dietary_restrictions=["nut-free"]
+    )
+
+    assert [s.substitute for s in milk.suggestions] == ["oat milk"]
+    assert cream.suggestions == []
+
+
+async def test_nothing_the_shipped_table_offers_breaks_the_restriction_it_was_asked_under(
+    recipe_db: Database,
+) -> None:
+    """Every row of the real substitutions table, under each of the five tag-backed restrictions."""
+    import json
+    from importlib import resources
+
+    from mealsight.matching.diet import derive_dietary_tags, tag_violations
+
+    table = json.loads(resources.files("mealsight.seed").joinpath("data", "substitutions.json").read_text())
+    rows = table if isinstance(table, list) else table["substitutions"]
+    for row in rows:
+        await insert_substitution(recipe_db, row["original_ingredient"], row["substitute"])
+
+    for restriction in ("vegetarian", "vegan", "dairy-free", "gluten-free", "nut-free"):
+        for original in {r["original_ingredient"] for r in rows}:
+            result = await find_substitutions(
+                recipe_db, original, reason="dietary", dietary_restrictions=[restriction]
+            )
+            for suggestion in result.suggestions:
+                assert tag_violations(restriction, [suggestion.substitute]) == [], (
+                    restriction,
+                    original,
+                    suggestion.substitute,
+                )
+    assert derive_dietary_tags(["almond milk"]) == ["vegetarian", "vegan", "dairy_free", "gluten_free"]

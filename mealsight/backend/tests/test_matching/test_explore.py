@@ -155,9 +155,22 @@ async def test_ingredient_enforced_and_avoided_ingredients_are_dropped_too(db: D
 
 async def test_a_vegan_cannot_tick_dairy_or_egg(db: Database) -> None:
     await seed(db)
-    result = await explore(db, context(dietary_restrictions=["vegan"]), ["cheese", "eggs", "sugar"])
+    result = await explore(db, context(dietary_restrictions=["vegan"]), ["cheese", "eggs", "rice"])
     assert {d.name for d in result.dropped_ticks} == {"cheese", "egg"}
-    assert result.ticked == ["sugar"]
+    assert result.ticked == ["rice"]
+
+
+async def test_an_ambiguous_ingredient_is_left_out_with_an_honest_reason_not_called_non_vegan(
+    db: Database,
+) -> None:
+    """Found 2026-12-27: naan and wine cannot be verified vegan, but they are not known to break it."""
+    await seed(db)
+    result = await explore(db, context(dietary_restrictions=["vegan"]), ["cheese", "naan", "white wine"])
+
+    reasons = {d.name: d.reason for d in result.dropped_ticks}
+    assert reasons["cheese"] == "it is not vegan"
+    assert reasons["naan"].startswith("it cannot be confirmed vegan (naan (naan): not verifiable")
+    assert reasons["white wine"].startswith("it cannot be confirmed vegan")
 
 
 async def test_restrictions_the_system_cannot_check_are_returned_not_hidden(db: Database) -> None:

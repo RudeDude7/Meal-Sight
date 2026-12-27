@@ -158,8 +158,14 @@ async def _fetch_scale_recipe(
 
 
 async def _fetch_substitutions(
-    runtime: Runtime[AgentContext], missing_items: list[Any], already_substituted: set[str]
+    runtime: Runtime[AgentContext],
+    missing_items: list[Any],
+    already_substituted: set[str],
+    dietary_restrictions: list[str] | None = None,
 ) -> list[dict[str, Any]]:
+    """Ideas for what is still missing. The user's dietary restrictions are passed on so a substitute that
+    breaks one is never offered (the same filter the matcher applies to the substitutes it considers)."""
+    restrictions = list(dietary_restrictions or [])
     candidates = [
         item
         for item in missing_items
@@ -171,7 +177,11 @@ async def _fetch_substitutions(
         result = await runtime.context.mcp.call_tool(
             "recipe_engine",
             "find_substitutions",
-            {"ingredient_name": item["name"], "reason": "unavailable"},
+            {
+                "ingredient_name": item["name"],
+                "reason": "dietary" if restrictions else "unavailable",
+                "dietary_restrictions": restrictions,
+            },
         )
         if result.success and isinstance(result.data, dict) and "error" not in result.data:
             # The substitution table is small (24 ingredients). A lookup that finds nothing is not a result
@@ -422,7 +432,12 @@ async def _build_available_response(
 
     substitutions: list[dict[str, Any]] = []
     try:
-        substitutions = await _fetch_substitutions(runtime, missing_items, already_substituted)
+        substitutions = await _fetch_substitutions(
+            runtime,
+            missing_items,
+            already_substituted,
+            list(getattr(unified, "dietary_restrictions", None) or []),
+        )
         if substitutions:
             messages.append(
                 f"[{NODE_NAME}] Found substitution ideas for {len(substitutions)} missing ingredient(s)."

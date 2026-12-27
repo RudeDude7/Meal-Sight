@@ -309,9 +309,106 @@ shrinkage the cuisine scores use, so one rating is weak evidence.
 
 ## Dietary tags: remove rather than assert
 
+A recipe carries `vegetarian`, `vegan`, `dairy_free`, `gluten_free` or `nut_free` only when its ingredient list does not
+break the restriction and nothing on it is known to be unverifiable. The tags are derived from one lexicon
+(`mealsight.matching.diet`), the same one that filters substitutes and checks what-if ingredients. A tag that is absent
+means "not verified", not "violates": a recipe is shown less often, never wrongly.
+
 - **Where an ingredient's provenance cannot be verified, the tag is removed, not asserted.** This covers mincemeat, Christmas
   pudding, shortening and red wine jelly. Wrongly excluding a recipe costs one dinner option; wrongly including one fails the user's actual requirement.
-- **Cheese made with animal rennet stays tagged vegetarian.** That is the common convention.
+- **Generic rennet cheese stays tagged vegetarian; the named DOP cheese does not.** Whether a generic "parmesan", gruyere or
+  stilton was set with animal rennet cannot be read from a recipe, and treating all of it as meat would empty the vegetarian
+  corpus, so the common convention holds (decided 2026-12-26). Parmigiano-Reggiano is a different kind of fact: its DOP rules
+  require animal rennet, so there is nothing to be uncertain about and it is not vegetarian (refined 2026-12-27, not
+  reversed). As cheese it is also dairy, which the lexicon had missed: Spicy Arrabiata Penne carried `vegan` and `dairy_free`
+  with Parmigiano-Reggiano in it.
+- **Plant-based foods named after dairy are not dairy** ("almond milk", "coconut cream", "peanut butter", "butter beans",
+  "custard powder"), so plant milks are offered to dairy-free users and earn the tag. Nut-free is a separate question and still
+  catches the nut milks.
+
+### Known-ambiguous ingredients suppress a tag (2026-12-27)
+
+An ingredient the lexicon does not recognise blocks nothing. That is deliberate and stays: treating every unknown as a
+violation would strip almost every tag and leave the filters with nothing to filter. But a small set of ingredients are known
+to come in a compliant and a non-compliant form, with the recipe not saying which. Those **suppress** the relevant tag instead
+of permitting it. The case that found it: Rocky Road Fudge earned `dairy_free` because its only dairy-looking ingredient was
+peanut butter, while its chocolate chips are often milk chocolate.
+
+**The decision is the line, not the list: suppress a tag where the non-compliant form is common, and keep it where the
+compliant form dominates.** The same argument that keeps generic rennet cheese vegetarian (a convention most people following
+the diet accept) keeps the ingredients below it unlisted.
+
+What is listed, and for which tags:
+
+| Family | Suppresses | Why |
+|---|---|---|
+| Chocolate (chips, dark, plain) | dairy-free, vegan | often milk chocolate or milk fat |
+| Naan | dairy-free, vegan | made with yogurt or milk |
+| Flour tortillas | dairy-free, vegan, vegetarian | lard or milk |
+| Shortcrust pastry, pie crust | dairy-free, vegan, vegetarian | butter or lard |
+| Puff pastry | dairy-free, vegan | all-butter (lard is not the puff tradition) |
+| Stock cubes, bouillon, stock powder or granules, gravy | dairy-free, gluten-free | processed; commonly wheat or lactose |
+| Wine, beer, cider, sherry and the other fermented, fined drinks (not vinegar) | vegan | animal fining agents |
+| Curry paste | vegetarian, vegan | shrimp paste |
+| Digestive biscuits, caramel, toffee | dairy-free, vegan | butter, milk |
+| Enchilada, barbecue and duck sauce | gluten-free | wheat |
+
+Scopes are per family on purpose, and each follows the convention the community behind that tag actually uses, the same
+structure as rennet cheese staying vegetarian and bone-char sugar staying vegan:
+
+- **Wine suppresses vegan, not vegetarian.** Wine, beer and cider are clarified (fined) with isinglass, gelatin or casein.
+  Vegan standards care about that ("vegan wine" is a marketed category, and directories exist to look it up); vegetarian
+  standards generally do not. So a recipe with white wine loses `vegan` and keeps `vegetarian`. The row covers *fermented* drinks
+  (wine, champagne, prosecco, sherry, vermouth, marsala, beer, ale, lager, stout, cider, and the rice wines sake and mirin).
+  **Distilled spirits are not listed**: brandy, rum, whisky, vodka, gin, tequila and liqueurs are not fined, because
+  distillation leaves the fining agents behind, so they suppress nothing (halal's alcohol rule is separate and still lists
+  them). Sherry is on the list because it is a fortified wine, which is fined.
+- **Flour tortillas, not corn.** The lard and milk concern is flour tortillas. Corn tortillas are masa, water and lime, so a
+  corn tortilla keeps every tag. A tortilla whose form the recipe does not state is not suppressed either: an unknown form
+  proves nothing, the same rule as any unrecognised ingredient.
+- **Shortcrust and pie crust also suppress vegetarian; puff pastry does not.** Lard is the shortcrust and pie-crust tradition. Puff
+  is made with butter or vegetable shortening, so it is a dairy and vegan question and not a vegetarian one. **Naan** likewise
+  suppresses dairy-free and vegan only (yogurt or milk, not lard).
+
+An ingredient that states its own compliance ("vegan butter", "gluten free stock cube") is not suppressed for what it states.
+
+**Stock is scoped by form, not flavour.** Cubes, bouillon, powder, granules and gravy are processed products that commonly
+hold wheat or lactose whatever the flavour, so "chicken stock cube" and "vegetable stock cube" are treated alike. Plain
+"chicken stock" or "vegetable stock" may be homemade and is not listed. (An earlier scoping listed "vegetable stock" but not
+"chicken stock", which was an inconsistency by flavour; the form rule removed it and shrank the row from 15 recipes to 7.)
+
+**Deliberately not listed, because the compliant form dominates:**
+
+- *Plain bread, breadcrumbs, baguette, pita, buns and muffins* are usually dairy-free. Naan is the exception, which is why it
+  alone is listed.
+- *Pasta and noodles.* Dried pasta is usually vegan. Only fresh and egg pasta contain egg, and the recipe does not say which.
+- *Filo* is flour, water and oil.
+- *Refined sugar.* Bone-char filtering is ignored by most vegan standards, the same convention argument as rennet.
+- *Cocoa and cacao, dried spices, oils, plain and rice flours, rice noodles, vinegars, plain stock.*
+- *Generic rennet cheese*, which is a recorded convention (above), not an ambiguity.
+
+**What it costs.** Against the corpus with no suppressors, the listed families suppress 22 tags on 18 recipes and add none:
+vegetarian 98 to 96, vegan 20 to 18, dairy-free 105 to 94, gluten-free 100 to 93, nut-free unchanged at 220. Tag totals now are
+vegetarian 96, vegan 18, dairy-free 94, gluten-free 93 and nut-free 220: 521 tags, from 546 before the suppressors (546 = 521 +
+the 22 above + 3 that correcting Parmigiano-Reggiano removed from one recipe, Spicy Arrabiata Penne).
+
+**Rows were narrowed as the corpus showed their cost.** The list started wider and was cut back in four passes on the same day,
+and the history is worth keeping because it shows where the line lands. First pasta, refined sugar, filo and all plain bread
+came off: a recipe called Vegan Lasagna lost `vegan` because of its lasagne sheets, and Ratatouille and Gigantes Plaki lost it on
+sugar alone. A row that strips the tag from a recipe named after it is the clearest sign the line is in the wrong place. Then
+corn tortillas came out of the tortilla row (Chickpea Fajitas had lost `vegetarian`), distilled spirits out of the wine row
+(Budino Di Ricotta and Classic Christmas pudding had lost `vegetarian` on rum and brandy), and `vegetarian` out of the wine row's
+scope (Christmas cake on sherry, and three recipes with white wine, on a fining agent vegetarian standards generally ignore).
+Last, `vegetarian` came off puff pastry (Tarte Tatin and two other recipes), because lard is the shortcrust tradition, not
+puff. Each removal followed the same test: is the non-compliant form actually common for the people this tag is for?
+
+**What still looks over-cautious, not changed.** Stock cubes are the largest remaining row (7 recipes) and the pastry row now
+covers only the lard cases. The last narrowing, puff pastry off `vegetarian`, restored Tarte Tatin, Pear Tarte Tatin and Fruit and
+Cream Cheese Breakfast Pastries. Each row is a line in `SUPPRESSORS` in `diet.py`, so narrowing one is a one-line change followed
+by a retag.
+
+**What suppression is not.** It only withholds a tag. It is not a violation, so a photographed naan is never reported as
+"conflicting" with a vegan restriction, and the what-if explorer says "it cannot be confirmed vegan", not "it is not vegan".
 
 ## Ingredient names: digits are allowed
 

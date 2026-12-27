@@ -40,28 +40,12 @@ from mealsight.user_intelligence.models import UserProfile
 # becomes a freshness alert.
 _CLEAN_FRESHNESS = "fresh"
 
-# The one dietary-restriction-vs-category conflict this module detects
-# directly, matching the task's own worked example (milk stays in
-# available_ingredients under a dairy-free constraint, flagged with a
-# note) — deliberately not extended to vegetarian/vegan/gluten-free/etc,
-# since mealsight.pantry.category's eight categories can't reliably
-# distinguish a restriction-safe ingredient from an unsafe one within
-# most of those categories (category="protein" covers both chicken and
-# tofu; category="grain" covers both wheat bread and rice).
-_DIETARY_CATEGORY_CONFLICTS: dict[str, str] = {"dairy-free": "dairy"}
-
-# Restrictions detectable by keyword against the ingredient's own name,
-# for cases specific enough that a name-level match is actually
-# reliable (unlike the broader categories above).
-_DIETARY_KEYWORD_CONFLICTS: dict[str, frozenset[str]] = {
-    "peanut-free": frozenset({"peanut"}),
-    "nut-free": frozenset({"peanut", "almond", "walnut", "cashew", "pecan", "hazelnut", "pistachio"}),
-    "shellfish-free": frozenset(
-        {"shrimp", "prawn", "crab", "lobster", "shellfish", "clam", "mussel", "oyster", "scallop"}
-    ),
-    "egg-free": frozenset({"egg"}),
-    "soy-free": frozenset({"soy", "tofu", "edamame"}),
-}
+# A photographed item that breaks a stated restriction is kept and annotated (recipe filtering
+# excludes it, not perception). Whether it breaks one is a DIETARY question, so it is answered by the
+# dietary lexicon (mealsight.matching.diet.ingredient_violations: the same rules that generate the
+# recipe tags and filter the substitutes), from the item's NAME. It used to be decided from the pantry
+# CATEGORY, a shelving taxonomy in which almond milk correctly sits with milk; a dairy-free user
+# photographing almond milk was told it conflicted.
 
 # Non-orderable string fields: when audio and text both state a
 # different value, there's no "smaller" or "more restrictive" one to
@@ -75,18 +59,12 @@ _TEXT_PREFERRED_FIELDS: tuple[str, ...] = (
 )
 
 
-def _dietary_conflict_note(
-    item_name: str, category: str | None, dietary_restrictions: list[str]
-) -> str | None:
+def _dietary_conflict_note(item_name: str, dietary_restrictions: list[str]) -> str | None:
+    # Local import: matching.diet imports perception.dietary, whose package imports this module.
+    from mealsight.matching.diet import ingredient_violations
+
     for restriction in dietary_restrictions:
-        conflict_category = _DIETARY_CATEGORY_CONFLICTS.get(restriction)
-        if conflict_category is not None and category == conflict_category:
-            return (
-                f'This item conflicts with the stated "{restriction}" restriction — kept in '
-                "available_ingredients; recipe filtering excludes it, not perception."
-            )
-        keywords = _DIETARY_KEYWORD_CONFLICTS.get(restriction)
-        if keywords and any(keyword in item_name for keyword in keywords):
+        if ingredient_violations(restriction, [item_name]):
             return (
                 f'This item conflicts with the stated "{restriction}" restriction — kept in '
                 "available_ingredients; recipe filtering excludes it, not perception."
@@ -130,7 +108,7 @@ def _build_available_ingredients(
         for item in vision.identified_items:
             normalized_name = normalize_ingredient(item.name)
             vision_names_normalized.add(normalized_name)
-            note = _dietary_conflict_note(item.name, item.category, dietary_restrictions)
+            note = _dietary_conflict_note(item.name, dietary_restrictions)
             available.append(
                 AvailableIngredient(
                     name=item.name,

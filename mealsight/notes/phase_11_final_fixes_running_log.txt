@@ -12,7 +12,7 @@ copies: section 3 (numbers), section 4 (open items: strike or delete what is don
 section 5 (what the recorded evaluation scores describe). Keep entries short; if one
 needs a page, give it its own notes file and leave a pointer here.
 
-Last updated: 2026-12-27 (entries 1-87). Sections 1, 3, 4, 5 and 6 were rewritten on that date: they had not been kept in
+Last updated: 2026-12-27 (entries 1-89). Sections 1, 3, 4, 5 and 6 were rewritten on that date: they had not been kept in
 place since 2026-12-14 and described a system that no longer exists.
 
 
@@ -1559,6 +1559,48 @@ place since 2026-12-14 and described a system that no longer exists.
    but the "if you're missing something, try" display passes NO restrictions: 21 of 57 offered substitutes break vegan, 4 vegetarian, 4
    nut-free, 2 gluten-free. The lexicon also wrongly excludes plant milks as dairy (14 of 57 for dairy-free). Not fixed.
  - Frontend 491 tests, backend 2767, ruff and mypy clean.
+
+88. SUBSTITUTIONS HONOUR RESTRICTIONS; PLANT MILKS ARE NOT DAIRY (2026-12-27; not committed)
+ - The "if you're missing something, try" display sent no restrictions, so it offered substitutes the matcher itself rejects (21 of 57
+   break vegan, 4 vegetarian, 4 nut-free, 2 gluten-free). The recommendation now passes unified.dietary_restrictions with reason
+   "dietary"; the find_substitutions tool takes a new dietary_restrictions argument and applies the EXISTING filter
+   (substitute_satisfies_dietary_restrictions); no second filter. Across the whole shipped table and all five restrictions: zero
+   violating offers. Nut-free: no almond milk or cashew cream in the display, and a pantry holding only almond milk no longer stands
+   in for milk in the matcher.
+ - The lexicon read "almond milk", "coconut cream", "peanut butter", "butter beans" as dairy. One exemption in matching/avoid.py
+   (PLANT_QUALIFIERS before a dairy word, plus the fixed compounds "butter bean" and "cream of tartar") now serves the dairy-free and
+   vegan tags, the "dairy" avoid term, the kosher meat-and-dairy check and the substitute filter. "Milk chocolate with almonds" is
+   still milk; nut-free is unchanged (almond milk, cashew cream, peanut butter are still nuts).
+ - Tags: retagging changes 12 recipes, all gain dairy_free (Vegan Lasagna and Gigantes Plaki also vegan), none lose a tag. dairy_free
+   94 -> 106, vegan 19 -> 21. Each rests only on a plant ingredient. Of last week's 45 tag removals (afab011), 0 are restored, so none
+   rested on a plant milk. WATCH: Rocky Road Fudge gains dairy_free with "Chocolate Chips" unrecognised (often milk chocolate); by our
+   own rule an unverifiable tag is not asserted. Left as is, flagged.
+ - Matching unchanged (73 cookable, score sum 108.386, 0 of 250 differ). Corpus hash 1f5fd8a37952 -> 26b82e87617f (snapshot rebuild
+   agrees). Backend 2830 tests, frontend 491, ruff and mypy clean; 35 of the new tests fail on the old code.
+ - OWED: retag-db on the live recipes.db; baseline corpus-hash re-record; the full eval run. NOT FIXED: perception/fusion.py flags any
+   item whose category is "dairy" against a dairy-free restriction, and the category table files almond and soya milk under dairy,
+   so a dairy-free user photographing almond milk still gets a conflict note (a category-level fix, not the lexicon).
+
+89. FINAL SUPPRESSOR SET; COMMITTED; APP PREPARED FOR MANUAL TESTING (2026-12-27; d8781e5, not pushed)
+ - Suppressors, final: chocolate, naan, flour tortillas, shortcrust and pie crust (dairy-free, vegan, vegetarian), puff pastry
+   (dairy-free, vegan only), processed stock by FORM (cube, bouillon, powder, granules, gravy: dairy-free, gluten-free), fermented
+   drinks (wine, beer, cider, sherry...: VEGAN only; distilled spirits not fined), curry paste, digestive/caramel/toffee, three sauces.
+   Removed after the corpus showed their cost: pasta, refined sugar, filo, plain bread (Vegan Lasagna had lost vegan), corn tortillas,
+   spirits, vegetarian on wine and puff. Rule: suppress where the non-compliant form is common; follow each community's convention.
+   Totals: vegetarian 96, vegan 18, dairy-free 94, gluten-free 93, nut-free 220 (521; 22 tags on 18 recipes suppressed, 3 more
+   removed by the Parmigiano-Reggiano correction). Corpus hash 2e1d272bcc2e. Matching unchanged. SCOPE updated with the reasoning.
+   One commit (d8781e5) for the whole dietary-lexicon work: the files interleave and cannot be split into commits that each pass.
+ - Prepared the REAL databases: backed up recipes.db, ran retag-db (28 recipes) and reparse-db (138 recipes, 278 lines); the real
+   corpus now matches the commit (hash and tags). prepare_test_session --reset (90 rows, hash 25a1ce931d91), startup demo reset
+   (7 container amounts from the amounts file), then --check-only --top-up (2 TEST rows: expired milk, stale rice). 12 of 12
+   preconditions pass. Cookable on the real pantry: 73 of 250 (score sum 108.386).
+ - NOT AS EXPECTED: (1) my backend ignored SIGTERM for 20 s (yours stopped in 7 s) and the script SIGKILLed 5 processes; data was
+   consistent, cause unknown. (2) "cream demi ecr me" and "cream or demi cr me" are NOT gone: rows 20 and 30 of the 90-row demo
+   fixture, restored by every reset. (3) Final backend start was WITHOUT DEMO_RESET_ON_STARTUP so a restart cannot drop the TEST
+   rows (the flag after 12 h would). (4) data/.demo_pantry_reset is untracked and not gitignored.
+ - Seeded plan (draft, 4 days) via a console line that POSTs /api/meal-plan live: Bolognese cooks 4 and is eaten again two days later
+   (a day between), Beef Lo Mein needs shopping, Chakchouka has withheld nutrition. Tested end to end in a fresh browser. Backend
+   :8000 and frontend :5173 running. Still owed: baseline corpus-hash re-record and the full eval run.
 
 ---------------------------------------------------------------------
 5. WHAT THE RECORDED EVALUATION SCORES DESCRIBE

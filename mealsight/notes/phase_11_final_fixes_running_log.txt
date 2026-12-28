@@ -12,7 +12,7 @@ copies: section 3 (numbers), section 4 (open items: strike or delete what is don
 section 5 (what the recorded evaluation scores describe). Keep entries short; if one
 needs a page, give it its own notes file and leave a pointer here.
 
-Last updated: 2026-12-27 (entries 1-99). Sections 1, 3, 4, 5 and 6 were rewritten on that date: they had not been kept in
+Last updated: 2026-12-27 (entries 1-100). Sections 1, 3, 4, 5 and 6 were rewritten on that date: they had not been kept in
 place since 2026-12-14 and described a system that no longer exists.
 
 
@@ -1754,6 +1754,26 @@ place since 2026-12-14 and described a system that no longer exists.
    boundary; 0 tags changed; 417 volume lines in 169 recipes still use the flat figure (decision for the user: leave them uncounted
    instead, which lowers coverage). Per-recipe match hash 315eaab29be2 unchanged. Browser: Corba "at least 87.8" (was 95.6).
  - Backend 2967 passed, ruff and mypy --strict clean. Not committed.
+
+100. STAGE 2 OF 4: INDIVISIBLE INGREDIENTS + A CORRECTION TO STAGE 1 (2026-12-28; stage 1 committed c990996, stage 2 uncommitted)
+ - CORRECTION: the stage-1 movement figures were measured against a density table I had transiently broken (flour renamed while
+   testing the flour idea; reverted before the browser check). The committed code is right, the numbers were not. Re-measured on the
+   committed code: 112 figures moved; calories 94 down / 17 up, median -1.4%, largest -31.3% (Feteer Meshaltet 1436 -> 986, protein
+   -49%, LOSES its high_protein tag; it is in the user's meal history); also Jamaican Beef Patties -22%, Grilled Mac and Cheese -13%,
+   Vegan Lasagna -12%; still 0 recipes cross a floor or the "at least" boundary; 1 tag changed.
+ - Shared function pantry/deduction.py (amount_to_deduct, plus scale_factor and scaled_quantity moved there): the cook and the
+   sufficiency check both call it, the cross-day ledger follows through sufficiency; a test asserts cook and check agree over 6
+   serving counts. Set keyed on WHAT IT IS, not the unit: egg family by canonical name (egg, free range egg, egg yolk, egg white);
+   can/tin/packet/sachet by packaging unit (a can is whole whatever is in it); stock cubes by written name (the synonym table folds
+   "stock cube" into canonical "chicken stock", so only the raw name tells it from litres of stock). Rounds UP. Everything else exact.
+   107 of 2,363 quantified lines: eggs 85 (83 recipes), cans 9, packets 6, stock cubes 7; tin and sachet 0. Measures of egg and
+   look-alikes (Egg Plants, Cubed Feta) are not in it (pinned by tests).
+ - Receipt says why ("Eggs: 11 1/2 -> 10 1/2 (the recipe needed 1/2; eggs are not split)"; "a can is used whole"); the check and the
+   plan's runs-out sentence say it too. Browser: half an egg takes one whole egg; a quarter tomato 6 -> 5 3/4; half an egg held vs
+   1/2 needed is SHORT (old check said enough); two days x 1/2 egg vs 1 egg: second day runs out, sentence reads sensibly.
+ - Slice (20 lines: bread 8, twelve single meat/cheese/tomato lines) and stick (5: celery 4, rosemary 1) left OUT, for the user to
+   decide (lean: bread only). Match hash 315eaab29be2 unchanged. Backend 2991 passed, frontend 526 passed, ruff, mypy clean.
+   Stages 3 (sourced reference weights) and 4 (ask once for the container amount) wait for the user.
 
 ---------------------------------------------------------------------
 5. WHAT THE RECORDED EVALUATION SCORES DESCRIBE

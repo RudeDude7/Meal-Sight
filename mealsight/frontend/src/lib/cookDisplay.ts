@@ -21,10 +21,28 @@ export function deductedLine(item: DeductedIngredient): string {
     item.unit && !counted
       ? `${item.name}: ${item.before} ${item.unit} → ${item.after} ${item.unit}${containersLeft(item)}`
       : `${item.name}: ${say(item.before)} → ${item.used_up ? 'none left' : say(item.after)}`
+  const whole = item.needed_exactly != null ? ` (${notSplitReason(item)})` : ''
   if (item.short_by > 0) {
-    return `${base} (the recipe wanted ${withUnit(item.quantity_requested, item.unit)}, only ${withUnit(item.quantity_removed, item.unit)} was on hand)`
+    return `${base}${whole} (the recipe wanted ${withUnit(item.quantity_requested, item.unit)}, only ${withUnit(item.quantity_removed, item.unit)} was on hand)`
   }
-  return base
+  return `${base}${whole}`
+}
+
+const PACKAGES = new Set(['can', 'cans', 'tin', 'tins', 'packet', 'packets', 'sachet', 'sachets'])
+
+/** Why a whole one came off when the recipe wanted part of it: "the recipe needed 1/2; eggs are not split". */
+export function notSplitReason(item: DeductedIngredient): string {
+  return `the recipe needed ${formatCount(item.needed_exactly ?? 0)}; ${notSplitWords(item.name, item.unit)}`
+}
+
+/** "eggs are not split" / "a tin is used whole": what makes the whole one come off. */
+export function notSplitWords(name: string, unit: string | null | undefined): string {
+  const u = (unit ?? '').toLowerCase()
+  if (PACKAGES.has(u)) return `a ${u.replace(/s$/, '')} is used whole`
+  const n = name.toLowerCase()
+  return n.endsWith('s')
+    ? `${n} are not split`
+    : `${/^[aeiou]/.test(n) ? 'an' : 'a'} ${n} is not split`
 }
 
 /** Lines for what was left alone because the quantity could not be subtracted honestly; none otherwise. */

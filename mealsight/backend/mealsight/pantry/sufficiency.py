@@ -37,6 +37,7 @@ from mealsight.matching.normalize import normalize_ingredient
 from mealsight.matching.specificity import find_full_specificity_match
 from mealsight.pantry.amounts import convert_to_package_unit
 from mealsight.pantry.count_text import count_text
+from mealsight.pantry.deduction import amount_to_deduct, scale_factor
 from mealsight.pantry.density import density_g_per_ml
 from mealsight.pantry.unit_compat import is_discrete, units_comparable
 
@@ -56,6 +57,9 @@ class LineCheck(BaseModel):
     unit: str | None = None
     # status "short": "Eggs: have 1 of 3". status "not_checked": why, in a few words.
     note: str | None = None
+    # What the recipe says, when the amount above is the next whole one up because the line is not divided
+    # (half an egg needs one egg). None for everything else.
+    exact_need: float | None = None
     # Which pantry row and which of its figures the check read; for the running balance across a plan
     # (pantry.depletion), not part of what the page is sent.
     row: str | None = Field(default=None, exclude=True)
@@ -74,17 +78,6 @@ class Sufficiency(BaseModel):
     not_checked: list[LineCheck]
     # Every line that could be checked (sufficient or short), in recipe order; not sent to the page.
     checked: list[LineCheck] = Field(default_factory=list, exclude=True)
-
-
-def scale_factor(servings: int, servings_base: int | float | None) -> float:
-    """What the deduction multiplies a recipe's quantities by: servings made over the recipe's base."""
-    base = servings_base or servings
-    return servings / base if base else 1.0
-
-
-def scaled_quantity(quantity: float, factor: float) -> float:
-    """A recipe quantity at the chosen servings, as the deduction rounds it."""
-    return round(quantity * factor, 4)
 
 
 def _number(value: float) -> str:
@@ -119,7 +112,10 @@ def _check_one(
 
     if quantity is None:
         return not_checked("the recipe gives no amount")
-    needed = scaled_quantity(quantity, factor)
+    # The one definition of what a line takes (pantry.deduction), shared with the cook: a count line that is
+    # not divided (an egg, a tin) needs the next whole one up, everything else exactly what the recipe says.
+    amount = amount_to_deduct(quantity, factor, canonical=canonical, raw_name=display, unit=unit)
+    needed = amount.exact
 
     package_amount, package_unit, remaining = (
         row.get("package_amount"),
@@ -155,9 +151,11 @@ def _check_one(
         if pantry_unit and not is_discrete(pantry_unit):
             return not_checked(f"the pantry holds it as {_number(held)} {pantry_unit} with no amount entered")
         return not_checked("the pantry and the recipe count it in different things")
-    have = float(held)  # a countable line is checked at its exact amount too, as the cook deducts it
+    needed = amount.amount
+    have = float(held)  # a countable line is checked at the amount the cook will take off
     short = have < needed
     shown_unit = None if is_discrete(unit) else row.get("unit")
+    why = f", the recipe needs {count_text(amount.exact)} and it is not split" if amount.rounded_up else ""
     return LineCheck(
         name=display,
         importance=importance,
@@ -165,7 +163,8 @@ def _check_one(
         need=needed,
         have=have,
         unit=shown_unit,
-        note=f"{display}: {_have_of(have, needed, shown_unit)}" if short else None,
+        exact_need=amount.exact if amount.rounded_up else None,
+        note=f"{display}: {_have_of(have, needed, shown_unit)}{why}" if short else None,
         row=str(row.get("name")),
         basis="quantity",
     )

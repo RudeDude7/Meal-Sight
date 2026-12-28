@@ -40,6 +40,33 @@ describe('the cook receipt', () => {
       'tomato: 1/4 → none left'.replace('1/4', '0.3'),
     )
   })
+  it('says why a whole egg came off when the recipe needed half', () => {
+    expect(
+      deductedLine({
+        ...base,
+        name: 'Eggs',
+        before: 12,
+        after: 11,
+        quantity_removed: 1,
+        needed_exactly: 0.5,
+      }),
+    ).toBe('Eggs: 12 → 11 (the recipe needed 1/2; eggs are not split)')
+  })
+  it('says a tin is used whole, and a single egg is not split', () => {
+    expect(
+      deductedLine({
+        ...base,
+        name: 'Chopped Tomatoes',
+        unit: 'can',
+        before: 3,
+        after: 2,
+        needed_exactly: 0.5,
+      }),
+    ).toContain('(the recipe needed 1/2; a can is used whole)')
+    expect(
+      deductedLine({ ...base, name: 'Egg', before: 3, after: 2, needed_exactly: 0.25 }),
+    ).toContain('an egg is not split')
+  })
   it('leaves a measure as the number it is', () => {
     expect(
       deductedLine({ ...base, name: 'olive oil', before: 750, after: 742.61, unit: 'ml' }),

@@ -45,6 +45,8 @@ class RunsOut(BaseModel):
     unit: str | None = None
     # The earlier days (indexes) that took from the same pantry row.
     used_by: list[int]
+    # What the recipe says, when `need` is the next whole one up because the line is not divided (an egg).
+    exact_need: float | None = None
 
     @property
     def short_by(self) -> float:
@@ -80,6 +82,7 @@ class _Balance:
                 need=c.need,
                 left=c.have or 0.0,
                 unit=c.unit,
+                exact_need=c.exact_need,
                 used_by=list(self.drawn_by.get(c.row or "", [])),
             )
             for c in checked

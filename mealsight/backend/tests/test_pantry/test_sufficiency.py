@@ -6,7 +6,8 @@ from typing import Any
 
 import pytest
 
-from mealsight.pantry.sufficiency import check_sufficiency, scale_factor, scaled_quantity
+from mealsight.pantry.deduction import scale_factor, scaled_quantity
+from mealsight.pantry.sufficiency import check_sufficiency
 
 
 def line(
@@ -48,20 +49,33 @@ def test_enough_is_sufficient_and_listed_nowhere() -> None:
 
 
 def test_the_quantities_are_scaled_by_servings_over_the_recipes_base() -> None:
-    # base 4, cooking 2: half of 3 eggs is exactly 1 1/2, as the cook deducts it
-    short = check([line("Eggs", 3)], matched("egg", egg="Eggs"), [row("egg", 1)], servings=2)
-    enough = check([line("Eggs", 3)], matched("egg", egg="Eggs"), [row("egg", 1.5)], servings=2)
+    # base 4, cooking 2: half of 3 tomatoes is exactly 1 1/2 (divisible), as the cook deducts it
+    short = check([line("Tomatoes", 3)], matched("tomato", tomato="Tomatoes"), [row("tomato", 1)], servings=2)
+    enough = check(
+        [line("Tomatoes", 3)], matched("tomato", tomato="Tomatoes"), [row("tomato", 1.5)], servings=2
+    )
 
-    assert [s.note for s in short.short] == ["Eggs: have 1 of 1 1/2"]
+    assert [s.note for s in short.short] == ["Tomatoes: have 1 of 1 1/2"]
     assert enough.short == []
 
 
-def test_half_an_egg_is_half_an_egg_as_the_cook_deducts_it() -> None:
-    fine = check([line("Eggs", 1)], matched("egg", egg="Eggs"), [row("egg", 0.5)], servings=2)  # needs 0.5
-    short = check([line("Eggs", 1)], matched("egg", egg="Eggs"), [row("egg", 0.25)], servings=2)
+def test_half_a_tomato_is_half_a_tomato_as_the_cook_deducts_it() -> None:
+    names = matched("tomato", tomato="Tomato")
+    fine = check([line("Tomato", 1)], names, [row("tomato", 0.5)], servings=2)  # needs 0.5
+    short = check([line("Tomato", 1)], names, [row("tomato", 0.25)], servings=2)
 
     assert fine.short == [] and fine.checked_count == 1
-    assert [s.note for s in short.short] == ["Eggs: have 1/4 of 1/2"]  # in eighths, like the recipe
+    assert [s.note for s in short.short] == ["Tomato: have 1/4 of 1/2"]  # in eighths, like the recipe
+
+
+def test_half_an_egg_needs_a_whole_one_and_the_check_says_so_as_the_cook_will() -> None:
+    names = matched("egg", egg="Eggs")
+    short = check([line("Eggs", 1)], names, [row("egg", 0)], servings=2)  # the recipe says 1/2
+    enough = check([line("Eggs", 1)], names, [row("egg", 1)], servings=2)
+
+    assert enough.short == []
+    assert [s.note for s in short.short] == ["Eggs: have 0 of 1, the recipe needs 1/2 and it is not split"]
+    assert short.short[0].need == 1.0 and short.short[0].exact_need == 0.5
 
 
 def test_a_jar_with_no_amount_cannot_be_checked_and_says_why() -> None:

@@ -110,8 +110,8 @@ async def test_an_ingredient_with_no_density_cannot_convert_and_is_left_alone(
     assert await _state(pantry, "mystery syrup") == (1.0, 500.0)
 
 
-@pytest.mark.parametrize(("servings", "eggs_left"), [(2, 9.5), (4, 9.0), (8, 8.0)])
-async def test_countable_items_are_deducted_exactly_not_rounded_up(
+@pytest.mark.parametrize(("servings", "eggs_left"), [(2, 9.0), (4, 9.0), (8, 8.0)])
+async def test_an_egg_is_not_split_so_half_an_egg_takes_a_whole_one(
     pantry: Database,  # noqa: F811
     servings: int,
     eggs_left: float,
@@ -120,4 +120,4 @@ async def test_countable_items_are_deducted_exactly_not_rounded_up(
 
     await _cook(manager, servings, f"c{servings}")
 
-    assert await _state(pantry, "egg") == (eggs_left, None)  # half an egg for 2 servings: 9.5 left, not 9
+    assert await _state(pantry, "egg") == (eggs_left, None)

@@ -1,6 +1,7 @@
 import { addDays, daysBetween, formatDay, isIsoDate } from '@/lib/planDates'
 import { shoppableSections } from '@/lib/assumedAvailable'
 import { formatCount } from '@/lib/countText'
+import { notSplitWords } from '@/lib/cookDisplay'
 import type { PlanSettings } from '@/lib/planSettings'
 import type { MealPlanDay, MealPlanResult, PlanDaySpec, Readiness, RunsOut } from '@/types/mealPlan'
 import type { DeductedIngredient, SkippedIngredient } from '@/types/cook'
@@ -448,7 +449,11 @@ export function runsOutNotes(plan: MealPlanResult): { name: string; sentence: st
           return {
             name: r.name,
             sentence:
-              `${r.name} runs out on ${formatDay(d.date)}: it needs ${amount(r.need, r.unit)} and ` +
+              `${r.name} runs out on ${formatDay(d.date)}: it needs ${amount(r.need, r.unit)}` +
+              (r.exact_need != null
+                ? ` (the recipe says ${formatCount(r.exact_need)}, and ${notSplitWords(r.name, r.unit)})`
+                : '') +
+              ' and ' +
               `${amount(r.left, r.unit)} ${(r.left === 1 || (r.left > 0 && r.left < 1)) && !r.unit ? 'is' : 'are'} left` +
               (after.length > 0 ? ` after ${after.map(formatDay).join(' and ')}.` : '.'),
           }

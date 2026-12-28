@@ -83,10 +83,10 @@ from mealsight.matching.normalize import normalize_ingredient
 from mealsight.matching.specificity import find_full_specificity_match
 from mealsight.matching.synonyms import load_synonym_map, resolve_canonical
 from mealsight.pantry.amounts import convert_to_package_unit
+from mealsight.pantry.deduction import amount_to_deduct
+from mealsight.pantry.deduction import scale_factor as servings_scale
 from mealsight.pantry.density import density_g_per_ml
 from mealsight.pantry.limits import MAX_SERVINGS_MADE
-from mealsight.pantry.sufficiency import scale_factor as servings_scale
-from mealsight.pantry.sufficiency import scaled_quantity
 from mealsight.pantry.unit_compat import units_comparable
 from mealsight.utils.logging import get_logger
 
@@ -156,6 +156,9 @@ class _DeductionPlan:
     canonical: Callable[[str], str] = normalize_ingredient
     pantry_by_name: dict[str, dict[str, Any]] = field(default_factory=dict)
     pantry_unit_by_name: dict[str, Any] = field(default_factory=dict)
+    # Lines taken off as a whole one that the recipe wanted part of (half an egg): canonical name -> what the
+    # recipe said, so the receipt can say why one came off.
+    rounded_from: dict[str, float] = field(default_factory=dict)
 
 
 async def _plan_deduction(
@@ -217,7 +220,17 @@ async def _plan_deduction(
             if quantity is None:
                 skipped.append({"name": name, "reason": "quantity_unknown"})
                 continue
-            needed = scaled_quantity(quantity, scale_factor)
+            # The one definition of what a line takes (pantry.deduction), shared with the sufficiency check
+            # that said whether the pantry holds it: `needed` is what the recipe says, `amount.amount` what
+            # comes off.
+            amount = amount_to_deduct(
+                quantity,
+                scale_factor,
+                canonical=key,
+                raw_name=str(recipe_ingredient["name"]),
+                unit=recipe_ingredient.get("unit"),
+            )
+            needed = amount.exact
             pantry_item = pantry_by_name[row_key]
             # What remove_items is told to take from: the recipe's spelling when it IS the pantry's
             # ingredient, the pantry row's own name when the match was to a more specific one.
@@ -271,7 +284,9 @@ async def _plan_deduction(
                 continue
             # Exactly what the recipe used, a countable item included: a quarter of a tomato is a quarter, so
             # four single-serving cooks consume one tomato, not four. (The shopping list rounds UP; this not.)
-            to_remove.append({"name": target_name, "quantity_used": needed})
+            to_remove.append({"name": target_name, "quantity_used": amount.amount})
+            if amount.rounded_up:
+                plan.rounded_from[canonical(target_name)] = amount.exact
 
         plan.to_remove = to_remove
         plan.used = used
@@ -341,6 +356,9 @@ async def _apply_deduction(
                         "unit": pantry_unit_by_name.get(canonical(detail.get("name") or "")),
                         # The row was used up (nothing left, or under the floor for a countable item).
                         "used_up": bool(detail.get("deleted")),
+                        # Set when the recipe wanted part of something that is not divided (half an egg): the
+                        # amount it said, while quantity_removed is the whole one that came off.
+                        "needed_exactly": plan.rounded_from.get(detail_key),
                     }
                 )
         return deducted, None

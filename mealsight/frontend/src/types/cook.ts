@@ -15,6 +15,8 @@ export interface CookRequest {
 export interface DeductedIngredient {
   /** The row was used up: nothing left, or under the floor for a count (COUNT_EXHAUSTED_BELOW, 1/16). */
   used_up?: boolean
+  /** Set when the recipe wanted part of something that is not divided (half an egg): what it said. */
+  needed_exactly?: number | null
   name: string
   before: number
   after: number

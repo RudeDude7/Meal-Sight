@@ -21,6 +21,7 @@ import { CurrentDateTime } from '@/components/pantry/CurrentDateTime'
 import { GroceryCapture } from '@/components/pantry/GroceryCapture'
 import { PantryItemRow } from '@/components/pantry/PantryItemRow'
 import { RememberedCorrections } from '@/components/pantry/RememberedCorrections'
+import { SizesNeeded } from '@/components/pantry/SizesNeeded'
 import { WhatCanIMake } from '@/components/pantry/WhatCanIMake'
 import { isExpired } from '@/lib/expiry'
 import { planImpactOf } from '@/lib/planImpact'
@@ -347,6 +348,10 @@ export function Pantry() {
             void load()
           }}
         />
+      </div>
+
+      <div className="mt-6">
+        <SizesNeeded onSaved={() => void load()} />
       </div>
 
       {notice && (

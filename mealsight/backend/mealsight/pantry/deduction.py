@@ -144,3 +144,39 @@ def package_draw(
         return None
     weight = line_weight(quantity, unit, canonical, text=text)
     return None if weight is None else PackageDraw(weight.grams, weight.typical)
+
+
+# Containers that hold liquids: the size of one is more likely in ml than in g.
+LIQUID_CONTAINERS = frozenset({"bottle", "carton", "jug", "pint", "litre", "liter"})
+
+
+def size_units_that_would_work(
+    pantry_item: Mapping[str, Any],
+    amount: float,
+    recipe_ingredient: Mapping[str, Any],
+    canonical: str,
+    stated: Stated | None,
+) -> tuple[str, list[str]] | None:
+    """(the unit to suggest, every unit that would work), each "g" or "ml", when giving this row a container
+    amount would let the line come off it; None when it would not.
+
+    A row with no amount, a quantity and an id can be asked for one. It is only worth asking when the recipe's
+    amount can be turned into that unit (flour in cups needs a density; "1 tin" needs its stated weight),
+    otherwise the answer would just move the line from "no size" to "cannot convert". When both would do, the
+    container decides: a bottle or a carton is read in ml, a bag or a jar in g."""
+    if pantry_item.get("package_amount") is not None or pantry_item.get("quantity") is None:
+        return None
+    if pantry_item.get("id") is None:
+        return None
+    text = f"{recipe_ingredient['name']} {recipe_ingredient.get('raw_measure') or ''}"
+    works = [
+        unit
+        for unit in ("g", "ml")
+        if package_draw(amount, recipe_ingredient.get("unit"), canonical, unit, text=text, stated=stated)
+        is not None
+    ]
+    if not works:
+        return None
+    if len(works) == 2 and str(pantry_item.get("unit") or "").lower() in LIQUID_CONTAINERS:
+        return "ml", works
+    return works[0], works

@@ -16,6 +16,8 @@ exist on the MCP server.
 
 from __future__ import annotations
 
+import json
+from dataclasses import asdict
 from typing import Any
 
 from fastapi import APIRouter, Form, Request, UploadFile
@@ -25,9 +27,13 @@ from mealsight.api.dependencies import MCPManagerDep, RateLimiterDep, ScansDep
 from mealsight.api.errors import APIError
 from mealsight.api.mcp_proxy import unwrap_mcp_result
 from mealsight.config.settings import settings
+from mealsight.db import get_recipe_db
+from mealsight.matching.normalize import normalize_ingredient
+from mealsight.matching.synonyms import load_synonym_map, resolve_canonical
 from mealsight.pantry import ConfirmItem, DetectedItem, propose_items
 from mealsight.pantry.amounts import to_package_amount
 from mealsight.pantry.expiry import ExpiryInputError, resolve_timezone
+from mealsight.pantry.size_needs import sizes_needed
 from mealsight.perception.processor import VISION_UNAVAILABLE_NOTE, analyze_fridge_photo
 from mealsight.perception.validation import BYTES_PER_MB, ImageValidationError, validate_image
 from mealsight.utils.images import normalize_image
@@ -113,6 +119,26 @@ async def get_expiring_pantry_items(
         "pantry_manager", "flag_expiring", {"days_threshold": days_threshold, "timezone": timezone}
     )
     return unwrap_mcp_result(result)
+
+
+@router.get("/sizes-needed")
+async def sizes_needed_route(manager: MCPManagerDep) -> dict[str, Any]:
+    """The rows that need a container size before cooking can use them, most used first, each with how many
+    recipes have a line that a size would let come off it. Computed from the pantry as it is and the whole
+    recipe corpus, with the same test the cook's receipt applies."""
+    pantry = unwrap_mcp_result(await manager.call_tool("pantry_manager", "get_pantry", {}))
+    recipes_db = get_recipe_db()
+    synonyms = await load_synonym_map(recipes_db)
+    recipes = [
+        json.loads(row["ingredients"])
+        for row in await recipes_db.fetch_all("SELECT ingredients FROM recipes")
+    ]
+    needs = sizes_needed(
+        pantry.get("items", []),
+        recipes,
+        lambda name: resolve_canonical(normalize_ingredient(name), synonyms),
+    )
+    return {"items": [asdict(need) for need in needs], "count": len(needs)}
 
 
 @router.patch("/{item_id}")

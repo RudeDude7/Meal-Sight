@@ -12,7 +12,7 @@ copies: section 3 (numbers), section 4 (open items: strike or delete what is don
 section 5 (what the recorded evaluation scores describe). Keep entries short; if one
 needs a page, give it its own notes file and leave a pointer here.
 
-Last updated: 2026-12-27 (entries 1-104). Sections 1, 3, 4, 5 and 6 were rewritten on that date: they had not been kept in
+Last updated: 2026-12-27 (entries 1-105). Sections 1, 3, 4, 5 and 6 were rewritten on that date: they had not been kept in
 place since 2026-12-14 and described a system that no longer exists.
 
 
@@ -1866,6 +1866,25 @@ place since 2026-12-14 and described a system that no longer exists.
  - Match hash 315eaab29be2 unchanged, nutrition identical. Backend 3,069 passed, frontend 540; ruff, format, mypy --strict clean.
  - OPEN: bulk "Set sizes" (strip at the top of the Pantry page counting the 41 that matter, inline list sorted by recipes affected, Enter
    saves and advances, Skip) awaiting go-ahead. Eval run and baseline re-record still owed.
+
+105. STAGE 4 ADDENDUM: BULK SIZE CONTROL ON THE PANTRY PAGE (2026-12-28; uncommitted)
+ - GET /api/pantry/sizes-needed (pantry/size_needs.py, shared test in pantry/deduction.size_units_that_would_work, also used by the cook
+   receipt): a row is listed when a recipe line that matches it cannot come off today and a size WOULD let it, with recipes_affected (recipes
+   with at least one such line), most used first. Rows counted one by one (count, clove, slice, stick, fillet; unit_compat.is_counted) and
+   rows no recipe would draw from never appear. 45 rows on the real pantry (the 41 estimated earlier left out cans/tins/packs, which are
+   containers and do have a size). Cans, tins and packets are included.
+ - UI: SizesNeeded strip at the top of the Pantry page ("45 items need a size before cooking can use them") with Set sizes; opens an inline
+   list (no dialog), each row "butter . 1 container . used by 83 recipes", blank size, unit select (g/ml by container, only units that
+   convert), Save and Skip. Enter saves, reloads and moves focus to the next row's field. Skip hides a row until the page is reloaded
+   (not persisted); the strip still counts it; "Show N skipped" brings it back. Nothing pre-filled or guessed.
+ - BROWSER (scratch, fresh copy of the real pantry): strip count matched the server's 45; order butter 83, garlic 75, olive oil 70, sugar 65,
+   flour 62, milk 44 ... bay leaf 1; Enter on butter saved 250 g, strip 44, focus on garlic; Skip hid garlic, reload restored it.
+ - PROPORTION of the 1,293 matched lines that deduct: 13% (typical recipe 12%) with 4 rows sized -> 44% (typical recipe 50%) after the top six
+   -> 74% (typical recipe 75%) after all 45. The earlier 80% assumed all 91 rows sized in grams, including loose-counted ones, which are
+   deliberately not asked for. Top six = about half the gain.
+ - Backend 3,076 passed, frontend 547; ruff, format, mypy --strict clean. Real backend on 8000 restarted (new endpoint; real pantry lists the
+   same 45; not written to). One backend test run stalled for minutes under load and passed alone and in the full suite; not reproduced.
+   Old hung pytest processes from earlier sessions are still running (not mine, left alone). Eval run and baseline re-record still owed.
 
 ---------------------------------------------------------------------
 5. WHAT THE RECORDED EVALUATION SCORES DESCRIBE

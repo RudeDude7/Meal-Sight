@@ -14,6 +14,7 @@ import type {
   PantryItemInput,
   PantryUpdateResult,
   RemovalResult,
+  SizesNeededResponse,
 } from '@/types/pantry'
 
 export interface GetPantryParams {
@@ -47,6 +48,11 @@ export async function updatePantry(
   signal?: AbortSignal,
 ): Promise<PantryUpdateResult> {
   return apiRequest<PantryUpdateResult>('/api/pantry', { method: 'PATCH', body: { items }, signal })
+}
+
+/** GET /api/pantry/sizes-needed: the rows that need a container size before cooking can use them, most used first. */
+export async function getSizesNeeded(signal?: AbortSignal): Promise<SizesNeededResponse> {
+  return apiRequest<SizesNeededResponse>('/api/pantry/sizes-needed', { signal })
 }
 
 /** PATCH /api/pantry/{item_id}: set absolute values on one row (the collection PATCH above only ever adds). */

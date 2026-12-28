@@ -109,3 +109,24 @@ async def test_a_tin_that_states_its_weight_comes_off_a_row_tracked_in_grams(
     (draw,) = body["deducted"]
     assert (draw["before"], draw["after"], draw["unit"], draw["approximate"]) == (1200.0, 800.0, "g", False)
     assert draw["containers_left"] == 2.0  # half the servings, but a tin is opened whole
+
+
+async def test_the_sizes_needed_endpoint_lists_the_rows_a_size_would_help_most_used_first() -> None:
+    from mealsight.agent.mcp_client import ToolCallResult
+    from tests.test_api.test_app import FakeManager
+
+    rows = [
+        {"id": 1, "name": "sugar", "quantity": 1.0, "unit": "bag", "package_amount": None},
+        {"id": 2, "name": "egg", "quantity": 6.0, "unit": "count", "package_amount": None},
+        {"id": 3, "name": "flour", "quantity": 1.0, "unit": "bag", "package_amount": 1000.0},
+    ]
+    manager = FakeManager(
+        {("pantry_manager", "get_pantry"): ToolCallResult(success=True, data={"items": rows})}
+    )
+    async with running_client(manager) as (client, _m):
+        response = await client.get("/api/pantry/sizes-needed")
+    body = response.json()
+    assert response.status_code == 200
+    names = [item["name"] for item in body["items"]]
+    assert body["count"] == len(names) and "egg" not in names and "flour" not in names
+    assert names[:1] == ["sugar"] and body["items"][0]["recipes_affected"] > 1

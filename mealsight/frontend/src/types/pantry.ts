@@ -389,3 +389,21 @@ export interface GrocerySuggestion {
   name: string
   reasons: SuggestionReason[]
 }
+
+/** A row that needs a container size before cooking can use it (GET /api/pantry/sizes-needed). */
+export interface SizeNeed {
+  id: number
+  name: string
+  quantity: number
+  unit: string | null
+  /** How many recipes have a line that a size would let come off this row. */
+  recipes_affected: number
+  /** The unit to start the size field in, and every unit that would convert. */
+  size_unit: 'g' | 'ml'
+  size_units: ('g' | 'ml')[]
+}
+
+export interface SizesNeededResponse {
+  items: SizeNeed[]
+  count: number
+}

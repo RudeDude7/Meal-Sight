@@ -48,3 +48,13 @@ def is_discrete(unit: str | None) -> bool:
     definition the shopping list rounds up on, and the pantry shows as a count in eighths."""
     canonical = _canonical(unit)
     return canonical == "count" or canonical in _DISCRETE_UNITS
+
+
+# Rows counted one at a time (3 eggs, 6 tomatoes, 2 cloves): "how much is in each" has no answer for them.
+# A can, tin or packet is not on this list: those are containers and have a size.
+_COUNTED_UNITS = frozenset({"count", "clove", "slice", "stick", "fillet"})
+
+
+def is_counted(unit: str | None) -> bool:
+    """True for a quantity counted one by one, which has no container size to give."""
+    return _canonical(unit) in _COUNTED_UNITS

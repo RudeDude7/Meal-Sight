@@ -277,3 +277,33 @@ async def test_a_name_that_is_only_packaging_words_is_refused_not_stored_as_an_e
     result = await _confirm(pantry_db, [_item("fresh"), _item("!!!")])
     assert result.failed_count == 2 and result.added_count == 0
     assert await _rows(pantry_db) == {}
+
+
+async def test_bag_and_bags_are_one_unit_so_a_photo_of_lettuce_is_not_refused_over_a_plural(
+    pantry_db: Database,
+) -> None:
+    await _stock(pantry_db, "lettuce", 1, "bags", category="vegetable")
+
+    result = await confirm_items(
+        [ConfirmItem(name="lettuce", quantity=2, unit="bag", category="vegetable")],
+        pantry_db=pantry_db,
+        synonym_map=SYNONYMS,
+        today=TODAY,
+    )
+
+    assert result.outcomes[0].status == "increased"
+    assert (await _rows(pantry_db))["lettuce"]["quantity"] == 3
+
+
+async def test_a_real_unit_mismatch_is_still_refused_with_the_reason(pantry_db: Database) -> None:
+    await _stock(pantry_db, "lettuce", 1, "bags", category="vegetable")
+
+    result = await confirm_items(
+        [ConfirmItem(name="lettuce", quantity=2, unit="count", category="vegetable")],
+        pantry_db=pantry_db,
+        synonym_map=SYNONYMS,
+        today=TODAY,
+    )
+
+    assert result.outcomes[0].status == "failed"
+    assert "Your pantry counts lettuce in bags and this is count" in (result.outcomes[0].error or "")

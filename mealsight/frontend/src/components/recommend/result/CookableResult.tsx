@@ -7,6 +7,7 @@ import { Stamp } from '@/components/primitives/Stamp'
 import { Ticket } from '@/components/primitives/Ticket'
 import { CookThis } from '@/components/recommend/result/CookThis'
 import { MissingAndSubstitutions } from '@/components/recommend/result/MissingAndSubstitutions'
+import { MethodNote } from '@/components/recipe/MethodNote'
 import { NutritionPanel } from '@/components/recommend/result/NutritionPanel'
 import { SufficiencyNote } from '@/components/sufficiency/SufficiencyNote'
 import { ReasoningPanel } from '@/components/recommend/result/ReasoningPanel'
@@ -170,6 +171,7 @@ export function CookableResult({ result, idempotencyKey, cooked, onCooked }: Coo
 
         <div>
           <h3 className="text-heading text-ink-900">Steps</h3>
+          <MethodNote base={scaled.original_servings} cooking={scaled.target_servings} />
           {detail?.steps ? (
             <ol className="mt-2 flex flex-col gap-4">
               {detail.steps.map((step, index) => (

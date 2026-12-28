@@ -111,6 +111,12 @@ So on a free instance with roughly a tenth of a CPU, expect minutes to become fu
 have broken the deploy, because uvicorn used to open its port only after the application was imported and the MCP servers
 were up. So the port now opens first:
 
+- **Stopping.** Render sends SIGTERM on every deploy and kills what has not exited. uvicorn answers by closing its
+  connections and waiting for every running request task before it runs the app's shutdown (the MCP servers, the
+  databases). A WebSocket handler that waits only for the next message of a silent run used to keep that wait going
+  forever (reproduced: tests/test_api/test_shutdown.py), so the process was killed mid-way. The handler now also
+  watches for the client going, the lifespan bounds the MCP shutdown (15 s), and the CMD passes
+  `--timeout-graceful-shutdown 15`, so a stop signal ends the process in bounded time whatever is connected.
 - `mealsight.api.boot:app` (the Dockerfile's entry point) is a standard-library-only ASGI front door. uvicorn binds within
   seconds; the real application is imported on a background thread and takes over when ready.
 - The real application's lifespan now starts the MCP servers in the background (`mealsight/api/startup.py`), retrying a

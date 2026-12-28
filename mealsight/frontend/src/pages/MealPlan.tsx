@@ -410,7 +410,12 @@ export function MealPlan() {
     setLocks((current) => current.filter((i) => i !== index))
     setCooked((current) => ({
       ...current,
-      [String(index)]: { meal_id: response.meal.id, cooked_at: new Date().toISOString(), rating },
+      [String(index)]: {
+        meal_id: response.meal.id,
+        cooked_at: new Date().toISOString(),
+        rating,
+        receipt: { deducted: response.deducted, skipped: response.skipped },
+      },
     }))
     setAfterCook(null)
     setError(null)

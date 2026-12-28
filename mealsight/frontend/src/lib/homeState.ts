@@ -1,6 +1,7 @@
 import { isObject, readJson, removeKey, writeJson, type WriteOutcome } from '@/lib/persist'
 import type { CookResponse } from '@/types/cook'
 import type { RecommendationResult } from '@/types/recommendation'
+import type { WSMessage } from '@/types/websocket'
 
 /** The request being typed. Cheap to lose but annoying: kept (in this browser) until it is sent or cleared. */
 export const HOME_DRAFT_KEY = 'mealsight.home.draft.v1'
@@ -25,6 +26,12 @@ export interface StoredRun {
   error?: string
   /** A fingerprint of the pantry when the run finished, to tell later whether it has changed. */
   pantryFingerprint?: string | null
+  /**
+   * What the run said while it ran (the steps shown live), kept so a restored result can open them again behind
+   * "Show steps". Without the model's token-by-token text, which is long and not part of the steps. Absent on a
+   * run kept before this existed.
+   */
+  steps?: WSMessage[]
   /** The receipt, once the recommended meal was logged as cooked: so it is never offered twice. */
   cooked?: CookResponse
 }
@@ -113,6 +120,11 @@ export function pantryFingerprint(items: { name: string; quantity: number | null
  * run (60% of the payload, mostly the log of every tool call) is only shown live, and the view reads just the chosen
  * recipe's ranking from its last entry, so that is all that is stored, and the streamed text lines are dropped.
  */
+/** The messages worth keeping as a run's steps: everything the live view shows except the model's own text stream. */
+export function stepsToKeep(messages: WSMessage[]): WSMessage[] {
+  return messages.filter((m) => m.type !== 'stream_token')
+}
+
 export function slimResult(result: RecommendationResult): RecommendationResult {
   const { stream_messages: _streamed, processing_trace: trace, ...rest } = result
   void _streamed

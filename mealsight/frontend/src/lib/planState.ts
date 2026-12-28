@@ -3,6 +3,7 @@ import { shoppableSections } from '@/lib/assumedAvailable'
 import { formatCount } from '@/lib/countText'
 import type { PlanSettings } from '@/lib/planSettings'
 import type { MealPlanDay, MealPlanResult, PlanDaySpec, Readiness, RunsOut } from '@/types/mealPlan'
+import type { DeductedIngredient, SkippedIngredient } from '@/types/cook'
 import type { GroceryList, ReconcileSummary } from '@/types/pantry'
 
 /** The plan being worked on and not yet confirmed (a draft). */
@@ -50,6 +51,8 @@ export interface CookedRecord {
   meal_id: number
   cooked_at: string
   rating: number | null
+  /** What cooking did to the pantry, as the cook returned it: the same receipt every other surface shows. */
+  receipt?: { deducted: DeductedIngredient[]; skipped: SkippedIngredient[] }
 }
 
 function storage(): Storage | null {
@@ -91,6 +94,11 @@ function sanitizeCooked(value: unknown): Record<string, CookedRecord> {
       meal_id: record.meal_id,
       cooked_at: record.cooked_at,
       rating: typeof record.rating === 'number' ? record.rating : null,
+      ...(isObject(record.receipt) &&
+      Array.isArray(record.receipt.deducted) &&
+      Array.isArray(record.receipt.skipped)
+        ? { receipt: record.receipt as unknown as NonNullable<CookedRecord['receipt']> }
+        : {}),
     }
   }
   return out

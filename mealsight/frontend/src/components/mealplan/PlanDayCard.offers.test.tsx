@@ -4,6 +4,7 @@ import { MemoryRouter } from 'react-router-dom'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
 import { PlanDayCard } from '@/components/mealplan/PlanDayCard'
+import type { CookedRecord } from '@/lib/planState'
 import type { LeftoverOption, MealPlanDay, PlannedDay } from '@/types/mealPlan'
 
 ;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
@@ -40,7 +41,12 @@ const base: PlannedDay = {
   restriction_conflicts: [],
 }
 
-function render(day: MealPlanDay, locked = false, onRemove = vi.fn()): HTMLElement {
+function render(
+  day: MealPlanDay,
+  locked = false,
+  onRemove = vi.fn(),
+  cooked?: CookedRecord,
+): HTMLElement {
   const host = document.createElement('div')
   document.body.append(host)
   hosts.push(host)
@@ -60,6 +66,7 @@ function render(day: MealPlanDay, locked = false, onRemove = vi.fn()): HTMLEleme
         onAddBack={vi.fn()}
         onCooked={vi.fn()}
         idempotencyKey="k"
+        cooked={cooked}
       />,
     ),
   )
@@ -400,5 +407,64 @@ describe('the recipe name', () => {
     } as MealPlanDay)
     expect(done.querySelector('h3 a')).toBeNull()
     expect(done.querySelector('h3')?.textContent).toBe('A cooked recipe')
+  })
+})
+
+describe('a day cooked from the plan', () => {
+  const done = {
+    state: 'done',
+    day_index: 1,
+    date: '2026-12-15',
+    locked: true,
+    recipe_id: 'r1',
+    recipe_name: 'Chakchouka',
+    cuisine: null,
+    servings: 1,
+  } as MealPlanDay
+
+  it('shows the same receipt as every other surface: what came off, in eighths', () => {
+    const host = render(done, true, vi.fn(), {
+      meal_id: 7,
+      cooked_at: '2026-12-15T10:00:00Z',
+      rating: null,
+      receipt: {
+        deducted: [
+          {
+            name: 'tomato',
+            before: 5,
+            after: 4.75,
+            quantity_removed: 0.25,
+            quantity_requested: 0.25,
+            short_by: 0,
+            unit: null,
+          },
+          {
+            name: 'olive oil',
+            before: 750,
+            after: 742.61,
+            quantity_removed: 7.39,
+            quantity_requested: 7.39,
+            short_by: 0,
+            unit: 'ml',
+          },
+        ],
+        skipped: [],
+      },
+    })
+
+    const receipt = host.querySelector('[data-testid="plan-cook-receipt"]')?.textContent ?? ''
+    expect(receipt).toContain('Pantry updated')
+    expect(receipt).toContain('tomato: 5 → 4 3/4')
+    expect(receipt).toContain('olive oil: 750 ml → 742.61 ml')
+  })
+
+  it('says only what it knows for a day cooked before receipts were kept', () => {
+    const host = render(done, true, vi.fn(), {
+      meal_id: 7,
+      cooked_at: '2026-12-15T10:00:00Z',
+      rating: null,
+    })
+    expect(host.querySelector('[data-testid="plan-cook-receipt"]')).toBeNull()
+    expect(host.textContent).toContain('Its ingredients came off your pantry')
   })
 })

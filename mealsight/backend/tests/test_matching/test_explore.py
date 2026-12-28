@@ -169,8 +169,9 @@ async def test_an_ambiguous_ingredient_is_left_out_with_an_honest_reason_not_cal
 
     reasons = {d.name: d.reason for d in result.dropped_ticks}
     assert reasons["cheese"] == "it is not vegan"
-    assert reasons["naan"].startswith("it cannot be confirmed vegan (naan (naan): not verifiable")
-    assert reasons["white wine"].startswith("it cannot be confirmed vegan")
+    assert reasons["naan"] == "it is often made with something that is not vegan"
+    assert reasons["white wine"] == reasons["naan"]
+    assert "(" not in reasons["naan"] and "verifiable" not in reasons["naan"]  # no lexicon text for the user
 
 
 async def test_restrictions_the_system_cannot_check_are_returned_not_hidden(db: Database) -> None:

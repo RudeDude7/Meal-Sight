@@ -148,6 +148,8 @@ def _build_available_ingredients(
                     note=(
                         f"Mentioned by {source} but not seen in the photo — "
                         "the user may know about something off-camera."
+                        if vision is not None
+                        else f"Mentioned in the {source} input; no photo was sent, so nothing confirms it."
                     ),
                 )
             )

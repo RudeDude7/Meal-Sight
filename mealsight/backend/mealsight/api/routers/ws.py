@@ -27,6 +27,7 @@ as an unhandled exception.
 
 from __future__ import annotations
 
+import asyncio
 from datetime import UTC, datetime
 from typing import Any
 
@@ -55,6 +56,18 @@ def _error(session_id: str, code: str, message: str) -> ErrorMessage:
 
 def _complete(session_id: str, result: dict[str, Any]) -> CompleteMessage:
     return CompleteMessage(session_id=session_id, timestamp=datetime.now(UTC), result=result)
+
+
+async def _until_disconnected(websocket: WebSocket) -> None:
+    """Returns when the client has gone, or the connection was closed from this side. Anything the client
+    sends in the meantime is ignored: this socket only carries the run's messages out."""
+    try:
+        while True:
+            message = await websocket.receive()
+            if message["type"] == "websocket.disconnect":
+                return
+    except (WebSocketDisconnect, RuntimeError):
+        return
 
 
 async def _send(websocket: WebSocket, message: BaseWSMessage) -> bool:
@@ -114,13 +127,27 @@ async def recommendation_websocket(websocket: WebSocket, session_id: str, sessio
             if not await _send(websocket, buffered_message):
                 return
 
-        while True:
-            live_message = await queue.get()
-            if not await _send(websocket, live_message):
-                return
-            if live_message.type in ("complete", "error"):
-                await websocket.close()
-                return
+        # Wait for the next message of the run AND for the client to go away, whichever is first. Waiting on
+        # the queue alone never notices a client that has left (or a server that is stopping and has closed
+        # the socket) while the run is silent, and uvicorn waits for this handler to return before it will
+        # shut down.
+        gone = asyncio.ensure_future(_until_disconnected(websocket))
+        try:
+            while True:
+                next_message = asyncio.ensure_future(queue.get())
+                done, _pending = await asyncio.wait({next_message, gone}, return_when=asyncio.FIRST_COMPLETED)
+                if next_message not in done:
+                    next_message.cancel()
+                    logger.info("ws_client_disconnected", session_id=session_id)
+                    return
+                live_message = next_message.result()
+                if not await _send(websocket, live_message):
+                    return
+                if live_message.type in ("complete", "error"):
+                    await websocket.close()
+                    return
+        finally:
+            gone.cancel()
     except WebSocketDisconnect:
         logger.info("ws_client_disconnected", session_id=session_id)
     finally:

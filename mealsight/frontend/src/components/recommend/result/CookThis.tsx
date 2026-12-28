@@ -5,7 +5,7 @@ import { ApiError } from '@/api/client'
 import { Button } from '@/components/primitives/Button'
 import { Stamp } from '@/components/primitives/Stamp'
 import { Well } from '@/components/primitives/Well'
-import { deductedLine, notDeductedLine } from '@/lib/cookDisplay'
+import { CookReceipt } from '@/components/recommend/result/CookReceipt'
 import type { CookResponse } from '@/types/cook'
 
 interface CookThisProps {
@@ -83,9 +83,6 @@ export function CookThis({
   }
 
   if (status === 'success' && response) {
-    const notDeducted = response.skipped
-      .map(notDeductedLine)
-      .filter((line): line is string => line !== null)
     const changeText = preferenceChangeText(
       cuisine,
       response.preferences_before,
@@ -105,41 +102,11 @@ export function CookThis({
           {response.meal.rating !== null ? `, rated ${response.meal.rating}/5` : ''}.
         </p>
 
-        {response.deducted.length > 0 && (
-          <div>
-            <p className="text-label font-medium text-ink-600">Pantry updated</p>
-            <ul className="mt-1 flex flex-col gap-1">
-              {response.deducted.map((item) => (
-                <li key={item.name} className="text-body-lg text-ink-900">
-                  {deductedLine(item)}
-                </li>
-              ))}
-            </ul>
-          </div>
-        )}
-
-        {notDeducted.length > 0 && (
-          <div>
-            <p className="text-label font-medium text-ink-600">Not taken off your pantry</p>
-            <ul className="mt-1 flex flex-col gap-1">
-              {notDeducted.map((line) => (
-                <li key={line} className="text-label text-signal-info">
-                  {line}
-                </li>
-              ))}
-            </ul>
-          </div>
-        )}
-
-        {/* Partial-failure disclosure — the meal WAS genuinely logged
-            (log_meal runs before remove_items, see cook.py's own
-            docstring), so this stays inside the Success view as an
-            honest caveat, not recast as an error. */}
-        {response.pantry_deduction_error && (
-          <p className="text-label text-signal-info">
-            Pantry wasn't fully updated: {response.pantry_deduction_error}
-          </p>
-        )}
+        <CookReceipt
+          deducted={response.deducted}
+          skipped={response.skipped}
+          error={response.pantry_deduction_error}
+        />
 
         {changeText && <p className="text-label text-ink-600">{changeText}</p>}
       </Well>

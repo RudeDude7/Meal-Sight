@@ -38,6 +38,7 @@ from mealsight.pantry.expiry import ExpiryInputError, resolve_timezone, today_in
 from mealsight.pantry.limits import quantity_problem, total_problem
 from mealsight.pantry.models import PantryItemInput
 from mealsight.pantry.shelf_life import load_shelf_life_map, resolve_shelf_life
+from mealsight.pantry.unit_compat import units_comparable
 from mealsight.pantry.update import update_pantry
 from mealsight.utils.logging import get_logger
 from mealsight.utils.names import clean_name
@@ -445,7 +446,8 @@ async def _confirm_one(
         if quantity is not None and (problem := total_problem(existing["quantity"], quantity)):
             raise PantryEditError("conflict", problem)  # never write a sum a row cannot hold
         counted_both = quantity is not None and existing["quantity"] is not None
-        if counted_both and unit and existing["unit"] and unit.lower() != str(existing["unit"]).lower():
+        # The same test cooking uses, so "bag" and "bags", or "count" and "piece", are one unit here too.
+        if counted_both and unit and existing["unit"] and not units_comparable(unit, existing["unit"]):
             raise PantryEditError(
                 "conflict",
                 f"Your pantry counts {canonical} in {existing['unit']} and this is {unit}. Change the unit "

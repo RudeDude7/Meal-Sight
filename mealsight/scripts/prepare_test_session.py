@@ -639,7 +639,8 @@ def finish(checks: list[Check]) -> int:
     failed = [c for c in checks if not c.passed]
     print("\nStart the app:")
     backend = shlex.quote(str(BACKEND_DIR))
-    print(f"  backend:  cd {backend} && uv run uvicorn mealsight.api.app:app --port 8000")
+    serve = "uv run uvicorn mealsight.api.app:app --port 8000 --timeout-graceful-shutdown 15"
+    print(f"  backend:  cd {backend} && {serve}")
     print(f"  frontend: cd {shlex.quote(str(REPO_ROOT / 'frontend'))} && npm run dev")
     blocked = "; ".join(f"{c.needs} (needs: {c.name})" for c in failed)
     print(f"\n{passed} of {len(checks)} preconditions pass." + (f" Blocked: {blocked}." if failed else ""))

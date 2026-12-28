@@ -371,3 +371,11 @@ def test_each_module_in_the_diet_and_perception_cycle_imports_first_on_its_own(m
 
     done = subprocess.run([sys.executable, "-c", f"import {module}"], capture_output=True, text=True)
     assert done.returncode == 0, done.stderr[-400:]
+
+
+def test_with_no_photo_a_mentioned_item_is_not_said_to_be_missing_from_one() -> None:
+    result = merge_perceptions(None, None, _text(ingredients_on_hand=["milk"]))
+
+    note = result.available_ingredients[0].note or ""
+    assert "photo" in note and "not seen in the photo" not in note
+    assert "no photo was sent" in note

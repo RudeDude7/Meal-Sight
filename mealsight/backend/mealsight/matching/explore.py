@@ -43,7 +43,6 @@ from mealsight.matching.diet import (
     derive_dietary_tags,
     ingredient_violations,
     split_restrictions,
-    suppression_reasons,
     violated_ingredient_restrictions,
 )
 from mealsight.matching.matcher import (
@@ -182,8 +181,9 @@ def tick_violation(name: str, restrictions: Sequence[str], avoid_terms: Sequence
                     return f"it is not {restriction}"
                 # Not known to break it, but it cannot be verified either (diet.SUPPRESSORS), and a
                 # restriction is a hard filter: left out, with the honest reason.
-                why = suppression_reasons(restriction, [name])[0]
-                return f"it cannot be confirmed {restriction} ({why})"
+                # The lexicon's reason is for the people who maintain it ("naan (naan): not verifiable; ..."):
+                # the user is told only what it means for them.
+                return f"it is often made with something that is not {restriction}"
         elif restriction in INGREDIENT_ENFORCED:
             hits = violated_ingredient_restrictions([restriction], [name])
             if hits:

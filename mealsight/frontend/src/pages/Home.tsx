@@ -33,6 +33,7 @@ import {
   runIsLost,
   saveDraft,
   slimResult,
+  stepsToKeep,
   saveRun,
   type StoredRun,
 } from '@/lib/homeState'
@@ -152,6 +153,7 @@ function HomeInner({ onShowLast }: { onShowLast: () => void }) {
         ...run,
         status: 'complete',
         result: slimResult(ws.result),
+        steps: stepsToKeep(ws.messages),
         completedAt: new Date().toISOString(),
       }
       remember(done)
@@ -405,6 +407,17 @@ function HomeInner({ onShowLast }: { onShowLast: () => void }) {
                 messages={ws.messages}
                 running={appState === 'streaming'}
                 completed={appState === 'complete'}
+              />
+            </div>
+          )}
+
+          {!live && restored && appState === 'complete' && (restored.steps ?? []).length > 0 && (
+            <div className="mt-4" data-testid="restored-trace">
+              <ProcessingTrace
+                key={restored.sessionId}
+                messages={restored.steps ?? []}
+                running={false}
+                completed
               />
             </div>
           )}

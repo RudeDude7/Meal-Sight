@@ -12,7 +12,7 @@ copies: section 3 (numbers), section 4 (open items: strike or delete what is don
 section 5 (what the recorded evaluation scores describe). Keep entries short; if one
 needs a page, give it its own notes file and leave a pointer here.
 
-Last updated: 2026-12-27 (entries 1-97). Sections 1, 3, 4, 5 and 6 were rewritten on that date: they had not been kept in
+Last updated: 2026-12-27 (entries 1-98). Sections 1, 3, 4, 5 and 6 were rewritten on that date: they had not been kept in
 place since 2026-12-14 and described a system that no longer exists.
 
 
@@ -1715,6 +1715,27 @@ place since 2026-12-14 and described a system that no longer exists.
    the list added no lines. Seen: vision varies per call; some items failed on unit mismatch (so would not be marked bought).
    Bulk "Add N bought items" still adds line amounts (left alone).
  - Backend 2961 passed, frontend 515 passed, ruff, mypy --strict clean. Not committed. Still owed: baseline corpus-hash re-record
+   and the full eval run.
+
+98. SEVEN LEFTOVERS FROM THE TESTER REPORTS (2026-12-28; uncommitted)
+ - SIGTERM: the signal is not ignored; the shutdown could hang forever. uvicorn closes connections and waits for every running
+   request BEFORE the app's shutdown runs; the WebSocket handler waited only for the run's next message, so a silent run with a
+   viewer connected never ended (reproduced in tests/test_api/test_shutdown.py: still running after 12 s, no shutdown lines).
+   Normal stops (idle, via uv run, during startup, demo reset) all exit in ~6 s with no orphaned MCP children, so the user's own two
+   hangs were not caught in the act; this is the one hang reproduced. Fix: handler also watches for the client going; lifespan
+   bounds MCP shutdown at 15 s; Dockerfile CMD and prepare_test_session print --timeout-graceful-shutdown 15; DEPLOYMENT.md notes it.
+ - Photographed items that fail to write were never silent (banner "N items still need attention", per-item error on the form, and
+   the notice). Real bug found behind some refusals: capture compared units as raw strings so "bag" vs "bags" was a mismatch; it now
+   uses units_comparable (the cooking rule); real mismatches still refused.
+ - Explorer no longer shows the lexicon's reasoning ("naan (naan): not verifiable ..."): "Left out naan: it is often made with
+   something that is not vegan." Steps: a note above them says the method is written for the recipe's base servings and gives the
+   number (MethodNote, recommendation and recipe page); steps are not rewritten. "Not seen in the photo" is only said when a photo
+   was sent. Restored result: the run now stores its steps (no token stream) so "Show steps" returns; older runs show no control.
+   Cooking from the plan shows the same receipt (shared CookReceipt, stored on the cooked record).
+ - Recommendation grocery lines have no amounts: NOT deliberate as far as found. grocery_feed.grocery_ingredients hard-codes
+   quantity None while the plan's _enrich_day attaches scaled quantities itself (commit 837c227); no note gives a reason; the matcher's
+   missing items carry no quantities, so a change means taking them from the scaled recipe. Not changed (asked to report first).
+ - Backend 2965 passed, frontend 522 passed, ruff, mypy --strict clean. Not committed. Still owed: baseline corpus-hash re-record
    and the full eval run.
 
 ---------------------------------------------------------------------

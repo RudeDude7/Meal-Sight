@@ -102,6 +102,35 @@ const text = (page: HTMLElement, testId: string): string =>
   page.querySelector(`[data-testid="${testId}"]`)?.textContent ?? ''
 
 describe('a finished recommendation comes back', () => {
+  it('offers "Show steps" again when the steps were kept, and shows what the run said', async () => {
+    const message = (type: string, extra: Record<string, unknown>) => ({
+      type,
+      session_id: 's1',
+      timestamp: '2026-12-25T10:00:00Z',
+      ...extra,
+    })
+    keep(
+      stored({
+        steps: [
+          message('node_start', { node: 'validate_input', label: 'Checking your input' }),
+          message('node_complete', { node: 'validate_input', duration_ms: 5 }),
+          message('complete', { result: {} }),
+        ] as unknown as StoredRun['steps'],
+      }),
+    )
+    const page = await mount()
+
+    const restoredTrace = page.querySelector('[data-testid="restored-trace"]')
+    expect(restoredTrace).not.toBeNull()
+    expect(restoredTrace?.textContent).toContain('Show steps')
+  })
+
+  it('has no steps control for a run kept before steps were kept, rather than an empty one', async () => {
+    keep(stored())
+    const page = await mount()
+    expect(page.querySelector('[data-testid="restored-trace"]')).toBeNull()
+  })
+
   it('is shown from what was kept, with no connection to the server, and says when it was made', async () => {
     keep(stored())
     const page = await mount()

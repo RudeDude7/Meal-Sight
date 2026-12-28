@@ -69,4 +69,4 @@ EXPOSE 7860
 # ONE worker on purpose: the provider rate limiter and the MCP client manager are per-process, so a
 # second worker would double the request rate the provider allows and trip its 429s.
 # --proxy-headers: the host sits behind a proxy; this makes the per-client submission limit see real IPs.
-CMD ["sh", "-c", "exec .venv/bin/uvicorn mealsight.api.boot:app --host 0.0.0.0 --port ${PORT:-7860} --workers 1 --proxy-headers --forwarded-allow-ips '*'"]
+CMD ["sh", "-c", "exec .venv/bin/uvicorn mealsight.api.boot:app --host 0.0.0.0 --port ${PORT:-7860} --workers 1 --proxy-headers --forwarded-allow-ips '*' --timeout-graceful-shutdown 15"]

@@ -7,6 +7,7 @@ import { Ticket } from '@/components/primitives/Ticket'
 import { formatDay } from '@/lib/planDates'
 import { SwapPicker } from '@/components/mealplan/SwapPicker'
 import { RecipeLink } from '@/components/recipe/RecipeLink'
+import { CookReceipt } from '@/components/recommend/result/CookReceipt'
 import { SufficiencyNote } from '@/components/sufficiency/SufficiencyNote'
 import type { CookedRecord } from '@/lib/planState'
 import type { CookResponse } from '@/types/cook'
@@ -144,6 +145,11 @@ export function PlanDayCard({
             Logged{cooked?.rating ? `, rated ${cooked.rating}/5` : ''}. Its ingredients came off
             your pantry and it is no longer on the shopping list.
           </p>
+          {cooked?.receipt && (
+            <div className="mt-3 flex flex-col gap-3" data-testid="plan-cook-receipt">
+              <CookReceipt deducted={cooked.receipt.deducted} skipped={cooked.receipt.skipped} />
+            </div>
+          )}
         </Ticket>
       </div>
     )

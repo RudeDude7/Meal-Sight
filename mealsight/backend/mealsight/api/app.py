@@ -90,6 +90,10 @@ async def _sweep_sessions_periodically(sessions: SessionStore, idempotency: Idem
             logger.info("idempotency_keys_swept", removed=removed_keys)
 
 
+# How long the lifespan waits for the MCP servers to close before it stops waiting (see the comment there).
+MCP_SHUTDOWN_SECONDS = 15.0
+
+
 @asynccontextmanager
 async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     # The port opens as soon as this function yields. The MCP servers start in the background (see
@@ -143,7 +147,13 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         with contextlib.suppress(asyncio.CancelledError):
             await mcp_task
         if app.state.mcp_manager is not None:
-            await app.state.mcp_manager.shutdown()
+            # Bounded: a stop signal means the host will kill what has not exited. The servers get EOF on
+            # their stdin when this process goes either way, so giving up on a stuck one costs nothing a
+            # kill would not.
+            try:
+                await asyncio.wait_for(app.state.mcp_manager.shutdown(), MCP_SHUTDOWN_SECONDS)
+            except TimeoutError:
+                logger.warning("mcp_shutdown_timed_out", seconds=MCP_SHUTDOWN_SECONDS)
         await app.state.health_http_client.aclose()
         logger.info("api_stopped")
 

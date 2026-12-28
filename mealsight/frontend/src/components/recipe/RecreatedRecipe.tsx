@@ -1,3 +1,4 @@
+import { MethodNote } from '@/components/recipe/MethodNote'
 import { NutritionPanel } from '@/components/recommend/result/NutritionPanel'
 import type { ScaledRecipeResponse } from '@/types/recipe'
 
@@ -35,6 +36,7 @@ export function RecreatedRecipe({ data }: { data: ScaledRecipeResponse }) {
         </div>
         <div>
           <h4 className="text-heading text-ink-900">Steps</h4>
+          <MethodNote base={scaled.original_servings} cooking={scaled.target_servings} />
           <ol className="mt-2 flex flex-col gap-4">
             {recipe.steps.map((step, index) => (
               <li key={index} className="flex gap-3 text-body-lg text-ink-900">

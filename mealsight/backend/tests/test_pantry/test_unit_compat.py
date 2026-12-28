@@ -17,6 +17,9 @@ from mealsight.pantry.unit_compat import units_comparable
         ("cups", "cup"),
         ("Clove", "cloves"),
         ("g", "G"),
+        ("tin", "can"),  # a tin is a can
+        ("tins", "tin"),
+        ("can", "cans"),
     ],
 )
 def test_same_thing_counted_is_comparable(recipe: str | None, pantry: str | None) -> None:
@@ -32,6 +35,8 @@ def test_same_thing_counted_is_comparable(recipe: str | None, pantry: str | None
         ("g", "ml"),
         ("tbsp", "cup"),  # no conversion table, so not comparable
         ("clove", "head"),
+        ("tin", None),  # one tin of tomatoes is not "one" of something counted
+        ("tin", "jar"),
     ],
 )
 def test_different_things_counted_are_not_comparable(recipe: str | None, pantry: str | None) -> None:

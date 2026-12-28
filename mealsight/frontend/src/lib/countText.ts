@@ -12,6 +12,7 @@ const COUNT_UNITS = new Set([
   'clove',
   'slice',
   'can',
+  'tin',
   'stick',
   'fillet',
 ])

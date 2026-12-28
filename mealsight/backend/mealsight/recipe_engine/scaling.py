@@ -33,7 +33,9 @@ MEASURABLE_UNITS: frozenset[str] = frozenset({"tbsp", "tsp", "kg", "g", "ml", "l
 
 # Units that name discrete, countable items — these round to a whole
 # number after scaling, never a fraction of one.
-COUNTABLE_UNITS: frozenset[str] = frozenset({"clove", "can", "slice", "stick", "piece", "packet", "bunch"})
+COUNTABLE_UNITS: frozenset[str] = frozenset(
+    {"clove", "can", "tin", "slice", "stick", "piece", "packet", "bunch"}
+)
 
 # Left unscaled entirely: a "dash" or "pinch" is inherently a rough,
 # to-taste amount, not a precise quantity meant to be multiplied.

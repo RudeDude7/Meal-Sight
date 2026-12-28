@@ -162,3 +162,82 @@ def test_a_bare_count_that_states_its_own_weight_keeps_it_as_written(
 )
 def test_no_stated_amount_is_invented(raw: str, quantity: float | None, unit: str | None) -> None:
     assert parse_stated_amount(raw, quantity, unit) is None
+
+
+@pytest.mark.parametrize(
+    ("raw", "quantity"),
+    [
+        ("1-1/2 cups", 1.5),
+        ("2-1/2 cups", 2.5),
+        ("1-½ cups", 1.5),
+        ("1-⅓ cups", 1 + 1 / 3),
+        ("1 - 3/4 cup", 1.75),
+        ("1–½ cups", 1.5),  # an en dash
+        ("2-3 tbsp", 2.5),  # a real range has no slash in its second number
+        ("1/2-3/4 cup", 0.625),
+        ("4-5 pound", 4.5),
+    ],
+)
+def test_a_whole_number_hyphen_fraction_is_a_mixed_number_not_a_range(raw: str, quantity: float) -> None:
+    """ "2-1/2 cups" used to read as the range 2 to 1 (1.5 cups) and "1-1/2" as the range 1 to 1 (1 cup)."""
+    assert parse_measure(raw)[0] == pytest.approx(quantity)
+
+
+@pytest.mark.parametrize(
+    ("raw", "quantity", "unit"),
+    [
+        # Units that no corpus line is written this way for: the rule is general, not the five instances.
+        ("2 lb (900 g)", 2.0, "lb"),
+        ("6 ounces (170 g)", 6.0, "oz"),
+        ("1 oz (28 g)", 1.0, "oz"),
+        ("3 slices (90 g)", 3.0, "slice"),
+        ("2 sticks (226 g)", 2.0, "stick"),
+        ("2 cups (473 ml)", 2.0, "cup"),
+        ("1 cup (8 fl oz)", 1.0, "cup"),
+        ("2 tbsp (30 ml)", 2.0, "tbsp"),
+        ("1 kg (2.2 lb)", 1.0, "kg"),
+        ("500 ml (2 cups)", 500.0, "ml"),
+        # The five that did occur.
+        ("1 pound (455 grams)", 1.0, "lb"),
+        ("8 ounces (230 grams)", 8.0, "oz"),
+        ("1 cup (240 milliliters)", 1.0, "cup"),
+        ("1 1/2 cups (360 milliliters)", 1.5, "cup"),
+    ],
+)
+def test_the_unit_is_the_first_one_written_and_a_bracketed_equivalent_is_not_the_unit(
+    raw: str, quantity: float, unit: str
+) -> None:
+    """The unit used to be whichever alias came first in a list, so "1 pound (455 grams)" read as 1 gram."""
+    assert parse_measure(raw) == (pytest.approx(quantity), unit)
+    assert (
+        parse_stated_amount(raw, quantity, unit) is None
+    )  # the bracket repeats the quantity, it adds nothing
+
+
+@pytest.mark.parametrize(
+    ("raw", "quantity", "unit", "stated"),
+    [
+        ("1 – 14-ounce can", 1.0, "can", (14.0, "oz")),
+        ("1 - 14-ounce can", 1.0, "can", (14.0, "oz")),
+        ("2 x 400g tins", 2.0, "tin", (800.0, "g")),
+        ("3 - 200g jars", 3.0, None, (600.0, "g")),  # jar is not a unit the parser knows
+        ("2 x 400g", 2.0, None, (800.0, "g")),  # no packaging word: a bare count
+        ("1 (400g) tin", 1.0, "tin", (400.0, "g")),
+        ("1 (200g) pack", 1.0, "packet", (200.0, "g")),
+        ("1 can (14 oz)", 1.0, "can", (14.0, "oz")),
+        ("1 (12 oz.)", 1.0, None, (12.0, "oz")),
+        ("2 (460g)", 2.0, None, (460.0, "g")),  # a count stays a count
+        ("3 rashers (100g) chopped dry-cured", 3.0, None, (100.0, "g")),
+    ],
+)
+def test_a_packaging_word_is_kept_as_the_unit_and_the_stated_weight_is_read(
+    raw: str, quantity: float, unit: str | None, stated: tuple[float, str]
+) -> None:
+    parsed = parse_measure(raw)
+    assert parsed == (pytest.approx(quantity), unit)
+    assert parse_stated_amount(raw, parsed[0], parsed[1]) == stated
+
+
+def test_a_dash_between_numbers_with_no_packaging_word_is_still_a_range() -> None:
+    assert parse_measure("2 - 3") == (2.5, None)
+    assert parse_measure("4 - 6 oz") == (5.0, "oz")

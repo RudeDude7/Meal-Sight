@@ -17,8 +17,9 @@ update eval/baseline/baseline.json in the same change):
 `retag` re-derives only each recipe's `dietary_tags` from its ingredients with mealsight.matching.diet
 (the same rules that enforce the restriction); `retag-db` does the same to the live recipes.db. Neither
 re-fetches anything.
-`reparse` / `reparse-db` do the same for units: a line stored with no unit gets the one parse_measure now
-reads from its raw_measure ("3 tbs" -> tbsp). Only a missing unit is filled in; quantities are never touched.
+`reparse` / `reparse-db` do the same for measures: each line is re-read from its raw_measure by parse_measure
+(and parse_stated_amount) and quantity, unit and stated weight are written back where they differ ("3 tbs" ->
+tbsp; "1-1/2 cups" -> 1.5, not 1). A line merged from several ("2 tbs + 1 tbs") keeps its quantity.
 """
 
 from __future__ import annotations
@@ -182,10 +183,10 @@ async def retag_database(db: Database) -> dict[str, Any]:
 
 
 def _reparse_rows(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
-    """Fills in, from each line's raw_measure and in place, a missing unit and the weight a bare-count line
-    states for itself ("2 (460g)" -> stated_amount 460, stated_unit g). Only `unit` where it is None and
-    only `stated_*` where absent: a stored quantity is never rewritten, because a line merged from several
-    ("2 tbs + 1 tbs" stored as 3) no longer matches what its raw text alone would parse to."""
+    """Re-reads every line's raw_measure with parse_measure and parse_stated_amount, in place, and writes back
+    what differs: quantity, unit and the weight a line states for itself ("2 (460g)" -> stated_amount 460,
+    stated_unit g). A line merged from several ("2 tbs + 1 tbs" stored as 3) no longer matches what its raw
+    text alone would parse to, so those keep their quantity: only a unit they lack is filled in."""
     from mealsight.seed.recipe_parsing import parse_measure, parse_stated_amount
 
     changed: list[dict[str, Any]] = []
@@ -194,22 +195,42 @@ def _reparse_rows(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
         filled: list[dict[str, Any]] = []
         for line in lines:
             raw = line.get("raw_measure")
-            if line.get("unit") is None:
-                unit = parse_measure(raw)[1]
-                if unit is not None:
-                    line["unit"] = unit
-                    filled.append({"ingredient": line["name"], "raw_measure": raw, "unit": unit})
-            if line.get("unit") is None and line.get("stated_amount") is None:
-                stated = parse_stated_amount(raw, line.get("quantity"), None)
-                if stated is not None:
-                    line["stated_amount"], line["stated_unit"] = stated
-                    filled.append(
-                        {
-                            "ingredient": line["name"],
-                            "raw_measure": raw,
-                            "stated": f"{stated[0]:g} {stated[1]}",
-                        }
-                    )
+            if " + " in (raw or ""):
+                if line.get("unit") is None:
+                    unit = parse_measure(raw)[1]
+                    if unit is not None:
+                        line["unit"] = unit
+                        filled.append({"ingredient": line["name"], "raw_measure": raw, "unit": unit})
+                continue
+            quantity, unit = parse_measure(raw)
+            stated = parse_stated_amount(raw, quantity, unit)
+            now = (quantity, unit, stated[0] if stated else None, stated[1] if stated else None)
+            before = (
+                line.get("quantity"),
+                line.get("unit"),
+                line.get("stated_amount"),
+                line.get("stated_unit"),
+            )
+            same_quantity = (before[0] is None) == (now[0] is None) and (
+                now[0] is None or abs(float(before[0]) - now[0]) < 1e-3
+            )
+            if same_quantity and before[1:] == now[1:]:
+                continue
+            line["quantity"], line["unit"] = quantity, unit
+            line.pop("stated_amount", None)
+            line.pop("stated_unit", None)
+            if stated is not None:
+                line["stated_amount"], line["stated_unit"] = stated
+            filled.append(
+                {
+                    "ingredient": line["name"],
+                    "raw_measure": raw,
+                    "before": f"{before[0]} {before[1]}"
+                    + (f" (stated {before[2]:g} {before[3]})" if before[2] else ""),
+                    "after": f"{quantity} {unit}"
+                    + (f" (stated {stated[0]:g} {stated[1]})" if stated else ""),
+                }
+            )
         if filled:
             row["ingredients"] = json.dumps(lines)
             changed.append({"id": row["id"], "name": row["name"].strip(), "lines": filled})

@@ -456,6 +456,62 @@ async def test_a_cup_of_unsalted_butter_is_weighed_from_the_king_arthur_chart(re
     assert result.calories == pytest.approx(130 + 717 * 2.26, abs=0.5)
 
 
+def _stated(
+    name: str, quantity: float, unit: str | None, raw: str, amount: float, stated_unit: str
+) -> dict[str, object]:
+    return {**_line(name, quantity, unit, raw), "stated_amount": amount, "stated_unit": stated_unit}
+
+
+async def test_a_can_that_states_its_weight_is_weighed_from_it_not_at_the_400_g_default(
+    recipe_db: Database,
+) -> None:
+    """Measured beats assumed: "1 - 14-ounce can" is 397 g, not the 400 g a can is assumed to hold."""
+    await insert_nutrition(recipe_db, "condensed milk", calories=321, protein=8, carbs=54, fat=9)
+    await insert_recipe(
+        recipe_db,
+        recipe_id="1",
+        name="Test",
+        servings_base=1,
+        ingredients=[_stated("Condensed Milk", 1.0, "can", "1 – 14-ounce can", 14.0, "oz")],
+    )
+
+    result = await calculate_nutrition(recipe_db, "1", servings=1)
+
+    assert result.calories == pytest.approx(321 * 14 * 28.349523125 / 100, abs=0.06)  # 397 g
+    assert not result.estimated  # a stated weight is not a typical size
+
+
+async def test_a_can_with_no_stated_weight_still_counts_as_the_typical_400_g(recipe_db: Database) -> None:
+    await insert_nutrition(recipe_db, "condensed milk", calories=321, protein=8, carbs=54, fat=9)
+    await insert_recipe(
+        recipe_db,
+        recipe_id="1",
+        name="Test",
+        servings_base=1,
+        ingredients=[_line("Condensed Milk", 1.0, "can", "1 can")],
+    )
+
+    result = await calculate_nutrition(recipe_db, "1", servings=1)
+
+    assert result.calories == pytest.approx(321 * 4.0, abs=0.06) and result.estimated
+
+
+async def test_a_stated_weight_beats_a_typical_size_for_a_count(recipe_db: Database) -> None:
+    """ "2 (400g) onions" weigh 400 g as written, not 2 x a typical 110 g."""
+    await insert_nutrition(recipe_db, "onion", calories=40, protein=1.1, carbs=9.3, fat=0.1)
+    await insert_recipe(
+        recipe_db,
+        recipe_id="1",
+        name="Test",
+        servings_base=1,
+        ingredients=[_stated("Onion", 2.0, None, "2 (400g)", 400.0, "g")],
+    )
+
+    result = await calculate_nutrition(recipe_db, "1", servings=1)
+
+    assert result.calories == pytest.approx(40 * 4.0, abs=0.06) and not result.estimated
+
+
 async def test_a_count_with_a_usda_portion_is_weighed_at_a_typical_size_and_says_so(
     recipe_db: Database,
 ) -> None:

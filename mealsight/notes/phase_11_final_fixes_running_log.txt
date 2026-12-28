@@ -12,7 +12,7 @@ copies: section 3 (numbers), section 4 (open items: strike or delete what is don
 section 5 (what the recorded evaluation scores describe). Keep entries short; if one
 needs a page, give it its own notes file and leave a pointer here.
 
-Last updated: 2026-12-27 (entries 1-102). Sections 1, 3, 4, 5 and 6 were rewritten on that date: they had not been kept in
+Last updated: 2026-12-27 (entries 1-103). Sections 1, 3, 4, 5 and 6 were rewritten on that date: they had not been kept in
 place since 2026-12-14 and described a system that no longer exists.
 
 
@@ -1817,6 +1817,31 @@ place since 2026-12-14 and described a system that no longer exists.
    "1 - 14-ounce can" as 1 oz), so the 727 is still low. Other lines of this shape not yet scanned.
  - Match hash 315eaab29be2 unchanged. Backend 3,011 passed, frontend 530; ruff, format, mypy --strict clean. Browser-checked both
    recipes. Eval run and baseline re-record still owed. Stage 4 not started.
+
+103. MIXED FRACTIONS AND COMPOUND MEASURES PARSED WRONG (2026-12-28; uncommitted)
+ - SCAN (independent reader, all 2,648 lines): 12 lines in 6 recipes were wrong, 9 forms, three causes. (1) "1-1/2", "2-1/2", "1-1/2"
+   with a vulgar fraction read as a RANGE: 1 cup for 1-1/2, 1.5 for 2-1/2 (6 lines). (2) _find_unit took the first alias in a list, not
+   the first written, so a bracketed equivalent won: "1 pound (455 grams)" = 1 g, "1 cup (240 milliliters)" = 1 ml, "8 ounces (230
+   grams)" = 8 g (5 lines, 455x too small). (3) "1 - 14-ounce can" and "1 (12 oz.)" read as 1 oz. Six ranges, "2 x 400g"/"1 x 300ml"
+   packs and 285 merged "+" lines were already right. None in the user's history.
+ - FIX, one place (parse_measure): hyphen+fraction is a mixed number; unit = first written with brackets set aside (general, tested with
+   lb/oz/slice/stick/kg/fl oz forms no line has); pack form "N [x - dash] M unit can/tin/..." returns the count and keeps the packaging
+   word ("1 - 14-ounce can" = 1 can, stated 14 oz). parse_stated_amount reads "(12 oz.)" and applies to a bare count OR a can/tin/packet
+   only. Also fixed: "1/2-3/4 cup" read as 1.75 (fraction now tried first in a range).
+ - Packaging words kept as the unit (user's decision, so cans stay indivisible): "1 (400g) tin" = tin, "1 (200g) pack" = packet, "2 x 400g
+   tins" = 2 tin; "2 (460g)" chicken legs and rashers stay counts. Collateral: "1 tin", "1/2 small pack", "Small pack" now carry
+   tin/packet. tin folds to can in unit_compat and joins the countable lists (backend scaling, frontend countText).
+ - Nutrition: a stated weight beats any typical size or the 400 g can default (measured beats assumed), for bare counts too.
+ - Re-derivation: _reparse_rows now re-reads each non-merged line and writes back quantity, unit and stated weight where they differ
+   (12 recipes, 19 lines); merged lines keep their quantity. Committed snapshot rewritten (sha256 now 4e8d5202...), scratch DB re-derived.
+   Real DB: "python -m mealsight.seed.snapshot reparse-db" from mealsight/backend (not run; user's database untouched).
+ - Effect: match hash 315eaab29be2 unchanged; coverage unchanged (25/167/58); 5 figures moved: Grilled Mac and Cheese Sandwich +216%
+   (408 -> 1291 kcal), Hot Chocolate Fudge +54% (727 -> 1119, per serving at base 4), BeaverTails +23%, Teriyaki Chicken Casserole +7%,
+   Coq au vin -8% (stated weights now beat typical sizes). Deduction: a tin line now compares with can/tin pantry rows (was unit-less,
+   comparable only with plain counts) and needs a whole tin; a tracked 400 g container still cannot convert because deduction ignores the
+   stated weight (open: use it for tin -> g in stage 4).
+ - Backend 3,056 passed, frontend 530; ruff, format, mypy --strict clean; browser-checked both recipes. Eval run and baseline re-record
+   still owed. Stage 4 not started.
 
 ---------------------------------------------------------------------
 5. WHAT THE RECORDED EVALUATION SCORES DESCRIBE

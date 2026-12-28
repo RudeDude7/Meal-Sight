@@ -24,6 +24,7 @@ from mealsight.config.settings import settings
 from mealsight.db.connection import Database
 from mealsight.matching.normalize import normalize_ingredient
 from mealsight.matching.synonyms import load_synonym_map, resolve_canonical
+from mealsight.pantry.deduction import INDIVISIBLE_UNITS
 from mealsight.pantry.line_weight import LineWeight, line_weight
 from mealsight.recipe_engine.models import NutritionResult
 from mealsight.recipe_engine.search import get_recipe
@@ -151,16 +152,17 @@ async def calculate_nutrition(db: Database, recipe_id: str, servings: int) -> Nu
             (canonical,),
         )
         weight: LineWeight | None = None
-        if row is not None:
-            weight = _line_grams(ingredient, canonical)
         if (
-            weight is None
-            and row is not None
-            and ingredient.unit is None
+            row is not None
             and ingredient.stated_amount is not None
+            and (ingredient.unit is None or ingredient.unit in INDIVISIBLE_UNITS)
         ):
-            # A bare count whose measure states its own weight ("2 (460g)"): the whole line, as written.
+            # A count or a can/tin/packet whose measure states its own weight ("2 (460g)", "1 - 14-ounce
+            # can"): the whole line, as written. Measured beats assumed: this comes before any typical size
+            # or the 400 g default for a can.
             weight = line_weight(ingredient.stated_amount, ingredient.stated_unit, canonical)
+        if weight is None and row is not None:
+            weight = _line_grams(ingredient, canonical)
         if row is None or weight is None:
             entry = (_IMPORTANCE_ORDER.get(ingredient.importance, 1), ingredient.name.strip())
             unmeasured.append(entry)

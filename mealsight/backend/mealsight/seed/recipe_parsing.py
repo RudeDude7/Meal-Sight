@@ -94,6 +94,12 @@ _UNIT_ALIASES: list[tuple[str, str]] = [
     ("piece", "piece"),
     ("packets", "packet"),
     ("packet", "packet"),
+    # A tin is a can by another name, and a pack a packet. They are kept as written ("1 (400g) tin" is a tin):
+    # a line that names its packaging is one whole thing, and cooking will not take a fraction of it.
+    ("tins", "tin"),
+    ("tin", "tin"),
+    ("packs", "packet"),
+    ("pack", "packet"),
     ("bunches", "bunch"),
     ("bunch", "bunch"),
     ("handfuls", "handful"),
@@ -101,8 +107,10 @@ _UNIT_ALIASES: list[tuple[str, str]] = [
 ]
 
 _RANGE_RE = re.compile(
-    r"^\s*(?P<low>\d+(?:\.\d+)?(?:\s+\d+/\d+)?|\d+/\d+)\s*(?:-|to)\s*"
-    r"(?P<high>\d+(?:\.\d+)?(?:\s+\d+/\d+)?|\d+/\d+)"
+    # A fraction is tried first in each bound: "1/2-3/4 cup" is from a half to three quarters, and trying the
+    # whole-number form first read its second bound as 3 (and the line as 1 3/4 cups).
+    r"^\s*(?P<low>\d+/\d+|\d+(?:\.\d+)?(?:\s+\d+/\d+)?)\s*(?:-|–|—|to)\s*"
+    r"(?P<high>\d+/\d+|\d+(?:\.\d+)?(?:\s+\d+/\d+)?)"
 )
 _SINGLE_RE = re.compile(r"^\s*(?P<num>\d+\s+\d+/\d+|\d+/\d+|\d+(?:\.\d+)?)")
 
@@ -125,12 +133,28 @@ def _normalize_unicode_fractions(text: str) -> str:
     return text
 
 
+_UNIT_RE = re.compile(
+    r"\b(?:"
+    + "|".join(re.escape(alias) for alias, _ in sorted(_UNIT_ALIASES, key=lambda a: -len(a[0])))
+    + r")\b"
+)
+_UNIT_BY_ALIAS = dict(_UNIT_ALIASES)
+_BRACKETS_RE = re.compile(r"\([^)]*\)")
+# "1-1/2 cups", "2-1/2 cups": a whole number, a hyphen, a fraction. That is two and a half, not the range
+# from 2 to 1/2. (A real range has no slash in its second number: "2-3 tbsp".)
+_HYPHEN_MIXED_RE = re.compile(r"^(\s*\d+)\s*[-–—]\s*(?=\d+/\d+)")
+
+
 def _find_unit(remainder: str) -> str | None:
-    lowered = remainder.lower()
-    for alias, canonical in _UNIT_ALIASES:
-        if re.search(rf"\b{re.escape(alias)}\b", lowered):
-            return canonical
-    return None
+    """The first unit written in `remainder`, reading left to right, with anything in brackets set aside.
+
+    First by position, not by the order of _UNIT_ALIASES: "1 pound (455 grams)" is a pound (the grams are
+    the same thing said again), and "1 cup (240 milliliters)" a cup. Reading by list order made the unit
+    whichever alias came first in the list, so these read as 1 gram and 1 millilitre, 455 and 240 times too
+    small. A unit that appears only inside brackets is not the line's unit ("1 (12 oz.)" is one item).
+    """
+    match = _UNIT_RE.search(_BRACKETS_RE.sub(" ", remainder.lower()))
+    return _UNIT_BY_ALIAS[match.group(0)] if match else None
 
 
 def parse_measure(raw_measure: str | None) -> tuple[float | None, str | None]:
@@ -156,6 +180,14 @@ def parse_measure(raw_measure: str | None) -> tuple[float | None, str | None]:
 
     text = _normalize_unicode_fractions(text).strip()
 
+    pack = _PACK_RE.match(text)
+    if pack and (pack.group("container") or pack.group("sep") in "x×"):
+        # "2 x 400g tins", "1 - 14-ounce can": a count of packs, each of a stated size. The count is the
+        # quantity and the packaging, if the line names it, is the unit; the size is parse_stated_amount's.
+        container = pack.group("container")
+        return float(pack.group("count")), (_find_unit(container) if container else None)
+
+    text = _HYPHEN_MIXED_RE.sub(r"\1 ", text)
     range_match = _RANGE_RE.match(text)
     if range_match:
         low = _parse_number_token(range_match.group("low"))
@@ -175,36 +207,45 @@ def parse_measure(raw_measure: str | None) -> tuple[float | None, str | None]:
     return None, _find_unit(text)
 
 
-_STATED_UNIT_TOKEN = r"(?P<unit>[A-Za-z]+)"
 _NUMBER = r"\d+(?:\.\d+)?"
-# "2 x 400g tins": a count of packs, each of the stated size, so the line weighs count x size.
-_PACKS_RE = re.compile(
-    rf"^\s*(?P<count>{_NUMBER})\s*x\s*(?P<amount>{_NUMBER})\s*{_STATED_UNIT_TOKEN}\b", re.I
+_CONTAINERS = r"can|tin|jar|pack(?:et)?|tub|bottle|carton|box|bag"
+# "2 x 400g tins", "1 - 14-ounce can": a count of packs, each of the stated size. With "x" the packaging
+# word is optional ("2 x 400g"); with a dash it is required, or "4-5 pound" would read as four packs of
+# five pounds.
+_PACK_RE = re.compile(
+    rf"^\s*(?P<count>{_NUMBER})\s*(?P<sep>[x×–—-])\s*(?P<amount>{_NUMBER})[-\s]*(?P<unit>[A-Za-z]+)\b\.?"
+    rf"(?:[-\s]*(?P<container>(?:{_CONTAINERS})s?)\b)?",
+    re.I,
 )
-# "2 (460g) Chicken Legs", "1 (400g) tin": the weight in brackets is the weight of the whole line.
-_BRACKETED_RE = re.compile(rf"\(\s*(?P<amount>{_NUMBER})\s*{_STATED_UNIT_TOKEN}\s*\)", re.I)
+# "2 (460g) Chicken Legs", "1 (400g) tin", "1 (12 oz.)": the bracketed weight is the weight of the whole line.
+_BRACKETED_RE = re.compile(rf"\(\s*(?P<amount>{_NUMBER})\s*(?P<unit>[A-Za-z]+)\.?\s*\)", re.I)
 _MEASURED_UNITS = frozenset({"g", "kg", "ml", "l", "oz", "lb"})
+# The units that mean "one whole packaged thing": a line in one of these may state what is in the package.
+PACKAGING_UNITS = frozenset({"can", "tin", "packet"})
 
 
 def parse_stated_amount(
     raw_measure: str | None, quantity: float | None, unit: str | None
 ) -> tuple[float, str] | None:
-    """The weight or volume a count line states for itself, as (amount, unit), or None.
+    """The weight or volume a line states for itself, as (amount, unit), or None.
 
-    Only a line that parse_measure left as a bare count ("2 (460g)", "1 (400g) tin", "2 x 400g tins") has
-    one: the recipe wrote how heavy it is, so nothing is guessed. The amount is for the WHOLE line at the
-    recipe's own servings ("2 (460g) Chicken Legs" is 460 g of legs, not 920 g). Units are the ones
-    _UNIT_ALIASES already knows (g, kg, ml, l, oz, lb); nothing is converted here.
+    Only a bare count ("2 (460g) Chicken Legs", "2 x 400g") or a line in a packaging unit ("1 (400g) tin",
+    "1 - 14-ounce can") has one: the recipe wrote how heavy it is, so nothing is guessed. A count of anything
+    else keeps its own unit and a weight in brackets there is the same quantity said twice ("1 pound
+    (455 grams)"). The amount is for the WHOLE line at the recipe's own servings ("2 (460g) Chicken Legs" is
+    460 g of legs, not 920 g). Units are the ones _UNIT_ALIASES already knows (g, kg, ml, l, oz, lb); nothing
+    is converted here.
     """
-    if unit is not None or quantity is None or not raw_measure:
+    if quantity is None or not raw_measure or (unit is not None and unit not in PACKAGING_UNITS):
         return None
-    packs = _PACKS_RE.match(raw_measure)
-    if packs:
+    text = _normalize_unicode_fractions(raw_measure).strip()
+    packs = _PACK_RE.match(text)
+    if packs and (packs.group("container") or packs.group("sep") in "x×"):
         stated_unit = _find_unit(packs.group("unit"))
         if stated_unit in _MEASURED_UNITS:
             return round(float(packs.group("count")) * float(packs.group("amount")), 4), str(stated_unit)
         return None
-    bracketed = _BRACKETED_RE.search(raw_measure)
+    bracketed = _BRACKETED_RE.search(text)
     if bracketed:
         stated_unit = _find_unit(bracketed.group("unit"))
         if stated_unit in _MEASURED_UNITS:

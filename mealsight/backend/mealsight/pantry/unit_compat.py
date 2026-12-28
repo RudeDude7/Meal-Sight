@@ -15,9 +15,11 @@ _COUNT_UNITS = frozenset({"", "count", "each", "piece", "pc", "whole", "unit", "
 # Things counted one by one: counts, plus units that are one whole piece of something. A scaled recipe can ask
 # for 0.25 tomato. The pantry is a ledger of what you have, so cooking deducts exactly that quarter (and a
 # shopping line rounds UP, because nobody can buy a quarter: see pantry/grocery.py).
-_DISCRETE_UNITS = frozenset({"clove", "slice", "can", "stick", "fillet"})
+_DISCRETE_UNITS = frozenset({"clove", "slice", "can", "tin", "stick", "fillet"})
 
 _PLURAL_EXCEPTIONS = {"glasses": "glass", "dashes": "dash"}
+# A tin is a can: a recipe that says "1 tin" and a pantry row counted in cans are the same thing.
+_SYNONYMS = {"tin": "can"}
 
 
 def _canonical(unit: str | None) -> str:
@@ -26,6 +28,7 @@ def _canonical(unit: str | None) -> str:
         return _PLURAL_EXCEPTIONS[text]
     if text.endswith("s") and len(text) > 3:
         text = text[:-1]
+    text = _SYNONYMS.get(text, text)
     return "count" if text in _COUNT_UNITS else text
 
 

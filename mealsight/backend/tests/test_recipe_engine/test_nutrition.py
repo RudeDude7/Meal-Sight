@@ -6,6 +6,7 @@ import pytest
 
 from mealsight.config.settings import settings
 from mealsight.db.connection import Database
+from mealsight.pantry.density import DENSITY_G_PER_ML
 from mealsight.recipe_engine.nutrition import calculate_nutrition
 from tests.test_recipe_engine.conftest import insert_nutrition, insert_recipe
 
@@ -190,7 +191,8 @@ async def test_a_bare_count_is_left_out_not_given_an_invented_weight(recipe_db: 
 
     result = await calculate_nutrition(recipe_db, "1", servings=1)
 
-    assert result.calories == pytest.approx(884 * 0.30)  # 2 tbsp = 30 g of oil; the eggs add nothing
+    oil_g = 2 * 14.78676478125 * DENSITY_G_PER_ML["olive oil"]  # 2 tbsp of oil at its own density, 27 g
+    assert result.calories == pytest.approx(884 * oil_g / 100, abs=0.06)  # the eggs add nothing
     assert result.protein_g == 0.0
     assert (result.ingredients_covered, result.ingredients_total, result.coverage_pct) == (1, 2, 50.0)
     assert "1 of 2 ingredients" in result.coverage_note
@@ -386,3 +388,44 @@ async def test_the_four_conventional_countable_units_are_still_weighed(
     result = await calculate_nutrition(recipe_db, "1", servings=1)
 
     assert result.calories == pytest.approx(100 * 2 * grams / 100, abs=0.1)
+
+
+async def test_a_volume_is_weighed_at_the_ingredients_own_density_not_as_water(recipe_db: Database) -> None:
+    """Every volume used to be weighed at 240 g a cup, 15 g a tbsp, 5 g a tsp (water): a cup of flour counted
+    twice, a teaspoon of cumin more than twice. A density from mealsight.pantry.density now decides."""
+    await insert_nutrition(recipe_db, "all purpose flour", calories=364, protein=10, carbs=76, fat=1)
+    await insert_nutrition(recipe_db, "cumin", calories=375, protein=18, carbs=44, fat=22)
+    await insert_recipe(
+        recipe_db,
+        recipe_id="1",
+        name="Test",
+        servings_base=1,
+        ingredients=[_line("all purpose flour", 1.0, "cup", "1 cup"), _line("cumin", 2.0, "tsp", "2 tsp")],
+    )
+
+    result = await calculate_nutrition(recipe_db, "1", servings=1)
+
+    flour_g = 236.5882365 * DENSITY_G_PER_ML["all purpose flour"]  # 120 g (King Arthur), not 240
+    cumin_g = 2 * 4.92892159375 * DENSITY_G_PER_ML["cumin"]  # 4.2 g, not 10
+    assert flour_g == pytest.approx(120.0)
+    assert result.calories == pytest.approx((364 * flour_g + 375 * cumin_g) / 100, abs=0.06)
+    assert (result.ingredients_covered, result.ingredients_total) == (2, 2)  # which lines count is unchanged
+
+
+async def test_a_volume_with_no_density_still_uses_the_flat_figure_and_still_counts(
+    recipe_db: Database,
+) -> None:
+    await insert_nutrition(recipe_db, "garam masala", calories=379, protein=15, carbs=45, fat=15)
+    await insert_recipe(
+        recipe_db,
+        recipe_id="1",
+        name="Test",
+        servings_base=1,
+        ingredients=[_line("garam masala", 1.0, "tsp", "1 tsp")],
+    )
+
+    result = await calculate_nutrition(recipe_db, "1", servings=1)
+
+    assert "garam masala" not in DENSITY_G_PER_ML
+    assert result.calories == pytest.approx(379 * 5 / 100, abs=0.06)  # 5 g a teaspoon: the open question
+    assert result.ingredients_covered == 1

@@ -12,7 +12,7 @@ copies: section 3 (numbers), section 4 (open items: strike or delete what is don
 section 5 (what the recorded evaluation scores describe). Keep entries short; if one
 needs a page, give it its own notes file and leave a pointer here.
 
-Last updated: 2026-12-27 (entries 1-98). Sections 1, 3, 4, 5 and 6 were rewritten on that date: they had not been kept in
+Last updated: 2026-12-27 (entries 1-99). Sections 1, 3, 4, 5 and 6 were rewritten on that date: they had not been kept in
 place since 2026-12-14 and described a system that no longer exists.
 
 
@@ -1737,6 +1737,23 @@ place since 2026-12-14 and described a system that no longer exists.
    missing items carry no quantities, so a change means taking them from the scaled recipe. Not changed (asked to report first).
  - Backend 2965 passed, frontend 522 passed, ruff, mypy --strict clean. Not committed. Still owed: baseline corpus-hash re-record
    and the full eval run.
+
+99. PANTRY-DEDUCTION GAP: REPORT, THEN STAGE 1 OF 4 (2026-12-28; uncommitted; stages 2-4 wait for the user)
+ - Report (no code): the Polskie Nalesniki receipt deducted 1 of 6 lines because 91 of 95 pantry rows have no container amount
+   (photographed groceries arrive as "1 bag"/"1 carton"); cooking then cannot compare "cup" with "bag". Eggs deducted only because both
+   sides were plain counts; salt has no amount in the recipe. Today a typical recipe deducts ~14% of the lines it matches; with a
+   container amount on every row (today's density table) ~67%. Corpus: 39% of lines are volumes, 24% bare counts, 22% mass, 11% no
+   quantity. Nutrition: 7 full, 119 "at least", 124 withheld of 250. No eval dimension reads nutrition, sufficiency, deduction or density.
+ - CORRECTION: the report's "flour key bug" was my error (hand-built synonym map in scratch scripts). The real loader maps flour,
+   plain flour and all-purpose flour to "all purpose flour", the density key. Flour already has a density; its only blocker is the
+   missing container amount. Figures recomputed with the real loader: 620 of 1,037 volume lines have a density (not 587); the flat
+   figure was off by >10% on 375 of them (not 343). An edit made for it was reverted before the report.
+ - Stage 1b: nutrition weighs a volume line (ml, l, cup, tbsp, tsp) at the ingredient's own density when mealsight.pantry.density holds
+   one, else the old flat 240/15/5 g. Which lines count is unchanged. 111 of 126 figures moved; calories: 90 down, 19 up, median -1.1%,
+   largest -8.2% (Corba 96 -> 88); fat -45%, fiber -40%, sodium -35% on single recipes; 0 recipes crossed a floor or the "at least"
+   boundary; 0 tags changed; 417 volume lines in 169 recipes still use the flat figure (decision for the user: leave them uncounted
+   instead, which lowers coverage). Per-recipe match hash 315eaab29be2 unchanged. Browser: Corba "at least 87.8" (was 95.6).
+ - Backend 2967 passed, ruff and mypy --strict clean. Not committed.
 
 ---------------------------------------------------------------------
 5. WHAT THE RECORDED EVALUATION SCORES DESCRIBE

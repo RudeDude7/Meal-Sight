@@ -22,6 +22,8 @@ from mealsight.config.settings import settings
 from mealsight.db.connection import Database
 from mealsight.matching.normalize import normalize_ingredient
 from mealsight.matching.synonyms import load_synonym_map, resolve_canonical
+from mealsight.pantry.amounts import to_package_amount
+from mealsight.pantry.density import DENSITY_G_PER_ML
 from mealsight.recipe_engine.models import NutritionResult
 from mealsight.recipe_engine.search import get_recipe
 
@@ -35,8 +37,11 @@ from mealsight.recipe_engine.search import get_recipe
 # weight table: a figure built from guessed weights is worse than a figure that says what it left out.
 #
 # Grams per unit, for units that are a measure or a convention and not a guess at an ingredient's size.
-# Mass and volume units convert exactly (volumes at roughly water density, since this project has no
-# per-ingredient density table: wrong for flour, which is lighter, or honey, which is heavier). Of the
+# Mass units convert exactly. A volume converts through the ingredient's own density when
+# mealsight.pantry.density holds one (USDA household measures, King Arthur chart): a cup of flour is 120 g,
+# of cumin 2.1 g a teaspoon. Only an ingredient WITHOUT a density falls back to the flat water-like figures in
+# the table below, which are wrong for anything that is not water (flour is lighter, honey heavier, ground
+# spices about half as heavy again): those lines are counted at a guess, and are the open question. Of the
 # countable units only four are kept, each because it has one accepted size: a clove of garlic (5 g), a 400 g
 # can, a pinch and a dash (negligible by definition). The others were removed on 2026-12-27 because their
 # weight depends on what is being counted, not on the unit: "stick" was 113 g, a US butter stick, and in this
@@ -79,6 +84,22 @@ def _quantity_to_grams(quantity: float | None, unit: str | None) -> float | None
     if grams_per_unit is None:
         return None
     return quantity * grams_per_unit
+
+
+# The volume units the flat table below weighs. A density is applied to these and to no others, so which lines
+# are counted does not change (only how much they weigh).
+_VOLUME_UNITS = frozenset({"ml", "l", "cup", "tbsp", "tsp"})
+
+
+def _line_grams(quantity: float | None, unit: str | None, canonical: str) -> float | None:
+    """Grams for one line. A volume goes through the ingredient's density when one is held, else through the
+    flat figure (see UNIT_TO_GRAMS); everything else is as it was."""
+    if quantity is not None and unit in _VOLUME_UNITS:
+        density = DENSITY_G_PER_ML.get(canonical)
+        in_ml = to_package_amount(quantity, unit)
+        if density is not None and in_ml is not None and in_ml[1] == "ml":
+            return in_ml[0] * density
+    return _quantity_to_grams(quantity, unit)
 
 
 def _names_phrase(names: list[str]) -> str:
@@ -154,7 +175,7 @@ async def calculate_nutrition(db: Database, recipe_id: str, servings: int) -> Nu
         )
         grams: float | None = None
         if row is not None:
-            grams = _quantity_to_grams(ingredient.quantity, ingredient.unit)
+            grams = _line_grams(ingredient.quantity, ingredient.unit, canonical)
         if (
             grams is None
             and row is not None

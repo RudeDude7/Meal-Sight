@@ -128,12 +128,17 @@ def _all_ingredient_names(match_data: dict[str, Any]) -> list[str]:
 
 
 async def _gather_context(
-    manager: MCPClientManager, timezone: str | None = None
+    manager: MCPClientManager, timezone: str | None = None, without_pantry_ids: Collection[int] = ()
 ) -> tuple[
     list[str], dict[str, int], dict[str, float], list[str], list[str], list[dict[str, Any]], dict[str, float]
 ]:
     """The pantry, what is expiring, and the saved profile. `timezone` is the viewer's IANA zone, so
-    "expiring" counts days on the same calendar the Pantry page shows (UTC when omitted)."""
+    "expiring" counts days on the same calendar the Pantry page shows (UTC when omitted).
+
+    without_pantry_ids is a what-if, read only: the plan is evaluated as though those pantry rows were
+    gone, so the Pantry page can say which days a removal would touch BEFORE it is confirmed. Nothing
+    is written."""
+    gone = set(without_pantry_ids)
     tz_args: dict[str, Any] = {"timezone": timezone} if timezone else {}
     pantry_result, expiring_result, profile_result = await asyncio.gather(
         manager.call_tool("pantry_manager", "get_pantry", tz_args),
@@ -144,14 +149,16 @@ async def _gather_context(
     pantry_names: list[str] = []
     pantry_rows: list[dict[str, Any]] = []
     if pantry_result.success and isinstance(pantry_result.data, dict):
-        pantry_names = usable_pantry_names(pantry_result.data.get("items", []))
+        present = [r for r in pantry_result.data.get("items", []) if r.get("id") not in gone]
+        pantry_names = usable_pantry_names(present)
         usable = set(pantry_names)
-        pantry_rows = [r for r in pantry_result.data.get("items", []) if r.get("name") in usable]
+        pantry_rows = [r for r in present if r.get("name") in usable]
 
     # name -> calendar days from today until it runs out (flag_expiring counts them in the viewer's zone).
     expiring_days: dict[str, int] = {}
     if expiring_result.success and isinstance(expiring_result.data, dict):
-        usable_expiring, _waste = split_usable_and_waste(expiring_result.data.get("items", []))
+        still_there = [r for r in expiring_result.data.get("items", []) if r.get("id") not in gone]
+        usable_expiring, _waste = split_usable_and_waste(still_there)
         for item in usable_expiring:
             if item.get("name") and isinstance(item.get("days_remaining"), int):
                 key = normalize_ingredient(item["name"])
@@ -738,6 +745,7 @@ async def generate_meal_plan(
     allow_partial: bool = False,
     recently_planned: dict[str, date] | None = None,
     pinned_days: Collection[int] | None = None,
+    without_pantry_ids: Collection[int] = (),
 ) -> dict[str, Any]:
     """Runs one full multi-day meal plan end to end, or re-plans the open days of an existing one.
 
@@ -814,7 +822,7 @@ async def generate_meal_plan(
             disliked,
             pantry_rows,
             recipe_ratings,
-        ) = await _gather_context(active_manager, timezone)
+        ) = await _gather_context(active_manager, timezone, without_pantry_ids)
         sightings, meal_dates = await _gather_history(active_manager, today, recently_planned or {})
         seen = variety_scores(sightings)
         disliked = list(dict.fromkeys([*disliked, *(disliked_ingredients or [])]))

@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
-import { describePlanImpact, probePlans } from '@/lib/planImpact'
+import { planImpactOf } from '@/lib/planImpact'
 import { ACTIVE_PLAN_STORAGE_KEY, PLAN_STORAGE_KEY } from '@/lib/planState'
 import type { MealPlanResult, PlannedDay } from '@/types/mealPlan'
 
@@ -70,10 +70,22 @@ beforeEach(() => {
 })
 afterEach(() => vi.useRealTimers())
 
-describe('which plan days use what was removed', () => {
+/** Evaluates as it is, or (when the request carries the what-if) as `afterwards` reads. */
+const evaluates = (now: MealPlanResult, afterwards: MealPlanResult): void => {
+  createMealPlan.mockImplementation(async (request: { without_pantry_item_ids?: number[] }) =>
+    request.without_pantry_item_ids ? afterwards : now,
+  )
+}
+
+describe('which plan days use what is about to be removed', () => {
   it('says nothing, and asks the server nothing, when there is no plan', async () => {
-    expect(await probePlans()).toBeNull()
-    expect(await describePlanImpact(null, 'egg')).toEqual([])
+    expect(await planImpactOf([1], 'egg')).toEqual([])
+    expect(createMealPlan).not.toHaveBeenCalled()
+  })
+
+  it('asks nothing for nothing', async () => {
+    keep(ACTIVE_PLAN_STORAGE_KEY, [day(0)])
+    expect(await planImpactOf([], 'egg')).toEqual([])
     expect(createMealPlan).not.toHaveBeenCalled()
   })
 
@@ -81,61 +93,69 @@ describe('which plan days use what was removed', () => {
     keep(ACTIVE_PLAN_STORAGE_KEY, [day(0), day(1)])
     vi.setSystemTime(new Date('2027-01-30T12:00:00Z'))
 
-    expect(await probePlans()).toBeNull()
+    expect(await planImpactOf([1], 'egg')).toEqual([])
     expect(createMealPlan).not.toHaveBeenCalled()
   })
 
-  it('names exactly the days that read differently once it is gone', async () => {
+  it('names exactly the days that read differently without it, asking as a what-if', async () => {
     keep(ACTIVE_PLAN_STORAGE_KEY, [day(0), day(1), day(2), day(3)])
-    createMealPlan.mockResolvedValueOnce(plan([day(0), day(1), day(2), day(3)]))
-    createMealPlan.mockResolvedValueOnce(plan([day(0), WITHOUT_EGGS(1), day(2), WITHOUT_EGGS(3)]))
+    evaluates(
+      plan([day(0), day(1), day(2), day(3)]),
+      plan([day(0), WITHOUT_EGGS(1), day(2), WITHOUT_EGGS(3)]),
+    )
 
-    const probe = await probePlans()
-    const notes = await describePlanImpact(probe, 'egg')
+    const notes = await planImpactOf([7], 'egg')
 
     expect(notes).toEqual(['Fri Dec 25 and Sun Dec 27 of your plan use egg.'])
+    const asked = createMealPlan.mock.calls.map(
+      (c) => c[0] as { without_pantry_item_ids?: number[] },
+    )
+    expect(asked.some((r) => r.without_pantry_item_ids?.[0] === 7)).toBe(true)
   })
 
   it('says nothing when no day reads differently', async () => {
     keep(ACTIVE_PLAN_STORAGE_KEY, [day(0), day(1)])
     createMealPlan.mockResolvedValue(plan([day(0), day(1)]))
 
-    const notes = await describePlanImpact(await probePlans(), 'kiwi')
-
-    expect(notes).toEqual([])
+    expect(await planImpactOf([3], 'kiwi')).toEqual([])
   })
 
   it('does not blame this removal for a change that was already there before it', async () => {
     // Day 1 had already drifted (an earlier, unacted-on pantry change); only day 2 changes with this removal.
     keep(ACTIVE_PLAN_STORAGE_KEY, [day(0), day(1), day(2)])
-    createMealPlan.mockResolvedValueOnce(plan([day(0), WITHOUT_EGGS(1), day(2)]))
-    createMealPlan.mockResolvedValueOnce(plan([day(0), WITHOUT_EGGS(1), WITHOUT_EGGS(2)]))
+    evaluates(
+      plan([day(0), WITHOUT_EGGS(1), day(2)]),
+      plan([day(0), WITHOUT_EGGS(1), WITHOUT_EGGS(2)]),
+    )
 
-    const notes = await describePlanImpact(await probePlans(), 'milk')
-
-    expect(notes).toEqual(['Sat Dec 26 of your plan uses milk.'])
+    expect(await planImpactOf([4], 'milk')).toEqual(['Sat Dec 26 of your plan uses milk.'])
   })
 
   it('names a draft as a draft, and each plan on its own line', async () => {
     keep(ACTIVE_PLAN_STORAGE_KEY, [day(0), day(1)])
     keep(PLAN_STORAGE_KEY, [day(0), day(1)])
-    createMealPlan.mockImplementation(async () => plan([day(0), day(1)]))
-    const probe = await probePlans()
-    createMealPlan.mockImplementation(async () => plan([WITHOUT_EGGS(0), day(1)]))
+    evaluates(plan([day(0), day(1)]), plan([WITHOUT_EGGS(0), day(1)]))
 
-    const notes = await describePlanImpact(probe, 'egg')
-
-    expect(notes).toEqual([
+    expect(await planImpactOf([1], 'egg')).toEqual([
       'Thu Dec 24 of your plan uses egg.',
       'Thu Dec 24 of your draft plan uses egg.',
     ])
+  })
+
+  it('counts a locked day like any other: a lock decides re-planning, not whether the sums run', async () => {
+    keep(ACTIVE_PLAN_STORAGE_KEY, [day(0, { locked: true }), day(1)])
+    evaluates(
+      plan([day(0, { locked: true }), day(1)]),
+      plan([{ ...WITHOUT_EGGS(0), locked: true }, day(1)]),
+    )
+
+    expect(await planImpactOf([1], 'egg')).toEqual(['Thu Dec 24 of your plan uses egg.'])
   })
 
   it('never gets in the way: a failed check is no note and no error', async () => {
     keep(ACTIVE_PLAN_STORAGE_KEY, [day(0)])
     createMealPlan.mockRejectedValue(new Error('offline'))
 
-    expect(await probePlans()).toBeNull()
-    expect(await describePlanImpact(null, 'egg')).toEqual([])
+    expect(await planImpactOf([1], 'egg')).toEqual([])
   })
 })

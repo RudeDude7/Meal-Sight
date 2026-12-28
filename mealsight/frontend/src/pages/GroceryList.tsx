@@ -33,6 +33,7 @@ import { Button } from '@/components/primitives/Button'
 import { PLAN_SHARED_LINE } from '@/lib/browserProfile'
 import { stockPlanFor, toConfirmItem, type StockDraft } from '@/lib/groceryStock'
 import { groceryLineText } from '@/lib/groceryText'
+import { findStaleList, updateStaleList, type StaleList } from '@/lib/groceryStale'
 import { useKept } from '@/lib/useKept'
 import { daysBetween, formatDay, todayIn } from '@/lib/planDates'
 import { clientTimezone } from '@/lib/timezone'
@@ -69,6 +70,11 @@ export function GroceryList() {
   const [keptCooked, setKeptCooked] = useState<CookResponse | null>(null)
   const [keptDropNote, setKeptDropNote] = useState<string | null>(null)
   const undoTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
+  // The pantry has moved since this plan's list was made: said here, where the list is read, and updated only when
+  // the user says so.
+  const [stale, setStale] = useState<StaleList | null>(null)
+  const [updatingStale, setUpdatingStale] = useState(false)
+  const [staleError, setStaleError] = useState<string | null>(null)
 
   /** Shows the Undo bar for UNDO_SECONDS. Only the latest removal can be undone: a new one replaces it. */
   function offerUndo(next: Undo): void {
@@ -104,6 +110,42 @@ export function GroceryList() {
   useEffect(() => {
     void load()
   }, [load])
+
+  const planIdOfList = list?.plan?.plan_id
+  useEffect(() => {
+    if (!list || !planIdOfList) {
+      setStale(null)
+      return
+    }
+    let live = true
+    void findStaleList(list).then((found) => {
+      if (live) setStale(found)
+    })
+    return () => {
+      live = false
+    }
+    // Re-check when the list itself is replaced (after an update), not on every tick.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [list?.id, planIdOfList])
+
+  async function handleUpdateStale(): Promise<void> {
+    if (!stale || !list) return
+    setUpdatingStale(true)
+    setStaleError(null)
+    try {
+      const ticked = list.sections.flatMap((s) =>
+        s.items.filter((i) => i.checked).map((i) => i.name),
+      )
+      setList(await updateStaleList(stale, ticked))
+      setStale(null)
+    } catch (err) {
+      setStaleError(
+        `The list could not be updated${err instanceof ApiError ? `: ${err.message}` : '.'}`,
+      )
+    } finally {
+      setUpdatingStale(false)
+    }
+  }
 
   // What the pantry says to buy again, and what it holds now (shown beside "Add to pantry"). Both are helpers: a failure
   // to load either leaves the list itself working.
@@ -396,6 +438,22 @@ export function GroceryList() {
           plan={list.plan}
           held={loadStoredPlan('active')?.confirmed?.planId === list.plan.plan_id}
         />
+      )}
+      {stale && (
+        <div className="mt-6" data-testid="list-stale">
+          <Ticket padding="compact" className="border-signal-info">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <p className="text-body-lg text-ink-900">
+                Your pantry has changed since this list was made from your plan, so what to buy
+                below may be out of date.
+              </p>
+              <Button onClick={() => void handleUpdateStale()} disabled={updatingStale}>
+                {updatingStale ? 'Updating…' : 'Update the list'}
+              </Button>
+            </div>
+            {staleError && <p className="mt-2 text-label text-signal-negative">{staleError}</p>}
+          </Ticket>
+        </div>
       )}
       {kept.status?.kept && (
         <div className="mt-6">

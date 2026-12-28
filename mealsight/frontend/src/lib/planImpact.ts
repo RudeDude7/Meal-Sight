@@ -12,27 +12,24 @@ import { formatDay, todayIn } from '@/lib/planDates'
 import { clientTimezone } from '@/lib/timezone'
 import type { MealPlanResult } from '@/types/mealPlan'
 
-type Slot = 'active' | 'draft'
-
-/** A stored plan, evaluated against the pantry as it is right now. */
-interface Probed {
-  slot: Slot
-  stored: StoredPlan
-  before: MealPlanResult
-}
-
-/** Plans in this browser that could be affected: not over, and not the same plan twice. */
-export interface PlanProbe {
-  plans: Probed[]
-}
-
 const EVALUATE_TIMEOUT_MS = 6000
 
-async function evaluate(stored: StoredPlan): Promise<MealPlanResult> {
-  const request = toRequest(stored.settings, {
-    daySpecs: refreshSpecs(stored.plan),
-    days: stored.plan.days.length,
-  })
+/**
+ * A stored plan evaluated against the pantry, optionally as though some pantry rows were gone. The what-if is read
+ * only on the server: nothing is removed by asking.
+ */
+async function evaluate(
+  stored: StoredPlan,
+  withoutPantryItemIds: number[] = [],
+): Promise<MealPlanResult> {
+  const request = {
+    ...toRequest(stored.settings, {
+      daySpecs: refreshSpecs(stored.plan),
+      days: stored.plan.days.length,
+    }),
+    timezone: clientTimezone(),
+    ...(withoutPantryItemIds.length > 0 ? { without_pantry_item_ids: withoutPantryItemIds } : {}),
+  }
   return Promise.race([
     createMealPlan(request),
     new Promise<never>((_, reject) =>
@@ -42,42 +39,30 @@ async function evaluate(stored: StoredPlan): Promise<MealPlanResult> {
 }
 
 /**
- * Before something is taken out of the pantry: the plan(s) this browser holds, evaluated against the pantry as it
- * is NOW. Null when there is no plan to be affected (none stored, or each is over), or when the check cannot be
- * made: a courtesy that must never get in the way of removing your own food.
+ * BEFORE something is taken out of the pantry: which days of the plan(s) this browser holds would read differently
+ * without it, one sentence per plan affected, or an empty list. Asked while the confirm is on screen, so the answer
+ * is part of the decision and not a note afterwards.
+ *
+ * It evaluates each plan twice, as it is now and as it would be without those rows, and compares the two, so
+ * earlier changes to the pantry that nobody has acted on are not blamed on this removal. The per-day comparison is
+ * the one the drift notice uses (planDayDependency): one definition of "the plan depends on it". It covers locked
+ * days like any other: a lock decides which days are re-planned, not whether the arithmetic runs.
+ *
+ * A courtesy that must never get in the way of removing your own food: no plan, a plan that is over, or a check
+ * that fails or times out all give an empty list.
  */
-export async function probePlans(): Promise<PlanProbe | null> {
+export async function planImpactOf(pantryItemIds: number[], what: string): Promise<string[]> {
+  if (pantryItemIds.length === 0) return []
   const today = todayIn(clientTimezone())
-  const found: [Slot, StoredPlan][] = []
+  const found: ['active' | 'draft', StoredPlan][] = []
   for (const slot of ['active', 'draft'] as const) {
     const stored = loadStoredPlan(slot)
     if (stored && !planIsPast(stored.plan, today)) found.push([slot, stored])
   }
-  if (found.length === 0) return null
-  try {
-    const plans = await Promise.all(
-      found.map(async ([slot, stored]) => ({ slot, stored, before: await evaluate(stored) })),
-    )
-    return { plans }
-  } catch {
-    return null
-  }
-}
-
-/**
- * After the removal: the same plans evaluated again, and the days that read differently now are the days that used
- * what was removed. It compares before with after, never the stored plan with now, so earlier changes to the pantry
- * that nobody has acted on yet are not blamed on this removal. The per-day comparison is the one the drift notice
- * uses (planDayDependency), so there is a single definition of "the plan depends on it".
- *
- * Returns one sentence per plan affected, or an empty list: nothing is said when no plan day is touched.
- */
-export async function describePlanImpact(probe: PlanProbe | null, what: string): Promise<string[]> {
-  if (!probe) return []
   const sentences: string[] = []
-  for (const { slot, stored, before } of probe.plans) {
+  for (const [slot, stored] of found) {
     try {
-      const after = await evaluate(stored)
+      const [before, after] = await Promise.all([evaluate(stored), evaluate(stored, pantryItemIds)])
       const changed = daysThatChanged(before, after)
       if (changed.length === 0) continue
       const dates = changed.flatMap((index) => {

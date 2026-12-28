@@ -37,6 +37,11 @@ interface PantryItemRowProps {
    * the row unmounts the moment the parent reloads.
    */
   onWaste: (item: PantryItem) => Promise<void>
+  /**
+   * Which days of the plan(s) held in this browser use this item: asked while the confirm is on screen, so the
+   * answer is part of the decision. Empty when none does, or when there is no plan to check.
+   */
+  planImpactFor?: (item: PantryItem) => Promise<string[]>
 }
 
 function amountDraftFrom(item: PantryItem): AmountDraft {
@@ -99,6 +104,7 @@ export function PantryItemRow({
   onEdit,
   onRemove,
   onWaste,
+  planImpactFor,
 }: PantryItemRowProps) {
   const [editing, setEditing] = useState(false)
   const label = itemLabel(item)
@@ -114,6 +120,10 @@ export function PantryItemRow({
   const [saving, setSaving] = useState(false)
   const [editError, setEditError] = useState<string | null>(null)
   const [confirmingRemove, setConfirmingRemove] = useState(false)
+  // "Throw out" stays one click unless a plan day uses the item: then it asks, in the same words as Remove.
+  const [confirmingThrow, setConfirmingThrow] = useState(false)
+  const [impact, setImpact] = useState<string[]>([])
+  const [checkingImpact, setCheckingImpact] = useState(false)
   const [removing, setRemoving] = useState(false)
   const [wasting, setWasting] = useState(false)
   const [actionError, setActionError] = useState<string | null>(null)
@@ -200,6 +210,35 @@ export function PantryItemRow({
     }
   }
 
+  async function checkImpact(): Promise<string[]> {
+    setImpact([])
+    setCheckingImpact(true)
+    try {
+      const lines = planImpactFor ? await planImpactFor(item) : []
+      setImpact(lines)
+      return lines
+    } finally {
+      setCheckingImpact(false)
+    }
+  }
+
+  function startRemove(): void {
+    setConfirmingRemove(true)
+    void checkImpact()
+  }
+
+  async function startThrowOut(): Promise<void> {
+    setActionError(null)
+    setWasting(true)
+    const lines = await checkImpact()
+    setWasting(false)
+    if (lines.length > 0) {
+      setConfirmingThrow(true)
+      return
+    }
+    await handleThrowOut()
+  }
+
   async function handleThrowOut(): Promise<void> {
     setWasting(true)
     setActionError(null)
@@ -209,6 +248,7 @@ export function PantryItemRow({
       setActionError(err instanceof ApiError ? err.message : 'Could not log this item as wasted.')
     } finally {
       setWasting(false)
+      setConfirmingThrow(false)
     }
   }
 
@@ -398,52 +438,88 @@ export function PantryItemRow({
             <span className="font-mono text-label text-steel-400">quantity unknown</span>
           )}
 
-          {!confirmingRemove && (
+          {!confirmingRemove && !confirmingThrow && (
             <Button variant="ghost" onClick={startEditing} disabled={busy}>
               Edit
             </Button>
           )}
 
-          {expired && !confirmingRemove && (
+          {expired && !confirmingRemove && !confirmingThrow && (
             <Button
               variant="secondary"
               className="border-signal-negative text-signal-negative hover:bg-signal-negative/10"
-              onClick={() => void handleThrowOut()}
+              onClick={() => void startThrowOut()}
               disabled={busy}
             >
-              {wasting ? 'Throwing out…' : 'Throw out'}
+              {wasting ? (checkingImpact ? 'Checking your plan…' : 'Throwing out…') : 'Throw out'}
             </Button>
           )}
 
-          {!confirmingRemove ? (
+          {confirmingThrow && (
+            <div className="flex flex-col gap-1" data-testid="throw-confirm">
+              <div className="flex items-center gap-2">
+                <span className="text-label text-ink-600">{`Throw out ${label}?`}</span>
+                <Button
+                  variant="secondary"
+                  className="border-signal-negative text-signal-negative hover:bg-signal-negative/10"
+                  onClick={() => void handleThrowOut()}
+                  disabled={wasting}
+                >
+                  {wasting ? 'Throwing out…' : 'Yes, throw out'}
+                </Button>
+                <Button
+                  variant="ghost"
+                  onClick={() => setConfirmingThrow(false)}
+                  disabled={wasting}
+                >
+                  Cancel
+                </Button>
+              </div>
+              {impact.map((line) => (
+                <p key={line} className="text-label text-ink-900" data-testid="plan-impact">
+                  {line}
+                </p>
+              ))}
+            </div>
+          )}
+
+          {!confirmingRemove && !confirmingThrow ? (
             <Button
               variant="ghost"
               className="text-signal-negative hover:text-signal-negative"
-              onClick={() => setConfirmingRemove(true)}
+              onClick={startRemove}
               disabled={busy}
             >
               Remove
             </Button>
-          ) : (
-            <div className="flex items-center gap-2">
-              <span className="text-label text-ink-600">Remove this item?</span>
-              <Button
-                variant="secondary"
-                className="border-signal-negative text-signal-negative hover:bg-signal-negative/10"
-                onClick={() => void handleConfirmRemove()}
-                disabled={removing}
-              >
-                {removing ? 'Removing…' : 'Yes, remove'}
-              </Button>
-              <Button
-                variant="ghost"
-                onClick={() => setConfirmingRemove(false)}
-                disabled={removing}
-              >
-                Cancel
-              </Button>
+          ) : confirmingRemove ? (
+            <div className="flex flex-col gap-1" data-testid="remove-confirm">
+              <div className="flex items-center gap-2">
+                <span className="text-label text-ink-600">{`Remove ${label}?`}</span>
+                <Button
+                  variant="secondary"
+                  className="border-signal-negative text-signal-negative hover:bg-signal-negative/10"
+                  onClick={() => void handleConfirmRemove()}
+                  disabled={removing || checkingImpact}
+                >
+                  {removing ? 'Removing…' : 'Yes, remove'}
+                </Button>
+                <Button
+                  variant="ghost"
+                  onClick={() => setConfirmingRemove(false)}
+                  disabled={removing}
+                >
+                  Cancel
+                </Button>
+              </div>
+              {checkingImpact && <p className="text-label text-steel-400">Checking your plan…</p>}
+              {impact.map((line) => (
+                <p key={line} className="text-label text-ink-900" data-testid="plan-impact">
+                  {line}
+                </p>
+              ))}
             </div>
-          )}
+          ) : null}
         </div>
       </div>
     </Ticket>

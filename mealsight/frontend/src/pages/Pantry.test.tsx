@@ -113,10 +113,15 @@ function holdAPlan(): void {
     }),
   )
 }
-/** The plan evaluated twice: as it is, then as it reads once the egg has gone. */
+/** The plan as it is, and as it reads once `afterwards` is asked (the what-if the confirm shows). */
+function planReads(now: MealPlanResult, afterwards: MealPlanResult): void {
+  createMealPlan.mockImplementation(async (request: { without_pantry_item_ids?: number[] }) =>
+    request.without_pantry_item_ids ? afterwards : now,
+  )
+}
+/** Once the egg has gone, days 1 and 3 (Fri 25, Sun 27) cannot be cooked. */
 function eggIsUsedByTwoDays(): void {
-  createMealPlan.mockResolvedValueOnce(plan(FOUR))
-  createMealPlan.mockResolvedValueOnce(plan([day(0), NO_EGG(1), day(2), NO_EGG(3)]))
+  planReads(plan(FOUR), plan([day(0), NO_EGG(1), day(2), NO_EGG(3)]))
 }
 function nothingIsUsed(): void {
   createMealPlan.mockResolvedValue(plan(FOUR))
@@ -162,8 +167,6 @@ async function click(el: HTMLElement | undefined): Promise<void> {
     el.click()
   })
 }
-const planNote = (page: HTMLElement): string | null =>
-  page.querySelector('[data-testid="plan-impact"]')?.textContent ?? null
 
 beforeEach(() => {
   localStorage.clear()
@@ -199,17 +202,21 @@ afterEach(() => {
 })
 
 describe('removing something the plan uses', () => {
-  it('names the days that use it, as a note and not a question', async () => {
+  it('names the days that use it IN the confirm, before anything is removed', async () => {
     holdAPlan()
     eggIsUsedByTwoDays()
     const page = await mount()
 
     await click(button('Remove', rowFor(page, 'egg')))
-    await click(button('Yes, remove', rowFor(page, 'egg')))
 
+    const confirm = rowFor(page, 'egg').querySelector('[data-testid="remove-confirm"]')
+    expect(confirm?.textContent).toContain('Remove egg?')
+    expect(confirm?.textContent).toContain('Fri Dec 25 and Sun Dec 27 of your plan use egg.')
+    expect(deletePantryItem).not.toHaveBeenCalled() // the answer came first
+    expect(page.querySelectorAll('[role="alertdialog"]')).toHaveLength(0) // and it is the one confirm there is
+
+    await click(button('Yes, remove', rowFor(page, 'egg')))
     expect(deletePantryItem).toHaveBeenCalledWith(1) // it was never held back
-    expect(planNote(page)).toContain('Fri Dec 25 and Sun Dec 27 of your plan use egg.')
-    expect(page.querySelector('[role="alertdialog"]')).toBeNull() // and nothing asks
   })
 
   it('says nothing for an item no plan day uses', async () => {
@@ -218,10 +225,10 @@ describe('removing something the plan uses', () => {
     const page = await mount()
 
     await click(button('Remove', rowFor(page, 'kiwi')))
-    await click(button('Yes, remove', rowFor(page, 'kiwi')))
 
+    expect(rowFor(page, 'kiwi').querySelector('[data-testid="plan-impact"]')).toBeNull()
+    await click(button('Yes, remove', rowFor(page, 'kiwi')))
     expect(deletePantryItem).toHaveBeenCalledWith(2)
-    expect(planNote(page)).toBeNull()
   })
 
   it('says nothing, and does not ask the server about a plan, when there is no plan', async () => {
@@ -231,45 +238,61 @@ describe('removing something the plan uses', () => {
     await click(button('Yes, remove', rowFor(page, 'egg')))
 
     expect(deletePantryItem).toHaveBeenCalledWith(1)
-    expect(planNote(page)).toBeNull()
     expect(createMealPlan).not.toHaveBeenCalled()
   })
 
-  it('does the same for a bulk delete', async () => {
+  it('does the same in the bulk confirm', async () => {
     holdAPlan()
     eggIsUsedByTwoDays()
     const page = await mount()
 
     await click(page.querySelector('input[aria-label="Select egg"]') as HTMLElement)
     await click(button('Remove 1 selected'))
-    await click(button('Yes, remove 1 item'))
 
+    expect(page.textContent).toContain('Fri Dec 25 and Sun Dec 27 of your plan use egg.')
+    expect(deletePantryItems).not.toHaveBeenCalled()
+    await click(button('Yes, remove 1 item'))
     expect(deletePantryItems).toHaveBeenCalledWith([1])
-    expect(planNote(page)).toContain('Fri Dec 25 and Sun Dec 27 of your plan use egg.')
   })
 
-  it('does the same for Throw out', async () => {
+  it('Throw out asks, with the days, only when a plan day uses the item', async () => {
     holdAPlan()
-    createMealPlan.mockResolvedValueOnce(plan(FOUR))
-    createMealPlan.mockResolvedValueOnce(plan([day(0), NO_EGG(1), day(2), day(3)]))
+    planReads(plan(FOUR), plan([day(0), NO_EGG(1), day(2), day(3)]))
+    const page = await mount()
+
+    await click(throwOutButtonFor(page, 'milk'))
+
+    expect(logWaste).not.toHaveBeenCalled()
+    expect(page.querySelector('[data-testid="throw-confirm"]')?.textContent).toContain(
+      'Fri Dec 25 of your plan uses milk.',
+    )
+    await click(
+      button('Yes, throw out', page.querySelector('[data-testid="throw-confirm"]') as HTMLElement),
+    )
+    expect(logWaste).toHaveBeenCalled()
+  })
+
+  it('Throw out stays one click when no plan day uses the item', async () => {
+    holdAPlan()
+    nothingIsUsed()
     const page = await mount()
 
     await click(throwOutButtonFor(page, 'milk'))
 
     expect(logWaste).toHaveBeenCalled()
-    expect(planNote(page)).toContain('Fri Dec 25 of your plan uses milk.')
   })
 
-  it('does the same for Throw out all', async () => {
+  it('Throw out all names the days in its confirm too', async () => {
     holdAPlan()
     eggIsUsedByTwoDays()
     const page = await mount()
 
     await click(button('Throw out all 2'))
-    await click(button('Yes, throw out 2'))
 
+    expect(page.textContent).toContain('of your plan use what you would throw out.')
+    expect(logWaste).not.toHaveBeenCalled()
+    await click(button('Yes, throw out 2'))
     expect(logWaste).toHaveBeenCalledTimes(2)
-    expect(planNote(page)).toContain('of your plan use what you threw out.')
   })
 })
 

@@ -23,7 +23,8 @@ import { PantryItemRow } from '@/components/pantry/PantryItemRow'
 import { RememberedCorrections } from '@/components/pantry/RememberedCorrections'
 import { WhatCanIMake } from '@/components/pantry/WhatCanIMake'
 import { isExpired } from '@/lib/expiry'
-import { describePlanImpact, probePlans } from '@/lib/planImpact'
+import { planImpactOf } from '@/lib/planImpact'
+import { usePlanImpact } from '@/lib/usePlanImpact'
 import { isStale } from '@/lib/pantryStatus'
 import {
   itemLabel,
@@ -114,8 +115,6 @@ export function Pantry() {
   const [confirmingThrowAll, setConfirmingThrowAll] = useState(false)
   const [throwingAll, setThrowingAll] = useState(false)
   const [notice, setNotice] = useState<Notice | null>(null)
-  // Which days of a plan this browser holds use what was just taken out. A note, never a question.
-  const [planNotes, setPlanNotes] = useState<string[]>([])
 
   const load = useCallback(async () => {
     setLoading(true)
@@ -154,21 +153,16 @@ export function Pantry() {
     await load()
   }
 
-  /**
-   * Takes something out of the pantry, and then says which days of the plan(s) held in this browser used it. The
-   * plan is checked before and after, so only what THIS removal changed is named. It adds a moment only when a plan
-   * is stored, never asks, and never stops the removal: the user may delete their own food.
-   */
-  async function removingFromPantry<T>(what: string, action: () => Promise<T>): Promise<T> {
-    setPlanNotes([])
-    const probe = await probePlans()
-    const result = await action()
-    void describePlanImpact(probe, what).then(setPlanNotes)
-    return result
-  }
+  // Which days of the plan(s) held in this browser use an item is said INSIDE the confirm for removing it, before
+  // the decision (the row's, the bulk one, "Throw out all"). It never stops the removal: the user may delete their
+  // own food.
+  const planImpactFor = useCallback(
+    (item: PantryItem) => planImpactOf([item.id], itemLabel(item)),
+    [],
+  )
 
   async function handleRemove(item: PantryItem): Promise<void> {
-    await removingFromPantry(itemLabel(item), () => deletePantryItem(item.id))
+    await deletePantryItem(item.id)
     setNotice(null)
     await load()
   }
@@ -190,7 +184,7 @@ export function Pantry() {
   }
 
   async function handleWasteItem(item: PantryItem): Promise<void> {
-    const insight = await removingFromPantry(itemLabel(item), () => throwOut(item))
+    const insight = await throwOut(item)
     setWasteInsight(insight)
     setNotice({
       tone: 'info',
@@ -204,15 +198,13 @@ export function Pantry() {
     setNotice(null)
     const failed: string[] = []
     let insight: string | null = null
-    await removingFromPantry('what you threw out', async () => {
-      for (const item of expiredItems) {
-        try {
-          insight = (await throwOut(item)) ?? insight
-        } catch {
-          failed.push(itemLabel(item))
-        }
+    for (const item of expiredItems) {
+      try {
+        insight = (await throwOut(item)) ?? insight
+      } catch {
+        failed.push(itemLabel(item))
       }
-    })
+    }
     setWasteInsight(insight)
     const done = expiredItems.length - failed.length
     setNotice(
@@ -252,10 +244,7 @@ export function Pantry() {
     setBulkDeleting(true)
     setNotice(null)
     try {
-      const result = await removingFromPantry(
-        selectedNames.length === 1 ? (selectedNames[0] ?? 'what you removed') : 'what you removed',
-        () => deletePantryItems(ids),
-      )
+      const result = await deletePantryItems(ids)
       setNotice(describeBulkDelete(result, ids.length))
       // Rows that were deleted leave the selection; rows that failed stay in it, ready to retry.
       setSelected(new Set(result.outcomes.filter((o) => o.status === 'failed').map((o) => o.id)))
@@ -276,6 +265,21 @@ export function Pantry() {
     await addPantryItem(item)
     await load()
   }
+
+  // The plan impact of a confirm, asked while that confirm is open (hooks first: before any early return).
+  const selectedIds = [...selected]
+  const onlySelected =
+    selectedIds.length === 1 ? items?.find((i) => i.id === selectedIds[0]) : undefined
+  const bulkImpact = usePlanImpact(
+    confirmingBulk,
+    selectedIds,
+    onlySelected ? itemLabel(onlySelected) : 'what you removed',
+  )
+  const throwAllImpact = usePlanImpact(
+    confirmingThrowAll,
+    (items ?? []).filter(isExpired).map((item) => item.id),
+    'what you would throw out',
+  )
 
   if (loading && items === null) {
     return (
@@ -345,18 +349,6 @@ export function Pantry() {
         />
       </div>
 
-      {planNotes.length > 0 && (
-        <div className="mt-6" role="status" data-testid="plan-impact">
-          <Ticket padding="compact" className="border-signal-info">
-            {planNotes.map((line) => (
-              <p key={line} className="text-body-lg text-ink-900">
-                {line}
-              </p>
-            ))}
-          </Ticket>
-        </div>
-      )}
-
       {notice && (
         <div className="mt-6">
           <Ticket
@@ -425,25 +417,35 @@ export function Pantry() {
                   {`Throw out all ${expiredItems.length}`}
                 </Button>
               ) : (
-                <div className="flex items-center gap-2">
-                  <span className="text-label text-ink-600">
-                    {`Log all ${expiredItems.length} as wasted and remove them?`}
-                  </span>
-                  <Button
-                    variant="secondary"
-                    className="border-signal-negative text-signal-negative hover:bg-signal-negative/10"
-                    onClick={() => void handleThrowOutAll()}
-                    disabled={throwingAll}
-                  >
-                    {throwingAll ? 'Throwing out…' : `Yes, throw out ${expiredItems.length}`}
-                  </Button>
-                  <Button
-                    variant="ghost"
-                    onClick={() => setConfirmingThrowAll(false)}
-                    disabled={throwingAll}
-                  >
-                    Cancel
-                  </Button>
+                <div className="flex flex-col items-end gap-1">
+                  <div className="flex items-center gap-2">
+                    <span className="text-label text-ink-600">
+                      {`Log all ${expiredItems.length} as wasted and remove them?`}
+                    </span>
+                    <Button
+                      variant="secondary"
+                      className="border-signal-negative text-signal-negative hover:bg-signal-negative/10"
+                      onClick={() => void handleThrowOutAll()}
+                      disabled={throwingAll || throwAllImpact.checking}
+                    >
+                      {throwingAll ? 'Throwing out…' : `Yes, throw out ${expiredItems.length}`}
+                    </Button>
+                    <Button
+                      variant="ghost"
+                      onClick={() => setConfirmingThrowAll(false)}
+                      disabled={throwingAll}
+                    >
+                      Cancel
+                    </Button>
+                  </div>
+                  {throwAllImpact.checking && (
+                    <p className="text-label text-steel-400">Checking your plan…</p>
+                  )}
+                  {throwAllImpact.lines.map((line) => (
+                    <p key={line} className="text-label text-ink-900" data-testid="plan-impact">
+                      {line}
+                    </p>
+                  ))}
                 </div>
               )}
             </div>
@@ -457,6 +459,7 @@ export function Pantry() {
                   onEdit={handleEdit}
                   onRemove={handleRemove}
                   onWaste={handleWasteItem}
+                  planImpactFor={planImpactFor}
                 />
               ))}
             </div>
@@ -531,13 +534,21 @@ export function Pantry() {
                       {selectedNames.slice(0, 6).join(', ')}
                       {selectedNames.length > 6 ? `, and ${selectedNames.length - 6} more` : ''}
                     </p>
+                    {bulkImpact.checking && (
+                      <p className="text-label text-steel-400">Checking your plan…</p>
+                    )}
+                    {bulkImpact.lines.map((line) => (
+                      <p key={line} className="text-label text-ink-900" data-testid="plan-impact">
+                        {line}
+                      </p>
+                    ))}
                   </div>
                   <div className="flex items-center gap-2">
                     <Button
                       variant="secondary"
                       className="border-signal-negative text-signal-negative hover:bg-signal-negative/10"
                       onClick={() => void handleBulkDelete()}
-                      disabled={bulkDeleting}
+                      disabled={bulkDeleting || bulkImpact.checking}
                     >
                       {bulkDeleting
                         ? 'Removing…'
@@ -567,6 +578,7 @@ export function Pantry() {
                 onEdit={handleEdit}
                 onRemove={handleRemove}
                 onWaste={handleWasteItem}
+                planImpactFor={planImpactFor}
               />
             ))}
           </div>

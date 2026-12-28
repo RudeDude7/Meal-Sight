@@ -38,6 +38,8 @@ export interface MealPlanRequest {
   recently_planned?: { recipe_id: string; shown_on: string }[]
   /** The days the user has locked: never turned into leftovers (the server refuses it, and does not offer them). */
   pinned_days?: number[]
+  /** A what-if, read only: evaluate as though these pantry rows were gone (nothing is removed). */
+  without_pantry_item_ids?: number[]
 }
 
 interface PlanDayBase {

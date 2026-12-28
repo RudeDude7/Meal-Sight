@@ -84,6 +84,9 @@ class MealPlanRequest(BaseModel):
     recently_planned: list[SeenPlan] | None = Field(default=None, max_length=120)
     # Days the user has locked: never turned into leftovers, and never offered as a leftover day.
     pinned_days: list[int] | None = Field(default=None, max_length=MAX_PLAN_DAYS)
+    # A what-if, read only: evaluate as though these pantry rows were gone (the Pantry page asks before it
+    # removes anything which plan days that would touch). Nothing is written.
+    without_pantry_item_ids: list[int] | None = Field(default=None, max_length=500)
 
 
 def _restrictions(values: list[str] | None) -> list[str]:
@@ -146,6 +149,7 @@ async def create_meal_plan(body: MealPlanRequest, manager: MCPManagerDep) -> dic
                 allow_partial=body.allow_partial,
                 recently_planned=seen_plans,
                 pinned_days=body.pinned_days,
+                without_pantry_ids=body.without_pantry_item_ids or (),
             )
         except (ValueError, PlanConstraintsUnsatisfiable) as exc:
             # An unreachable service explains the failure better than "nothing fits": say that instead.

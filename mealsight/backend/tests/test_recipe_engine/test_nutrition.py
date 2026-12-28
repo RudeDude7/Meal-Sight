@@ -209,7 +209,9 @@ async def test_a_recipe_of_only_bare_counts_gives_no_figure_and_says_which_ingre
     assert result.withheld and result.calories is None and result.protein_g is None
     assert (result.ingredients_covered, result.coverage_pct, result.tags) == (0, 0.0, [])
     assert result.unmeasured_ingredients == ["egg"]
-    assert "couldn't be measured (egg)" in result.coverage_note
+    assert "the recipe gives egg as counts or measures rather than weights" in result.coverage_note
+    assert result.unmeasured_no_weight == ["egg"] and result.unmeasured_no_data == []
+    assert "not your pantry" in result.coverage_note
 
 
 @pytest.mark.parametrize("quantity", [None, 0.0])
@@ -288,7 +290,7 @@ async def test_a_critical_ingredient_left_out_withholds_the_figure_even_at_high_
     assert result.coverage_pct == 90.0 and result.withheld
     assert result.calories is None and result.tags == []
     assert result.coverage_note.startswith(
-        "No nutrition figure for this recipe: chicken couldn't be measured"
+        "No nutrition figure for this recipe: the recipe gives chicken as counts or measures"
     )
     assert "%" not in result.coverage_note
 
@@ -328,7 +330,10 @@ async def test_a_half_covered_recipe_with_no_critical_line_left_out_still_gets_a
 
     assert shown.coverage_pct == 50.0 and not shown.withheld and shown.calories == pytest.approx(165.0)
     assert withheld.coverage_pct == pytest.approx(33.3, abs=0.1) and withheld.withheld
-    assert "too much of it couldn't be measured (leek and leek)" in withheld.coverage_note
+    assert (
+        "the recipe gives leek and leek as counts or measures rather than weights" in withheld.coverage_note
+    )
+    assert "too much of it for a total to mean anything" in withheld.coverage_note
 
 
 async def test_unmeasured_ingredients_list_the_most_important_first_and_the_note_names_four(
@@ -341,7 +346,8 @@ async def test_unmeasured_ingredients_list_the_most_important_first_and_the_note
     result = await calculate_nutrition(recipe_db, "1", servings=1)
 
     assert result.unmeasured_ingredients[0] == "the main thing"
-    assert "the main thing, minor 0, minor 1, minor 2 and 2 more couldn't be measured" in result.coverage_note
+    assert "the main thing, minor 0, minor 1, minor 2 and 2 more" in result.coverage_note
+    assert "couldn't be measured" not in result.coverage_note
 
 
 @pytest.mark.parametrize("unit", ["stick", "piece", "bunch", "packet", "slice", "handful"])

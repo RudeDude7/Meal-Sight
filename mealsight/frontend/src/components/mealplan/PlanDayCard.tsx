@@ -129,7 +129,7 @@ export function PlanDayCard({
             <div>
               <p className="text-label text-steel-400">{heading}</p>
               <h3 className="text-heading text-ink-900">
-                <RecipeLink recipeId={day.recipe_id}>
+                <RecipeLink recipeId={day.recipe_id} servings={day.servings}>
                   {day.recipe_name ?? 'A cooked recipe'}
                 </RecipeLink>
               </h3>
@@ -185,7 +185,9 @@ export function PlanDayCard({
             <div>
               <p className="text-label text-steel-400">{heading}</p>
               <h3 className="text-heading text-ink-900">
-                <RecipeLink recipeId={day.recipe_id}>{day.recipe_name}</RecipeLink>
+                <RecipeLink recipeId={day.recipe_id} servings={day.servings}>
+                  {day.recipe_name}
+                </RecipeLink>
               </h3>
               <p className="mt-1 text-label text-steel-400" data-testid="leftover-line">
                 Leftovers from {formatDay(day.source_date)}: nothing to cook, nothing to buy.
@@ -282,7 +284,9 @@ export function PlanDayCard({
           <div>
             <p className="text-label text-steel-400">{heading}</p>
             <h3 className="text-heading text-ink-900">
-              <RecipeLink recipeId={day.recipe_id}>{day.recipe_name}</RecipeLink>
+              <RecipeLink recipeId={day.recipe_id} servings={day.servings}>
+                {day.recipe_name}
+              </RecipeLink>
             </h3>
             <p className="mt-1 text-label text-steel-400">
               {day.cuisine ?? 'cuisine unknown'}

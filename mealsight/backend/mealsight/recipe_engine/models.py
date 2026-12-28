@@ -172,6 +172,10 @@ class NutritionResult(BaseModel):
     lower_bound: bool = False
     # Every ingredient left out of the sum, the most important first (all of them, not just the shown few).
     unmeasured_ingredients: list[str] = []
+    # Why each was left out. Both are facts about the RECIPE's data, never about the pantry: the recipe gives
+    # a count or measure with no weight (no_weight), or the reference table holds no nutrition data (no_data).
+    unmeasured_no_weight: list[str] = []
+    unmeasured_no_data: list[str] = []
     ingredients_covered: int
     ingredients_total: int
     coverage_pct: float

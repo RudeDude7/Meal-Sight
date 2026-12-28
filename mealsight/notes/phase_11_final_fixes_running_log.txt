@@ -12,7 +12,7 @@ copies: section 3 (numbers), section 4 (open items: strike or delete what is don
 section 5 (what the recorded evaluation scores describe). Keep entries short; if one
 needs a page, give it its own notes file and leave a pointer here.
 
-Last updated: 2026-12-27 (entries 1-92). Sections 1, 3, 4, 5 and 6 were rewritten on that date: they had not been kept in
+Last updated: 2026-12-27 (entries 1-93). Sections 1, 3, 4, 5 and 6 were rewritten on that date: they had not been kept in
 place since 2026-12-14 and described a system that no longer exists.
 
 
@@ -1627,6 +1627,20 @@ place since 2026-12-14 and described a system that no longer exists.
    time (what the search filters on), and a raised limit reads "could not be met ... raised to 22".
  - Checks: backend 2927 passed, frontend 491 passed, ruff, ruff format, mypy --strict clean. 22 new tests; two old wording
    assertions updated. Not committed. Still owed: baseline corpus-hash re-record and the full eval run.
+
+93. WITHHELD NUTRITION WORDING, WEEKLY LOWER BOUND, RECIPE LINK SERVINGS (2026-12-28; uncommitted)
+ - The withheld sentence was read as being about the pantry ("eggs ... couldn't be measured"). It means the RECIPE gives a count
+   or measure with no weight. calculate_nutrition now records the reason per ingredient (unmeasured_no_weight / no_data) and one
+   builder words it for every surface (panel, reasoning, text answer, structured result, model prompt, weekly block): "the recipe
+   gives eggs and salt as counts or measures rather than weights ... This is about the recipe's data, not your pantry."
+ - Weekly block was a dead feature (7 of 250 recipes at full coverage). It is now a lower bound: sum the days that have a figure,
+   leave withheld days out and name how many and why; "poor" now means no day has a figure at all. Real 7-day plan: "At least
+   these amounts, across the 2 of 7 eating days we could measure ... Calories >= 1445". Plans saved earlier fall back to a neutral
+   reason ("no usable weight or nutrition data for ...").
+ - Plan-day recipe links (planned, leftover, cooked) did not pass servings; they now do (1-serving plan opens the recipe at 1).
+   History already passed the recorded count (2 and 4 verified); pantry "recipes using" has no size and keeps the base.
+ - Checks: backend 2928 passed, frontend 491 passed, ruff, ruff format, mypy --strict clean. Eight old wording assertions updated.
+   Not committed. Still owed: baseline corpus-hash re-record and the full eval run.
 
 ---------------------------------------------------------------------
 5. WHAT THE RECORDED EVALUATION SCORES DESCRIBE

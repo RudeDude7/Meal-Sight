@@ -13,8 +13,9 @@ from mealsight.planning.week_nutrition import EatingDay, summarize_week
 reason_module = importlib.import_module("mealsight.agent.nodes.reason")
 
 NOTE = (
-    "No nutrition figure for this recipe: chicken legs, onions and carrots couldn't be measured, and a total "
-    "without the main ingredients would not describe the dish."
+    "No nutrition figure for this recipe: the recipe gives chicken legs, onions and carrots as counts or "
+    "measures rather than weights, and a total without its main ingredients would not describe the dish. "
+    "This is about the recipe's data, not your pantry."
 )
 
 
@@ -54,14 +55,17 @@ def full(calories: float) -> dict[str, Any]:
 def test_the_model_prompt_says_the_figure_is_not_available_and_never_shows_a_number() -> None:
     text = reason_module._format_nutrition(withheld())
     assert text.startswith("nutrition: NOT AVAILABLE for this recipe, do not estimate it.")
-    assert "chicken legs, onions and carrots couldn't be measured" in text
+    assert (
+        "the recipe gives chicken legs, onions and carrots as counts or measures rather than weights" in text
+    )
     assert "None" not in text and "kcal" not in text
 
 
 def test_the_reasoning_panel_gets_the_reason_not_a_row_of_nones() -> None:
     fact = nutrition_dimension({"nutrition_info": withheld()})
     assert fact["applies"] is False
-    assert "chicken legs, onions and carrots couldn't be measured" in fact["reasoning"]
+    assert "the recipe gives chicken legs, onions and carrots as counts" in fact["reasoning"]
+    assert "not your pantry" in fact["reasoning"]
     assert "None" not in fact["reasoning"]
 
 
@@ -96,16 +100,18 @@ def test_a_withheld_day_adds_nothing_and_counts_as_no_figure_not_as_partial_cove
     assert week["days"][1]["coverage_pct"] is None
     assert week["days"][1]["withheld_reason"] == NOTE
     assert week["days"][0]["withheld_reason"] is None
-    assert (
-        "No figure for 1 day: Rosol 1 (chicken legs, onions and carrots couldn't be measured)."
-        in (week["coverage_note"])
-    )
+    assert "Left out, no figure for 1 day: Rosol 1 (" in week["coverage_note"]
+    assert "chicken legs, onions and carrots" in week["coverage_note"]
+    assert "couldn't be measured" not in week["coverage_note"]
+    assert week["confidence"] == "partial"
+    assert week["coverage_note"].startswith("At least these amounts, across the 2 of 3 eating days")
 
 
 def test_a_week_where_most_days_have_no_figure_offers_no_weekly_total_and_names_them() -> None:
     days = [_day(0, full(500)), *[_day(i, withheld(), f"Soup {i}") for i in range(1, 5)]]
     week = summarize_week(days)
-    assert week["confidence"] == "poor"
+    assert week["confidence"] == "partial"
+    assert week["total_calories"] == 500  # the one measurable day, as a floor
     assert week["average_per_complete_day"] == {
         "calories": 500.0,
         "protein_g": 10.0,
@@ -115,7 +121,10 @@ def test_a_week_where_most_days_have_no_figure_offers_no_weekly_total_and_names_
         "sodium_mg": 300.0,
     }
     assert week["no_figure_days"] == 4
-    assert week["coverage_note"].startswith("Not enough data for a weekly figure")
+    assert week["coverage_note"].startswith(
+        "At least these amounts, across the 1 of 5 eating days we could measure."
+    )
+    assert "Left out, no figure for 4 days" in week["coverage_note"]
     assert "%" not in week["coverage_note"]
 
 
@@ -143,9 +152,9 @@ def partial() -> dict[str, Any]:
         "coverage_pct": 78.6,
         "tags": [],
         "coverage_note": (
-            "Nutrition calculated from 11 of 14 ingredients (79% coverage); bread, cheddar cheese and "
-            "colby jack cheese couldn't be measured, so these figures are lower bounds and the real "
-            "values are higher."
+            "Nutrition calculated from 11 of 14 ingredients (79% coverage); the recipe gives bread, cheddar "
+            "cheese and colby jack cheese as counts or measures rather than weights, so these figures are "
+            "lower bounds and the real values are higher."
         ),
     }
 

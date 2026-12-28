@@ -382,7 +382,8 @@ describe('a settled plan (confirmed, not being edited)', () => {
 describe('the recipe name', () => {
   it('opens the recipe page, on a planned day and on a leftover day', () => {
     const planned = render(base)
-    expect(planned.querySelector('h3 a')?.getAttribute('href')).toBe('/recipe/r1')
+    const href = planned.querySelector('h3 a')?.getAttribute('href')
+    expect(href).toMatch(/^\/recipe\/r1\?servings=\d+$/)
     expect(planned.querySelector('h3 a')?.textContent).toBe('Pierogi')
   })
 

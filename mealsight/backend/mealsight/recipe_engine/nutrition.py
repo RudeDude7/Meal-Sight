@@ -89,20 +89,31 @@ def _names_phrase(names: list[str]) -> str:
     return shown[0] if len(shown) == 1 else f"{', '.join(shown[:-1])} and {shown[-1]}"
 
 
-def _withheld_note(unmeasured_names: list[str], critical_left_out: bool) -> str:
-    """Why there is no figure, in the user's words: which ingredients could not be measured (the most
-    important first), not a coverage percentage."""
-    if not unmeasured_names:
+def unmeasured_clause(no_weight: list[str], no_data: list[str]) -> str:
+    """Why ingredients could not be added up, said as a fact about the RECIPE's own data. It must never read
+    as the app failing to see the user's pantry: a count of eggs is a perfectly good egg in the fridge and
+    a quantity nobody can turn into grams."""
+    parts = []
+    if no_weight:
+        parts.append(f"the recipe gives {_names_phrase(no_weight)} as counts or measures rather than weights")
+    if no_data:
+        parts.append(f"there is no nutrition data on file for {_names_phrase(no_data)}")
+    return " and ".join(parts)
+
+
+def _withheld_note(no_weight: list[str], no_data: list[str], critical_left_out: bool) -> str:
+    """Why there is no figure, in the user's words, about the recipe's data and not the pantry."""
+    clause = unmeasured_clause(no_weight, no_data)
+    if not clause:
         return "No nutrition figure: this recipe has no ingredients to measure."
-    names = _names_phrase(unmeasured_names)
     if critical_left_out:
         return (
-            f"No nutrition figure for this recipe: {names} couldn't be measured, and a total without the "
-            "main ingredients would not describe the dish."
+            f"No nutrition figure for this recipe: {clause}, and a total without its main ingredients "
+            "would not describe the dish. This is about the recipe's data, not your pantry."
         )
     return (
-        f"No nutrition figure for this recipe: too much of it couldn't be measured ({names}) for a total "
-        "to mean anything."
+        f"No nutrition figure for this recipe: {clause}, which is too much of it for a total to mean "
+        "anything. This is about the recipe's data, not your pantry."
     )
 
 
@@ -130,6 +141,8 @@ async def calculate_nutrition(db: Database, recipe_id: str, servings: int) -> Nu
     covered = 0
     total_ingredients = len(recipe.ingredients)
     unmeasured: list[tuple[int, str]] = []  # (importance rank, name) of every line left out
+    no_weight: list[tuple[int, str]] = []
+    no_data: list[tuple[int, str]] = []
     critical_left_out = False
 
     for ingredient in recipe.ingredients:
@@ -151,7 +164,9 @@ async def calculate_nutrition(db: Database, recipe_id: str, servings: int) -> Nu
             # A bare count whose measure states its own weight ("2 (460g)"): the whole line, as written.
             grams = _quantity_to_grams(ingredient.stated_amount, ingredient.stated_unit)
         if row is None or grams is None:
-            unmeasured.append((_IMPORTANCE_ORDER.get(ingredient.importance, 1), ingredient.name.strip()))
+            entry = (_IMPORTANCE_ORDER.get(ingredient.importance, 1), ingredient.name.strip())
+            unmeasured.append(entry)
+            (no_data if row is None else no_weight).append(entry)
             critical_left_out = critical_left_out or ingredient.importance == "critical"
             continue
 
@@ -183,16 +198,18 @@ async def calculate_nutrition(db: Database, recipe_id: str, servings: int) -> Nu
                 tags.append("low_calorie")
 
     unmeasured_names = [name for _rank, name in sorted(unmeasured, key=lambda pair: pair[0])]
+    no_weight_names = [name for _rank, name in sorted(no_weight, key=lambda pair: pair[0])]
+    no_data_names = [name for _rank, name in sorted(no_data, key=lambda pair: pair[0])]
     withheld = total_ingredients == 0 or coverage_pct < MIN_COVERAGE_PCT_TO_REPORT or critical_left_out
     if withheld:
         tags = []
-        coverage_note = _withheld_note(unmeasured_names, critical_left_out)
+        coverage_note = _withheld_note(no_weight_names, no_data_names, critical_left_out)
     elif covered == total_ingredients and total_ingredients > 0:
         coverage_note = f"Nutrition calculated from all {total_ingredients} ingredients."
     else:
         coverage_note = (
             f"Nutrition calculated from {covered} of {total_ingredients} ingredients "
-            f"({coverage_pct:.0f}% coverage); {_names_phrase(unmeasured_names)} couldn't be measured, so "
+            f"({coverage_pct:.0f}% coverage); {unmeasured_clause(no_weight_names, no_data_names)}, so "
             "these figures are lower bounds and the real values are higher."
         )
 
@@ -208,6 +225,8 @@ async def calculate_nutrition(db: Database, recipe_id: str, servings: int) -> Nu
         withheld=withheld,
         lower_bound=not withheld and covered < total_ingredients,
         unmeasured_ingredients=unmeasured_names,
+        unmeasured_no_weight=no_weight_names,
+        unmeasured_no_data=no_data_names,
         ingredients_covered=covered,
         ingredients_total=total_ingredients,
         coverage_pct=round(coverage_pct, 1),

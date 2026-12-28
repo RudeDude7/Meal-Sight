@@ -11,10 +11,10 @@ per person), so:
 So a sum over days of mixed coverage is a floor, not a total, and is presented as one. How it is graded:
   complete  every eating day has all of its ingredients covered: the totals are exact (to the data's
             accuracy).
-  partial   the days' average ingredient coverage is at least PARTIAL_MIN_COVERAGE: the totals are
-            shown as "at least", with how many days are complete.
-  poor      below that: no weekly figure is offered. Only the average over the days that ARE complete
-            is given, labelled as exactly that.
+  partial   at least one eating day has a figure: the totals are the sum of the days that do, shown as "at
+            least", naming how many days were left out and why. A day withheld (no figure) is left out, a
+            day with partial coverage is in and is itself a floor.
+  poor      no eating day has a figure: no weekly figure at all.
 Never a confident total from partial data, and never a divided-by-seven average of a floor.
 
 Pure: no database, no clock.
@@ -24,6 +24,8 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from typing import Any
+
+from mealsight.recipe_engine.nutrition import unmeasured_clause
 
 PARTIAL_MIN_COVERAGE = 0.75
 FIELDS = ("calories", "protein_g", "carbs_g", "fat_g", "fiber_g", "sodium_mg")
@@ -56,20 +58,33 @@ def _withheld_reason(data: dict[str, Any] | None) -> str | None:
     return str(note) if note else None
 
 
+def _clause_for(nutrition: dict[str, Any] | None) -> str:
+    data = nutrition or {}
+    no_weight = [str(n) for n in data.get("unmeasured_no_weight") or []]
+    no_data = [str(n) for n in data.get("unmeasured_no_data") or []]
+    if not no_weight and not no_data:
+        # A plan stored before the reason was recorded: the names are known, the reason is not.
+        names = [str(n) for n in data.get("unmeasured_ingredients") or []]
+        return f"no usable weight or nutrition data for {_names(names)}" if names else ""
+    return unmeasured_clause(no_weight, no_data)
+
+
+def _names(names: list[str]) -> str:
+    listed = [n.lower() for n in names[:3]]
+    more = len(names) - len(listed)
+    text = listed[0] if len(listed) == 1 else f"{', '.join(listed[:-1])} and {listed[-1]}"
+    return f"{text} and {more} more" if more > 0 else text
+
+
 def _no_figure_sentence(days: list[EatingDay]) -> str:
-    """Which days have no figure, and which ingredients could not be measured: in words, no percentages."""
+    """Which days were left out of the total and why, about each recipe's own data (never the pantry)."""
     parts = []
     for day in days:
-        names = (day.nutrition or {}).get("unmeasured_ingredients") or []
-        listed = [str(n).lower() for n in names[:3]]
-        shown = (
-            listed[0] if len(listed) == 1 else f"{', '.join(listed[:-1])} and {listed[-1]}" if listed else ""
-        )
-        parts.append(
-            f"{day.recipe_name.strip()} ({shown} couldn't be measured)" if shown else day.recipe_name.strip()
-        )
+        clause = _clause_for(day.nutrition) if day.nutrition is not None else "no nutrition data"
+        parts.append(f"{day.recipe_name.strip()} ({clause})" if clause else day.recipe_name.strip())
     unique = list(dict.fromkeys(parts))
-    return f"No figure for {len(days)} day{'s' if len(days) != 1 else ''}: {'; '.join(unique)}."
+    n = len(days)
+    return f"Left out, no figure for {n} day{'s' if n != 1 else ''}: {'; '.join(unique)}."
 
 
 def _sum(days: list[EatingDay]) -> dict[str, float]:
@@ -86,14 +101,14 @@ def summarize_week(days: list[EatingDay]) -> dict[str, Any]:
     coverages = [_coverage(d.nutrition) for d in days]
     complete = [d for d, c in zip(days, coverages, strict=True) if c >= 1.0]
     none = [d for d, c in zip(days, coverages, strict=True) if c == 0.0]
-    no_figure = [d for d in days if d.nutrition is not None and d.nutrition.get("withheld")]
-    partial_count = len(days) - len(complete) - len(none)
+    measured = len(days) - len(none)
+    partial_count = measured - len(complete)
     week_coverage = sum(coverages) / len(days) if days else 0.0
     if not days:
         confidence = "none"
     elif len(complete) == len(days):
         confidence = "complete"
-    elif week_coverage >= PARTIAL_MIN_COVERAGE:
+    elif measured:
         confidence = "partial"
     else:
         confidence = "poor"
@@ -105,26 +120,22 @@ def summarize_week(days: list[EatingDay]) -> dict[str, Any]:
     elif confidence == "complete":
         note = f"Calculated from every ingredient on all {n} eating day{'s' if n != 1 else ''}."
     elif confidence == "partial":
-        note = (
-            f"At least these amounts: {c} of {n} eating days "
-            f"{'has' if c == 1 else 'have'} full ingredient data, "
-            f"{partial_count} {'is' if partial_count == 1 else 'are'} partly covered and {len(none)} "
-            f"{'has' if len(none) == 1 else 'have'} none, so the real figures are higher."
-        )
+        note = f"At least these amounts, across the {measured} of {n} eating days we could measure."
+        if partial_count:
+            note += (
+                f" {partial_count} of those {'is' if partial_count == 1 else 'are'} only partly covered, "
+                "so each of those is a floor too."
+            )
+        if none:
+            note += " " + _no_figure_sentence(none)
+        note += " The real figures are higher."
     else:
         note = (
-            f"Not enough data for a weekly figure: only {c} of {n} eating days have full "
-            "ingredient data."
-            + (
-                f" The average of those {c} day{'s' if c != 1 else ''} is shown instead."
-                if c
-                else " No day has full ingredient data."
-            )
+            f"No weekly figure: none of the {n} eating days has a nutrition figure. "
+            + _no_figure_sentence(none)
         )
-    if no_figure:
-        note += " " + _no_figure_sentence(no_figure)
     average: dict[str, float] | None = None
-    if complete and confidence in ("partial", "poor"):
+    if complete and confidence == "partial":
         average = {k: round(v / c, 1) for k, v in _sum(complete).items()}
     elif complete and confidence == "complete":
         average = {k: round(v / n, 1) for k, v in totals.items()}
@@ -145,7 +156,7 @@ def summarize_week(days: list[EatingDay]) -> dict[str, Any]:
         "total_sodium_mg": round(totals["sodium_mg"], 1),
         "average_per_complete_day": average,
         "days_with_nutrition": n - len(none),
-        "no_figure_days": len(no_figure),
+        "no_figure_days": len(none),
         "days_total": n,
         "coverage_note": note,
         "days": [

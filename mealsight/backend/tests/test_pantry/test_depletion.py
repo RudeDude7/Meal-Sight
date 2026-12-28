@@ -120,3 +120,19 @@ def test_when_cooked_names_every_earlier_day_that_took_from_the_row() -> None:
     # Today only day 0 is cookable and so only it has drawn; once cooked, days 0 and 1 both have.
     assert [r.used_by for r in days[2].now] == [[0]]
     assert [r.used_by for r in days[2].when_cooked] == [[0, 1]]
+
+
+def test_fractional_days_share_one_tomato_by_the_quarter() -> None:
+    """Single-serving days each use a quarter: four fit in one tomato, the fifth runs out. (Rounded up to a
+    whole tomato each, the second day would already have run out.)"""
+    tomato = [{"name": "Tomatoes", "quantity": 1, "unit": None, "importance": "important"}]
+    matched = [{"name": "tomato", "recipe_name": "Tomatoes"}]
+    ledger = PantryLedger([{"name": "tomato", "quantity": 1.0, "unit": None}])
+
+    days = [
+        list(ledger.day(i, tomato, matched, servings=1, servings_base=4, cookable=True).now) for i in range(5)
+    ]
+
+    assert days[:4] == [[], [], [], []]
+    assert [(r.need, r.left) for r in days[4]] == [(0.25, 0.0)]
+    assert days[4][0].used_by == [0, 1, 2, 3]

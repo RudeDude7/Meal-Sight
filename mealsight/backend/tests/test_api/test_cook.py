@@ -129,6 +129,7 @@ async def test_cook_logs_meal_and_deducts_pantry() -> None:
         "quantity_requested": 200.0,
         "short_by": 0.0,
         "unit": "g",
+        "used_up": False,
     }
     assert any(s["reason"] == "quantity_unknown" for s in body["skipped"]) is False
     assert manager.calls[0] == ("recipe_engine", "get_recipe", {"recipe_id": "recipe-1"})

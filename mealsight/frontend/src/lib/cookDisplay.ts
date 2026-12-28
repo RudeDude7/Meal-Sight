@@ -1,3 +1,4 @@
+import { formatCount, isCountUnit } from '@/lib/countText'
 import type { DeductedIngredient, SkippedIngredient } from '@/types/cook'
 
 function withUnit(quantity: number, unit: string | null | undefined): string {
@@ -13,9 +14,13 @@ function containersLeft(item: DeductedIngredient): string {
 /** "egg: 10 → 8", plus how short the pantry was when the recipe wanted more than it held. */
 export function deductedLine(item: DeductedIngredient): string {
   // A draw from a packaged item's amount reads "450 g → 321 g (1 jar left)"; a plain count reads "10 → 8".
-  const base = item.unit
-    ? `${item.name}: ${item.before} ${item.unit} → ${item.after} ${item.unit}${containersLeft(item)}`
-    : `${item.name}: ${item.before} → ${item.after}`
+  // A count reads in eighths ("5 → 4 3/4"); a row used up says so.
+  const counted = isCountUnit(item.unit)
+  const say = (n: number): string => (counted ? formatCount(n) : String(n))
+  const base =
+    item.unit && !counted
+      ? `${item.name}: ${item.before} ${item.unit} → ${item.after} ${item.unit}${containersLeft(item)}`
+      : `${item.name}: ${say(item.before)} → ${item.used_up ? 'none left' : say(item.after)}`
   if (item.short_by > 0) {
     return `${base} (the recipe wanted ${withUnit(item.quantity_requested, item.unit)}, only ${withUnit(item.quantity_removed, item.unit)} was on hand)`
   }

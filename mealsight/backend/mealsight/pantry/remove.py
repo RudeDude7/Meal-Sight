@@ -15,6 +15,7 @@ from mealsight.matching.normalize import normalize_ingredient
 from mealsight.matching.synonyms import load_synonym_map, resolve_canonical
 from mealsight.pantry.amounts import EMPTY_EPSILON, container_count
 from mealsight.pantry.models import RemovalDetail, RemovalItemInput, RemovalResult
+from mealsight.pantry.unit_compat import COUNT_EXHAUSTED_BELOW, is_discrete
 
 
 async def _draw_from_amount(
@@ -89,7 +90,8 @@ async def remove_items(
     for item in items:
         canonical = resolve_canonical(normalize_ingredient(item.name), synonym_map)
         existing = await pantry_db.fetch_one(
-            "SELECT id, quantity, package_amount, package_unit, remaining_amount FROM pantry WHERE name = ?",
+            "SELECT id, quantity, unit, package_amount, package_unit, remaining_amount "
+            "FROM pantry WHERE name = ?",
             (canonical,),
         )
 
@@ -121,7 +123,9 @@ async def remove_items(
         actual_removed = min(item.quantity_used, available)
         remaining = available - actual_removed
         discrepancy = item.quantity_used - actual_removed
-        deleted = remaining <= 0
+        # A countable row left with less than COUNT_EXHAUSTED_BELOW of one is used up: it would read as "0",
+        # and repeated fractional cooking leaves such tails. What was really used is still logged below.
+        deleted = remaining <= 0 or (is_discrete(existing["unit"]) and remaining < COUNT_EXHAUSTED_BELOW)
 
         if deleted:
             await pantry_db.execute("DELETE FROM pantry WHERE id = ?", (existing["id"],))
@@ -142,7 +146,7 @@ async def remove_items(
                 found=True,
                 quantity_requested=item.quantity_used,
                 quantity_removed=actual_removed,
-                quantity_remaining=max(remaining, 0.0),
+                quantity_remaining=0.0 if deleted else max(remaining, 0.0),
                 discrepancy=discrepancy,
                 deleted=deleted,
             )

@@ -12,6 +12,7 @@ import { Well } from '@/components/primitives/Well'
 import { PANTRY_CATEGORIES } from '@/lib/pantryCategories'
 import { describeExpiry, isExpired } from '@/lib/expiry'
 import { expiryChangesFrom, expiryDraftFrom, type ExpiryDraft } from '@/lib/expiryDraft'
+import { formatCount, isCountUnit } from '@/lib/countText'
 import { amountError, fullnessView, type AmountDraft } from '@/lib/packageAmount'
 import { daysSinceLastSeen, isStale } from '@/lib/pantryStatus'
 import {
@@ -77,6 +78,9 @@ function amountChanges(
 
 function formatQuantity(item: PantryItem): string | null {
   if (item.quantity === null) return null
+  // A count reads in eighths, like a recipe: cooking a quarter of a tomato leaves "4 3/4", not "4.75".
+  if (isCountUnit(item.unit))
+    return `${formatCount(item.quantity)}${item.unit ? ` ${item.unit}` : ''}`
   return `${Number.isInteger(item.quantity) ? item.quantity : item.quantity.toFixed(2)}${item.unit ? ` ${item.unit}` : ''}`
 }
 

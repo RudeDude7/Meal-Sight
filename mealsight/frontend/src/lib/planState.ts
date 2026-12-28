@@ -1,5 +1,6 @@
 import { addDays, daysBetween, formatDay, isIsoDate } from '@/lib/planDates'
 import { shoppableSections } from '@/lib/assumedAvailable'
+import { formatCount } from '@/lib/countText'
 import type { PlanSettings } from '@/lib/planSettings'
 import type { MealPlanDay, MealPlanResult, PlanDaySpec, Readiness, RunsOut } from '@/types/mealPlan'
 import type { GroceryList, ReconcileSummary } from '@/types/pantry'
@@ -417,8 +418,9 @@ export function planReadiness(plan: MealPlanResult): Readiness {
   }
 }
 
+// A line with no unit is a count: it reads in eighths like the recipe ("1/4"), not as a rounded decimal ("0.3").
 const amount = (n: number, unit: string | null): string =>
-  `${Number.isInteger(n) ? n : Number(n.toFixed(1))}${unit ? ` ${unit}` : ''}`
+  unit ? `${Number.isInteger(n) ? n : Number(n.toFixed(1))} ${unit}` : formatCount(n)
 
 /**
  * What runs out across the plan once every day is cooked (a day waiting on a purchase takes its share too, so
@@ -439,7 +441,7 @@ export function runsOutNotes(plan: MealPlanResult): { name: string; sentence: st
             name: r.name,
             sentence:
               `${r.name} runs out on ${formatDay(d.date)}: it needs ${amount(r.need, r.unit)} and ` +
-              `${amount(r.left, r.unit)} ${r.left === 1 && !r.unit ? 'is' : 'are'} left` +
+              `${amount(r.left, r.unit)} ${(r.left === 1 || (r.left > 0 && r.left < 1)) && !r.unit ? 'is' : 'are'} left` +
               (after.length > 0 ? ` after ${after.map(formatDay).join(' and ')}.` : '.'),
           }
         }),

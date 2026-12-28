@@ -65,7 +65,6 @@ and reported, never silently deducted or silently errored.
 from __future__ import annotations
 
 import functools
-import math
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import date
@@ -88,7 +87,7 @@ from mealsight.pantry.density import density_g_per_ml
 from mealsight.pantry.limits import MAX_SERVINGS_MADE
 from mealsight.pantry.sufficiency import scale_factor as servings_scale
 from mealsight.pantry.sufficiency import scaled_quantity
-from mealsight.pantry.unit_compat import is_discrete, units_comparable
+from mealsight.pantry.unit_compat import units_comparable
 from mealsight.utils.logging import get_logger
 
 logger = get_logger("mealsight.api.cook")
@@ -270,9 +269,8 @@ async def _plan_deduction(
                     }
                 )
                 continue
-            if is_discrete(recipe_ingredient.get("unit")):
-                # You cannot use half an egg and put the rest back: a countable item loses a whole one.
-                needed = float(math.ceil(round(needed, 6)))
+            # Exactly what the recipe used, a countable item included: a quarter of a tomato is a quarter, so
+            # four single-serving cooks consume one tomato, not four. (The shopping list rounds UP; this not.)
             to_remove.append({"name": target_name, "quantity_used": needed})
 
         plan.to_remove = to_remove
@@ -326,15 +324,23 @@ async def _apply_deduction(
                     continue
                 quantity_removed = detail.get("quantity_removed", 0.0)
                 quantity_remaining = detail.get("quantity_remaining", 0.0)
+                # What the row held. Not remaining + removed: a countable tail swept under the floor reports 0
+                # remaining, and 0.3 -> "none left" must not read as 0.25 -> "none left".
+                held = pantry_by_name.get(detail_key, {}).get("quantity")
+                before = (
+                    float(held) if isinstance(held, int | float) else quantity_remaining + quantity_removed
+                )
                 deducted.append(
                     {
                         "name": detail.get("name"),
-                        "before": round(quantity_remaining + quantity_removed, 4),
+                        "before": round(before, 4),
                         "after": quantity_remaining,
                         "quantity_removed": quantity_removed,
                         "quantity_requested": detail.get("quantity_requested", quantity_removed),
                         "short_by": detail.get("discrepancy", 0.0),
                         "unit": pantry_unit_by_name.get(canonical(detail.get("name") or "")),
+                        # The row was used up (nothing left, or under the floor for a countable item).
+                        "used_up": bool(detail.get("deleted")),
                     }
                 )
         return deducted, None

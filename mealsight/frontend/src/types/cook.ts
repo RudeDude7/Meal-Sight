@@ -13,6 +13,8 @@ export interface CookRequest {
 }
 
 export interface DeductedIngredient {
+  /** The row was used up: nothing left, or under the floor for a count (COUNT_EXHAUSTED_BELOW, 1/16). */
+  used_up?: boolean
   name: string
   before: number
   after: number

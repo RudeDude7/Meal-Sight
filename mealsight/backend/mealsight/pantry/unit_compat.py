@@ -12,8 +12,9 @@ from __future__ import annotations
 # Units that mean "a number of the thing itself". An absent unit is the same: "3 eggs" has none.
 _COUNT_UNITS = frozenset({"", "count", "each", "piece", "pc", "whole", "unit", "item", "ea"})
 
-# Things that cannot be used in part and put back: counts, plus units that are one whole piece of something.
-# A scaled recipe can ask for 0.5 egg; the pantry loses a whole egg.
+# Things counted one by one: counts, plus units that are one whole piece of something. A scaled recipe can ask
+# for 0.25 tomato. The pantry is a ledger of what you have, so cooking deducts exactly that quarter (and a
+# shopping line rounds UP, because nobody can buy a quarter: see pantry/grocery.py).
 _DISCRETE_UNITS = frozenset({"clove", "slice", "can", "stick", "fillet"})
 
 _PLURAL_EXCEPTIONS = {"glasses": "glass", "dashes": "dash"}
@@ -33,8 +34,14 @@ def units_comparable(recipe_unit: str | None, pantry_unit: str | None) -> bool:
     return _canonical(recipe_unit) == _canonical(pantry_unit)
 
 
+# A countable row that falls below this is exhausted and removed. Recipes and the pantry show a count in
+# eighths, so anything under half an eighth (1/16) would read as "0": a row nobody can see or use. It also
+# sweeps the float dust repeated fractional deduction leaves (0.1 + 0.2 - 0.3).
+COUNT_EXHAUSTED_BELOW = 0.0625
+
+
 def is_discrete(unit: str | None) -> bool:
-    """True when a quantity in this unit is a whole number of things (eggs, cloves, slices, cans), so using
-    part of one still uses up one."""
+    """True when a quantity in this unit is counted in whole things (eggs, cloves, slices, cans): the same
+    definition the shopping list rounds up on, and the pantry shows as a count in eighths."""
     canonical = _canonical(unit)
     return canonical == "count" or canonical in _DISCRETE_UNITS

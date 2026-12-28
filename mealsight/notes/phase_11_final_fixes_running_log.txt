@@ -12,7 +12,7 @@ copies: section 3 (numbers), section 4 (open items: strike or delete what is don
 section 5 (what the recorded evaluation scores describe). Keep entries short; if one
 needs a page, give it its own notes file and leave a pointer here.
 
-Last updated: 2026-12-27 (entries 1-95). Sections 1, 3, 4, 5 and 6 were rewritten on that date: they had not been kept in
+Last updated: 2026-12-27 (entries 1-96). Sections 1, 3, 4, 5 and 6 were rewritten on that date: they had not been kept in
 place since 2026-12-14 and described a system that no longer exists.
 
 
@@ -1679,6 +1679,23 @@ place since 2026-12-14 and described a system that no longer exists.
    list still says 2; one click gives 4 and no banner; identical with the days locked; no banner after reload.
  - Backend 2940 passed, frontend 499 passed, ruff, mypy --strict clean. Not committed. Still owed: baseline corpus-hash
    re-record and the full eval run.
+
+96. COOKING DEDUCTS COUNTABLE ITEMS EXACTLY, IN EIGHTHS (2026-12-28; uncommitted)
+ - Counts and measures behaved differently: cook.py rounded a scaled countable line UP to a whole number (Chakchouka at 1 serving
+   took a whole tomato, onion and pepper for 0.25 of each) while measures went through exactly (olive oil 750 -> 742.61 ml). The
+   same round-up sat in pantry/sufficiency.py (so "enough" matched the stove); the cross-day ledger inherits sufficiency's
+   arithmetic. Countable = is_discrete: count units plus clove, slice, can, stick, fillet. Grocery rounding stays UP (nobody can
+   buy a quarter); package-tracked rows (grams/ml, fullness bars) take a separate branch and are untouched.
+ - Fix: both round-ups removed (4 single-serving cooks now consume one tomato, not four). A count reads in eighths on the pantry
+   row, the cook receipt ("5 -> 4 3/4") and the plan's runs-out sentence; a value not near an eighth stays a decimal (count_text.py,
+   countText.ts, same rule). FLOOR: a countable row left under 1/16 (COUNT_EXHAUSTED_BELOW) is exhausted and removed, because
+   counts show in eighths so anything smaller would read "0", and it sweeps float dust. Measured rows have no floor. What was
+   really used is still what the consumption log records. Receipt gains used_up and "before" is the row's real quantity.
+ - Browser: 5 tomatoes, cook 1/4 -> row "4 3/4 count"; repeated cooks 5 -> ... -> 0.5; exactly 1/4 left -> row removed; 0.3 left,
+   uses 0.25 -> 0.05 swept, row removed. Short line reads "Tomato: have 1/8 of 1/4"; exactly 1/4 is not flagged; two days sharing
+   a tomato at 3/8: "runs out ... it needs 1/4 and 1/8 is left". Not seen: a measured line inside a fresh receipt (tests only).
+ - Backend 2956 passed, frontend 510 passed, ruff, mypy --strict clean. Four old round-up assertions rewritten. Not committed.
+   Still owed: baseline corpus-hash re-record and the full eval run.
 
 ---------------------------------------------------------------------
 5. WHAT THE RECORDED EVALUATION SCORES DESCRIBE

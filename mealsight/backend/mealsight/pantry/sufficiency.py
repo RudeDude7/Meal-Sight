@@ -28,7 +28,6 @@ Pure: no database, no model, no network.
 
 from __future__ import annotations
 
-import math
 from collections.abc import Mapping, Sequence
 from typing import Any, Literal
 
@@ -37,6 +36,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from mealsight.matching.normalize import normalize_ingredient
 from mealsight.matching.specificity import find_full_specificity_match
 from mealsight.pantry.amounts import convert_to_package_unit
+from mealsight.pantry.count_text import count_text
 from mealsight.pantry.density import density_g_per_ml
 from mealsight.pantry.unit_compat import is_discrete, units_comparable
 
@@ -93,7 +93,9 @@ def _number(value: float) -> str:
 
 def _have_of(have: float, need: float, unit: str | None) -> str:
     suffix = f" {unit}" if unit else ""
-    return f"have {_number(have)}{suffix} of {_number(need)}{suffix}"
+    # A count (no unit shown) reads in eighths, like the recipe: "have 1/4 of 1/2", not "0.2 of 0.5".
+    say = count_text if not unit else _number
+    return f"have {say(have)}{suffix} of {say(need)}{suffix}"
 
 
 def _row_for(canonical: str, rows: Mapping[str, Mapping[str, Any]]) -> Mapping[str, Any] | None:
@@ -153,9 +155,7 @@ def _check_one(
         if pantry_unit and not is_discrete(pantry_unit):
             return not_checked(f"the pantry holds it as {_number(held)} {pantry_unit} with no amount entered")
         return not_checked("the pantry and the recipe count it in different things")
-    if is_discrete(unit):
-        needed = float(math.ceil(round(needed, 6)))  # half an egg is a whole egg, as at the stove
-    have = float(held)
+    have = float(held)  # a countable line is checked at its exact amount too, as the cook deducts it
     short = have < needed
     shown_unit = None if is_discrete(unit) else row.get("unit")
     return LineCheck(

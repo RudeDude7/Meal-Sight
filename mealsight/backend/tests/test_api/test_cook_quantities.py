@@ -124,12 +124,12 @@ async def test_countable_units_are_deducted_by_the_recipes_quantity_scaled_by_se
     assert await _qty(pantry, "egg") == 8.0  # 10 - 2
 
 
-async def test_two_servings_deduct_half_the_base_and_a_countable_rounds_up(pantry: Database) -> None:
+async def test_two_servings_deduct_half_the_base_and_a_countable_loses_exactly_half(pantry: Database) -> None:
     rows = [("peanut butter", 3.0, "cup"), ("egg", 10.0, None), ("sugar", 5.0, "cup")]
     two = await _cook(pantry, rows, servings=2)
     assert {d["name"]: d["quantity_removed"] for d in two["deducted"]} == {
         "Peanut Butter": 0.5,
-        "Egg": 1.0,  # half an egg is not a thing: countables round up
+        "Egg": 0.5,  # the ledger loses what was used: half an egg is half an egg
         "Sugar": 0.25,
     }
 
@@ -152,3 +152,20 @@ async def test_wanting_more_than_the_pantry_holds_clamps_and_reports_the_shortfa
     egg = body["deducted"][0]
     assert (egg["quantity_requested"], egg["quantity_removed"], egg["short_by"]) == (3.0, 1.0, 2.0)
     assert await _qty(pantry, "egg") is None  # used up and removed, never negative
+
+
+async def test_a_countable_tail_under_the_floor_is_used_up_and_the_receipt_says_what_it_held(
+    pantry: Database,
+) -> None:
+    body = await _cook(pantry, [("egg", 0.3, None)], servings=1)  # needs 0.25: 0.05 is left, under 1/16
+
+    egg = body["deducted"][0]
+    assert (egg["before"], egg["quantity_removed"], egg["after"], egg["used_up"]) == (0.3, 0.25, 0.0, True)
+    assert await _qty(pantry, "egg") is None
+
+
+async def test_a_quarter_of_a_countable_is_removed_as_a_quarter(pantry: Database) -> None:
+    for _ in range(2):
+        body = await _cook(pantry, [("egg", 5.0, None)], servings=1)
+    egg = body["deducted"][0]
+    assert (egg["quantity_removed"], egg["used_up"]) == (0.25, False)

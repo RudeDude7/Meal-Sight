@@ -14,6 +14,11 @@ chart. Left out on purpose, so they come back as "cannot convert" and not as a n
 The long tail (205 distinct ingredients, most used once) is not covered, and does not need to be: an
 ingredient without a figure is reported to the user, not guessed.
 
+Since then mealsight.pantry.volume_weights holds a second, SOURCED table (every row read from the King Arthur
+chart or USDA by scripts/build_volume_weights.py, with its wording): it weighs what this one leaves out, such
+as baking soda or butter by another name, and marks a row "typical" where the two sources disagree. This table
+is the exact conversion; that one is what nutrition and the cook fall back on.
+
 UNITS. Stored as grams per millilitre. Bulk ingredients are written as grams per US cup (the unit the figures
 come in), spices as grams per teaspoon. Accuracy is that of a kitchen measure: a few percent.
 """

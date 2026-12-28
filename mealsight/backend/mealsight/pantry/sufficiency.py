@@ -35,10 +35,8 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from mealsight.matching.normalize import normalize_ingredient
 from mealsight.matching.specificity import find_full_specificity_match
-from mealsight.pantry.amounts import convert_to_package_unit
 from mealsight.pantry.count_text import count_text
-from mealsight.pantry.deduction import amount_to_deduct, scale_factor
-from mealsight.pantry.density import density_g_per_ml
+from mealsight.pantry.deduction import amount_to_deduct, package_draw, scale_factor
 from mealsight.pantry.unit_compat import is_discrete, units_comparable
 
 Status = Literal["sufficient", "short", "not_checked"]
@@ -60,6 +58,8 @@ class LineCheck(BaseModel):
     # What the recipe says, when the amount above is the next whole one up because the line is not divided
     # (half an egg needs one egg). None for everything else.
     exact_need: float | None = None
+    # True when `need` rests on a typical size (one onion = 110 g), not on a measure the recipe gave.
+    approximate: bool = False
     # Which pantry row and which of its figures the check read; for the running balance across a plan
     # (pantry.depletion), not part of what the page is sent.
     row: str | None = Field(default=None, exclude=True)
@@ -106,6 +106,7 @@ def _check_one(
     canonical: str,
     row: Mapping[str, Any],
     factor: float,
+    text: str = "",
 ) -> LineCheck:
     def not_checked(why: str) -> LineCheck:
         return LineCheck(name=display, importance=importance, status="not_checked", note=why)
@@ -124,10 +125,11 @@ def _check_one(
     )
     if package_amount is not None and remaining is not None and package_unit in ("g", "ml"):
         # A packaged item with a stated amount: what cooking would draw, converted exactly as the cook does.
-        drawn = convert_to_package_unit(needed, unit, package_unit, lambda: density_g_per_ml(canonical, {}))
-        if drawn is None:
+        # The same conversion the cook makes (pantry.deduction.package_draw), typical sizes included.
+        draw = package_draw(amount.amount, unit, canonical, package_unit, text=text)
+        if draw is None:
             return not_checked("its amount cannot be converted to the recipe's unit")
-        drawn = round(drawn, 2)
+        drawn = round(draw.amount, 2)
         have = float(remaining)
         status: Status = "sufficient" if have >= drawn else "short"
         note = _have_of(have, drawn, package_unit) if status == "short" else None
@@ -138,6 +140,7 @@ def _check_one(
             need=drawn,
             have=have,
             unit=package_unit,
+            approximate=draw.approximate,
             note=f"{display}: {note}" if note else None,
             row=str(row.get("name")),
             basis="package",
@@ -217,6 +220,7 @@ def check_sufficiency(
             canonical,
             row,
             factor,
+            f"{display} {line.get('raw_measure') or ''}",
         )
         if result.status == "not_checked":
             not_checked.append(result)

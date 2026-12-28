@@ -90,6 +90,9 @@ export interface NutritionResult {
   withheld?: boolean
   /** True when computed from only some of the ingredients: a floor, shown as "at least". */
   lower_bound?: boolean
+  /** Lines counted at a typical size (one onion), not a weight the recipe gave: the figure is an estimate. */
+  typical_weights?: string[]
+  estimated?: boolean
   /** Every ingredient left out of the sum, the most important first. */
   unmeasured_ingredients?: string[]
   ingredients_covered: number

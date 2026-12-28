@@ -18,50 +18,37 @@ actively misleading, worse than no tag at all.
 
 from __future__ import annotations
 
+from typing import Any
+
 from mealsight.config.settings import settings
 from mealsight.db.connection import Database
 from mealsight.matching.normalize import normalize_ingredient
 from mealsight.matching.synonyms import load_synonym_map, resolve_canonical
-from mealsight.pantry.amounts import to_package_amount
-from mealsight.pantry.density import DENSITY_G_PER_ML
+from mealsight.pantry.line_weight import LineWeight, line_weight
 from mealsight.recipe_engine.models import NutritionResult
 from mealsight.recipe_engine.search import get_recipe
 
-# WHAT HAS A WEIGHT. A line is weighed only when its unit says how much it is: a mass, a volume, or one of
-# the countable units in the table below. A bare count ("4 Eggs", "12 Cashew nuts", "2 large Carrots") says
-# how many but not how heavy, and nothing in the recipe or this project knows what one of that ingredient
-# weighs, so such a line is LEFT OUT of the sum and out of the coverage count, and the coverage note says so.
-# The one exception is a measure that states its own weight ("2 (460g) Chicken Legs": stated_amount).
-# It used to be given 100 g each (so 12 cashew nuts were 1.2 kg), a made-up weight that made 133 recipes'
-# figures look complete while being wrong by hundreds of calories. There is deliberately no per-ingredient
-# weight table: a figure built from guessed weights is worse than a figure that says what it left out.
+# WHAT HAS A WEIGHT: mealsight.pantry.line_weight, the same definition the cook and the sufficiency check use.
+# A line is weighed when the recipe gives a mass, when it gives a volume of something with a held density, or
+# when USDA's food portions give a TYPICAL weight for it (one onion, a cup of chopped carrot): that last kind
+# is an estimate and the figure says so ("about N, from typical sizes"). A bare count with no portion, or a
+# volume with no density, is LEFT OUT of the sum and out of the coverage count, and the coverage note says so.
+# The one other exception is a measure that states its own weight ("2 (460g) Chicken Legs": stated_amount).
+# There is no flat 240 g a cup for an ingredient without a density: that was water, and it was off by more
+# than 10% on 60% of the lines it covered. A bare count used to be given 100 g each (12 cashew nuts were
+# 1.2 kg), which made 133 recipes' figures look complete while being wrong by hundreds of calories.
 #
-# Grams per unit, for units that are a measure or a convention and not a guess at an ingredient's size.
-# Mass units convert exactly. A volume converts through the ingredient's own density when
-# mealsight.pantry.density holds one (USDA household measures, King Arthur chart): a cup of flour is 120 g,
-# of cumin 2.1 g a teaspoon. Only an ingredient WITHOUT a density falls back to the flat water-like figures in
-# the table below, which are wrong for anything that is not water (flour is lighter, honey heavier, ground
-# spices about half as heavy again): those lines are counted at a guess, and are the open question. Of the
-# countable units only four are kept, each because it has one accepted size: a clove of garlic (5 g), a 400 g
-# can, a pinch and a dash (negligible by definition). The others were removed on 2026-12-27 because their
-# weight depends on what is being counted, not on the unit: "stick" was 113 g, a US butter stick, and in this
-# corpus it is only ever celery or rosemary; "piece", "bunch", "packet", "slice" and "handful" are the same
-# kind of guess. A line in one of them is left out of the sum like any other unweighable line.
+# Conventions kept (a unit that is a convention, not a size): a pinch and a dash are negligible by definition;
+# a 400 g can and a 5 g clove are the accepted sizes and are labelled typical. The others were removed on
+# 2026-12-27 because their weight depends on what is being counted ("stick", "piece", "bunch", "packet",
+# "slice", "handful").
 UNIT_TO_GRAMS: dict[str, float] = {
-    "g": 1.0,
-    "kg": 1000.0,
-    "oz": 28.35,
-    "lb": 453.6,
-    "ml": 1.0,
-    "l": 1000.0,
-    "cup": 240.0,
-    "tbsp": 15.0,
-    "tsp": 5.0,
     "clove": 5.0,
     "can": 400.0,
     "dash": 0.5,
     "pinch": 0.3,
 }
+_TYPICAL_UNITS = frozenset({"clove", "can"})
 
 MIN_COVERAGE_PCT_FOR_TAGS = 80.0
 # THE FLOOR. Below this share of ingredients counted, or with ANY critical ingredient left out (for any
@@ -75,31 +62,20 @@ _IMPORTANCE_ORDER = {"critical": 0, "important": 1, "optional": 2}
 _NUTRITION_FIELDS = ("calories", "protein", "carbs", "fat", "fiber", "sodium")
 
 
-def _quantity_to_grams(quantity: float | None, unit: str | None) -> float | None:
-    """Grams for a quantity in a unit that says how much it is; None for no quantity, no unit (a bare count)
-    or a unit this table does not know. None means the line is not counted, not that it weighs nothing."""
-    if quantity is None or unit is None:
-        return None
-    grams_per_unit = UNIT_TO_GRAMS.get(unit)
-    if grams_per_unit is None:
-        return None
-    return quantity * grams_per_unit
-
-
-# The volume units the flat table below weighs. A density is applied to these and to no others, so which lines
-# are counted does not change (only how much they weigh).
-_VOLUME_UNITS = frozenset({"ml", "l", "cup", "tbsp", "tsp"})
-
-
-def _line_grams(quantity: float | None, unit: str | None, canonical: str) -> float | None:
-    """Grams for one line. A volume goes through the ingredient's density when one is held, else through the
-    flat figure (see UNIT_TO_GRAMS); everything else is as it was."""
-    if quantity is not None and unit in _VOLUME_UNITS:
-        density = DENSITY_G_PER_ML.get(canonical)
-        in_ml = to_package_amount(quantity, unit)
-        if density is not None and in_ml is not None and in_ml[1] == "ml":
-            return in_ml[0] * density
-    return _quantity_to_grams(quantity, unit)
+def _line_grams(ingredient: Any, canonical: str) -> LineWeight | None:
+    """What one recipe line weighs (mealsight.pantry.line_weight), else the one unit convention it has."""
+    weight = line_weight(
+        ingredient.quantity,
+        ingredient.unit,
+        canonical,
+        text=f"{ingredient.name} {ingredient.raw_measure or ''}",
+    )
+    if weight is not None:
+        return weight
+    unit = ingredient.unit
+    if ingredient.quantity is not None and unit in UNIT_TO_GRAMS:
+        return LineWeight(ingredient.quantity * UNIT_TO_GRAMS[unit], unit in _TYPICAL_UNITS, f"a {unit}")
+    return None
 
 
 def _names_phrase(names: list[str]) -> str:
@@ -165,6 +141,7 @@ async def calculate_nutrition(db: Database, recipe_id: str, servings: int) -> Nu
     no_weight: list[tuple[int, str]] = []
     no_data: list[tuple[int, str]] = []
     critical_left_out = False
+    typical: list[str] = []  # lines weighed at a typical size: they make the figure an estimate
 
     for ingredient in recipe.ingredients:
         canonical = resolve_canonical(normalize_ingredient(ingredient.name), synonym_map)
@@ -173,18 +150,18 @@ async def calculate_nutrition(db: Database, recipe_id: str, servings: int) -> Nu
             "fiber_per_100g, sodium_per_100g FROM nutrition_reference WHERE ingredient = ?",
             (canonical,),
         )
-        grams: float | None = None
+        weight: LineWeight | None = None
         if row is not None:
-            grams = _line_grams(ingredient.quantity, ingredient.unit, canonical)
+            weight = _line_grams(ingredient, canonical)
         if (
-            grams is None
+            weight is None
             and row is not None
             and ingredient.unit is None
             and ingredient.stated_amount is not None
         ):
             # A bare count whose measure states its own weight ("2 (460g)"): the whole line, as written.
-            grams = _quantity_to_grams(ingredient.stated_amount, ingredient.stated_unit)
-        if row is None or grams is None:
+            weight = line_weight(ingredient.stated_amount, ingredient.stated_unit, canonical)
+        if row is None or weight is None:
             entry = (_IMPORTANCE_ORDER.get(ingredient.importance, 1), ingredient.name.strip())
             unmeasured.append(entry)
             (no_data if row is None else no_weight).append(entry)
@@ -192,7 +169,9 @@ async def calculate_nutrition(db: Database, recipe_id: str, servings: int) -> Nu
             continue
 
         covered += 1
-        factor = grams / 100.0
+        if weight.typical:
+            typical.append(ingredient.name.strip())
+        factor = weight.grams / 100.0
         totals["calories"] += (row["calories_per_100g"] or 0.0) * factor
         totals["protein"] += (row["protein_per_100g"] or 0.0) * factor
         totals["carbs"] += (row["carbs_per_100g"] or 0.0) * factor
@@ -208,8 +187,9 @@ async def calculate_nutrition(db: Database, recipe_id: str, servings: int) -> Nu
 
     # Left-out lines make every total a lower bound. A lower bound can prove "at least" (high protein) but
     # never "at most", so the two LOW tags need every ingredient counted; high_protein keeps the 80% rule.
+    # A tag is a claim ("high protein"); one resting on a typical size is not made.
     tags: list[str] = []
-    if coverage_pct > MIN_COVERAGE_PCT_FOR_TAGS:
+    if coverage_pct > MIN_COVERAGE_PCT_FOR_TAGS and not typical:
         if per_serving["protein"] > settings.high_protein_threshold_g:
             tags.append("high_protein")
         if covered == total_ingredients:
@@ -234,6 +214,13 @@ async def calculate_nutrition(db: Database, recipe_id: str, servings: int) -> Nu
             "these figures are lower bounds and the real values are higher."
         )
 
+    typical_names = list(dict.fromkeys(name.lower() for name in typical))
+    if typical_names and not withheld:
+        coverage_note += (
+            f" About: {_names_phrase(typical_names)} {'is' if len(typical_names) == 1 else 'are'} counted "
+            "at a typical size, so the figures are estimates, not measurements."
+        )
+
     return NutritionResult(
         recipe_id=recipe.id,
         servings=servings,
@@ -253,4 +240,6 @@ async def calculate_nutrition(db: Database, recipe_id: str, servings: int) -> Nu
         coverage_pct=round(coverage_pct, 1),
         tags=tags,
         coverage_note=coverage_note,
+        typical_weights=[] if withheld else typical_names,
+        estimated=bool(typical_names) and not withheld,
     )

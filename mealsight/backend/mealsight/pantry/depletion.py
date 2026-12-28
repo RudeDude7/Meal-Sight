@@ -47,6 +47,7 @@ class RunsOut(BaseModel):
     used_by: list[int]
     # What the recipe says, when `need` is the next whole one up because the line is not divided (an egg).
     exact_need: float | None = None
+    approximate: bool = False
 
     @property
     def short_by(self) -> float:
@@ -83,6 +84,7 @@ class _Balance:
                 left=c.have or 0.0,
                 unit=c.unit,
                 exact_need=c.exact_need,
+                approximate=c.approximate,
                 used_by=list(self.drawn_by.get(c.row or "", [])),
             )
             for c in checked

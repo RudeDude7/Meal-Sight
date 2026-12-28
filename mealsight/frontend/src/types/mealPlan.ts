@@ -72,6 +72,8 @@ export interface RunsOut {
   unit: string | null
   /** What the recipe says, when `need` is the next whole one up because the line is not divided (an egg). */
   exact_need?: number | null
+  /** `need` rests on a typical size, not a measure the recipe gave. */
+  approximate?: boolean
   /** The earlier days (indexes) that took from the same pantry row. */
   used_by: number[]
 }

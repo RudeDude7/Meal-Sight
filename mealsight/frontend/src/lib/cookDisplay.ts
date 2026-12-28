@@ -19,13 +19,17 @@ export function deductedLine(item: DeductedIngredient): string {
   const say = (n: number): string => (counted ? formatCount(n) : String(n))
   const base =
     item.unit && !counted
-      ? `${item.name}: ${item.before} ${item.unit} → ${item.after} ${item.unit}${containersLeft(item)}`
+      ? `${item.name}: ${item.before} ${item.unit} → ${item.approximate ? 'about ' : ''}${item.after} ${item.unit}${containersLeft(item)}`
       : `${item.name}: ${say(item.before)} → ${item.used_up ? 'none left' : say(item.after)}`
   const whole = item.needed_exactly != null ? ` (${notSplitReason(item)})` : ''
+  // A draw from a tracked container by a typical size: "about", with the way to correct it.
+  const about = item.approximate
+    ? ' (about: a typical size was used. Edit the amount in the Pantry if yours differs)'
+    : ''
   if (item.short_by > 0) {
-    return `${base}${whole} (the recipe wanted ${withUnit(item.quantity_requested, item.unit)}, only ${withUnit(item.quantity_removed, item.unit)} was on hand)`
+    return `${base}${whole}${about} (the recipe wanted ${withUnit(item.quantity_requested, item.unit)}, only ${withUnit(item.quantity_removed, item.unit)} was on hand)`
   }
-  return `${base}${whole}`
+  return `${base}${whole}${about}`
 }
 
 const PACKAGES = new Set(['can', 'cans', 'tin', 'tins', 'packet', 'packets', 'sachet', 'sachets'])

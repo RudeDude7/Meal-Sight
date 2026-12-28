@@ -64,7 +64,6 @@ and reported, never silently deducted or silently errored.
 
 from __future__ import annotations
 
-import functools
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import date
@@ -82,10 +81,8 @@ from mealsight.db import get_recipe_db
 from mealsight.matching.normalize import normalize_ingredient
 from mealsight.matching.specificity import find_full_specificity_match
 from mealsight.matching.synonyms import load_synonym_map, resolve_canonical
-from mealsight.pantry.amounts import convert_to_package_unit
-from mealsight.pantry.deduction import amount_to_deduct
+from mealsight.pantry.deduction import amount_to_deduct, package_draw
 from mealsight.pantry.deduction import scale_factor as servings_scale
-from mealsight.pantry.density import density_g_per_ml
 from mealsight.pantry.limits import MAX_SERVINGS_MADE
 from mealsight.pantry.unit_compat import units_comparable
 from mealsight.utils.logging import get_logger
@@ -159,6 +156,8 @@ class _DeductionPlan:
     # Lines taken off as a whole one that the recipe wanted part of (half an egg): canonical name -> what the
     # recipe said, so the receipt can say why one came off.
     rounded_from: dict[str, float] = field(default_factory=dict)
+    # Lines taken off a tracked container by a typical size (one onion = 110 g): the receipt says "about".
+    approximate: set[str] = field(default_factory=set)
 
 
 async def _plan_deduction(
@@ -239,13 +238,14 @@ async def _plan_deduction(
                 # A packaged item with a stated amount: draw from what is left, in grams or millilitres.
                 package_unit = pantry_item["package_unit"]
                 recipe_name_ = target_name
-                drawn = convert_to_package_unit(
-                    needed,
+                draw = package_draw(
+                    amount.amount,
                     recipe_ingredient.get("unit"),
+                    key,
                     package_unit,
-                    functools.partial(density_g_per_ml, recipe_name_, synonyms),
+                    text=f"{recipe_ingredient['name']} {recipe_ingredient.get('raw_measure') or ''}",
                 )
-                if drawn is None:
+                if draw is None:
                     # No honest conversion (no density held for this ingredient, or a unit that is not a
                     # weight or volume): leave the amount alone and say so.
                     skipped.append(
@@ -263,10 +263,12 @@ async def _plan_deduction(
                     {
                         "name": recipe_name_,
                         "quantity_used": 0.0,
-                        "amount_used": round(drawn, 2),
+                        "amount_used": round(draw.amount, 2),
                         "amount_unit": package_unit,
                     }
                 )
+                if draw.approximate:
+                    plan.approximate.add(canonical(recipe_name_))
                 continue
             if not units_comparable(recipe_ingredient.get("unit"), pantry_item.get("unit")):
                 # "1 cup" against "2 jar" is not a subtraction anyone can do: leave the pantry as it is
@@ -333,6 +335,7 @@ async def _apply_deduction(
                             "short_by": round(detail.get("discrepancy", 0.0), 2),
                             "unit": detail["amount_unit"],
                             "containers_left": detail.get("quantity_remaining"),
+                            "approximate": detail_key in plan.approximate,
                             "container_unit": pantry_by_name.get(detail_key, {}).get("unit"),
                         }
                     )
@@ -359,6 +362,7 @@ async def _apply_deduction(
                         # Set when the recipe wanted part of something that is not divided (half an egg): the
                         # amount it said, while quantity_removed is the whole one that came off.
                         "needed_exactly": plan.rounded_from.get(detail_key),
+                        "approximate": detail_key in plan.approximate,
                     }
                 )
         return deducted, None

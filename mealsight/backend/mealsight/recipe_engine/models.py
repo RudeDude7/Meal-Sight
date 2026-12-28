@@ -176,6 +176,10 @@ class NutritionResult(BaseModel):
     # a count or measure with no weight (no_weight), or the reference table holds no nutrition data (no_data).
     unmeasured_no_weight: list[str] = []
     unmeasured_no_data: list[str] = []
+    # Lines counted at a typical size (one onion, a cup of chopped carrot), not a weight the recipe gave.
+    # Any such line makes the figure an estimate ("about"), whether or not it is also a floor.
+    typical_weights: list[str] = []
+    estimated: bool = False
     ingredients_covered: int
     ingredients_total: int
     coverage_pct: float

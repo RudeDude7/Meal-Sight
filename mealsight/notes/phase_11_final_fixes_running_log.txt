@@ -12,7 +12,7 @@ copies: section 3 (numbers), section 4 (open items: strike or delete what is don
 section 5 (what the recorded evaluation scores describe). Keep entries short; if one
 needs a page, give it its own notes file and leave a pointer here.
 
-Last updated: 2026-12-27 (entries 1-100). Sections 1, 3, 4, 5 and 6 were rewritten on that date: they had not been kept in
+Last updated: 2026-12-27 (entries 1-102). Sections 1, 3, 4, 5 and 6 were rewritten on that date: they had not been kept in
 place since 2026-12-14 and described a system that no longer exists.
 
 
@@ -1774,6 +1774,49 @@ place since 2026-12-14 and described a system that no longer exists.
  - Slice (20 lines: bread 8, twelve single meat/cheese/tomato lines) and stick (5: celery 4, rosemary 1) left OUT, for the user to
    decide (lean: bread only). Match hash 315eaab29be2 unchanged. Backend 2991 passed, frontend 526 passed, ruff, mypy clean.
    Stages 3 (sourced reference weights) and 4 (ask once for the container amount) wait for the user.
+
+101. STAGE 3 OF 4: SOURCED REFERENCE WEIGHTS (2026-12-28; uncommitted)
+ - 36 of the top 50 unweighted ingredients sourced from USDA FoodData Central SR Legacy (April 2018 CSV), every gram read from
+   food_portion.csv by scripts/build_reference_weights.py into pantry/reference_weights.py (fdc_id, portion text, note per row).
+   King Arthur used only as a cross-check: cornstarch (112 vs 128 g/cup), baking powder (4 vs 4.6 g/tsp), egg yolk (14 vs 17 g) differ
+   and are labelled typical. pantry/line_weight.py gives one weight for a line (measured / density / typical); nutrition and the
+   cook/sufficiency package_draw both use it. Size words pick small/medium/large; bare garlic and lime leaves are not weighed.
+ - NOT SOURCED, left out: bay leaf, thyme, cardamom, rosemary, harissa spice, garam masala, corn flour, shallot, english mustard,
+   greek yogurt, sausage, basil, mint, brandy, vegetable stock cube, bare garlic counts.
+ - The flat 240/15/5 g volume figures are REMOVED: a volume line with no density is now excluded like a bare count. 279 lines in 142
+   recipes are left out (417 used the flat figure; 138 now weighed from a USDA measure).
+ - Estimates say so: "about N" in each figure plus a "from typical sizes" stamp; tags suppressed when a typical size is used; the
+   receipt and runs-out sentence say "about". Stays a floor when other lines are missing.
+ - Coverage full/at least/withheld: 7/119/124 -> 14/165/71 (predicted ~21 withheld; not reached, only 36 of 50 sourced and flat-figure
+   removal alone moves it to 0/77/173). Crossings: 68 withheld->at least, 11 withheld->full, 3 at least->full; down 24 at least->withheld,
+   5 full->at least, 2 full->withheld. 88 figures moved (35 down/53 up, median 2.2%); 12 recipes lost a tag. Largest drop Hot Chocolate
+   Fudge 1140 -> 51 kcal (chips/marshmallows have no density); largest rise Vegetarian Casserole +52%. History: Feteer Meshaltet full 986
+   -> at least 556 (unsalted butter has no density: add USDA butter); four others improve, two stay withheld.
+ - Deduction if every row had a container amount in grams: 65% -> 79% of matched lines (today's pantry: unchanged, 14%).
+ - Per-recipe match hash 315eaab29be2 unchanged. Backend 2,995 passed, frontend 530; ruff, format, mypy --strict clean. Browser-checked
+   the nutrition panels and a cook receipt ("900 g -> about 869.5 g"). Eval run and baseline re-record still owed. Stage 4 not started.
+ - Open: slice/stick in the indivisible set (lean: bread only); a second sourced batch for butter, cocoa, salt etc.
+
+102. STAGE 3b: SECOND WEIGHTS BATCH, VOLUMES AND BAKING (2026-12-28; uncommitted)
+ - New generated table pantry/volume_weights.py (scripts/build_volume_weights.py): 62 rows, each read from the King Arthur ingredient
+   weight chart or USDA SR Legacy with the chart's own wording and source; a test checks every row's grams appear in its wording.
+   Both sources present and >10% apart -> USDA row, marked typical, other figure in the note. line_weight consults it after the
+   exact density table and before the USDA reference measures; ml and fl oz supported; a row can be limited to units or a required word.
+ - Of the 279 volume lines left out after stage 3 (162 ingredients, 142 recipes), 108 are weighed: unsalted butter, ghee, cocoa, cacao,
+   vanilla (spoons only), baking soda, chocolate chips, marshmallows, brown sugars, treacle, jams, nuts and seeds, lentils, cheeses,
+   creme fraiche, oils, vinegars, soy/oyster/hot sauce, ketchup, mustard, ground and whole spices, chives and others. 171 lines in 107
+   recipes remain. Left out for ambiguity: thyme, basil, mint, dill, marjoram, sage (fresh or dried), sea/kosher/onion/celery salt (grain);
+   no record: harissa, garam masala, english mustard, brandy, almond extract, fish sauce, rice and white wine vinegar; corn flour,
+   starch, cilantro (leaf/seed), greek yogurt (ambiguous). King Arthur's chart has none of the herbs.
+ - Coverage full/at least/withheld 14/165/71 -> 25/167/58 (12 withheld->at least, 10 at least->full, 1 withheld->full, none down). 40
+   figures moved, all up, median +3.4%; no tag lost. Feteer Meshaltet 556 "at least" -> 961 measured from all 5 (flat figure was 986).
+   Hot Chocolate Fudge 51 "at least" -> about 727 from all 6. Chicken Enchilada Casserole (history) 259 -> 575.
+ - FLOOR (not changed): Hot Chocolate Fudge got through because no line is labelled critical (all "important") and coverage was exactly
+   3/6 = 50%, the test being < 50%; coverage counts lines, not mass.
+ - CORPUS PARSE FAULT found, not fixed: mixed fractions and compound units are understated ("1-1/3 cups" stored as 1, "1-1/2 cups" as 1,
+   "1 - 14-ounce can" as 1 oz), so the 727 is still low. Other lines of this shape not yet scanned.
+ - Match hash 315eaab29be2 unchanged. Backend 3,011 passed, frontend 530; ruff, format, mypy --strict clean. Browser-checked both
+   recipes. Eval run and baseline re-record still owed. Stage 4 not started.
 
 ---------------------------------------------------------------------
 5. WHAT THE RECORDED EVALUATION SCORES DESCRIBE

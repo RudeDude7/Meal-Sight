@@ -180,13 +180,13 @@ async def test_a_bare_count_is_left_out_not_given_an_invented_weight(recipe_db: 
     Chakchouka's 4 eggs were 400 g. A line that says how many but not how heavy is not counted,
     and coverage says so."""
     await insert_nutrition(recipe_db, "olive oil", calories=884, protein=0, carbs=0, fat=100)
-    await insert_nutrition(recipe_db, "egg", calories=143, protein=12.6, carbs=0.7, fat=9.5)
+    await insert_nutrition(recipe_db, "cashew nut", calories=553, protein=18, carbs=30, fat=44)
     await insert_recipe(
         recipe_db,
         recipe_id="1",
         name="Test",
         servings_base=1,
-        ingredients=[_line("olive oil", 2.0, "tbsp", "2 tbsp"), _line("egg", 4.0, None, "4")],
+        ingredients=[_line("olive oil", 2.0, "tbsp", "2 tbsp"), _line("cashew nut", 12.0, None, "12")],
     )
 
     result = await calculate_nutrition(recipe_db, "1", servings=1)
@@ -201,18 +201,22 @@ async def test_a_bare_count_is_left_out_not_given_an_invented_weight(recipe_db: 
 async def test_a_recipe_of_only_bare_counts_gives_no_figure_and_says_which_ingredients(
     recipe_db: Database,
 ) -> None:
-    await insert_nutrition(recipe_db, "egg", calories=143, protein=12.6, carbs=0.7, fat=9.5)
+    await insert_nutrition(recipe_db, "cashew nut", calories=553, protein=18, carbs=30, fat=44)
     await insert_recipe(
-        recipe_db, recipe_id="1", name="Test", servings_base=1, ingredients=[_line("egg", 3.0, None, "3")]
+        recipe_db,
+        recipe_id="1",
+        name="Test",
+        servings_base=1,
+        ingredients=[_line("cashew nut", 3.0, None, "3")],
     )
 
     result = await calculate_nutrition(recipe_db, "1", servings=1)
 
     assert result.withheld and result.calories is None and result.protein_g is None
     assert (result.ingredients_covered, result.coverage_pct, result.tags) == (0, 0.0, [])
-    assert result.unmeasured_ingredients == ["egg"]
-    assert "the recipe gives egg as counts or measures rather than weights" in result.coverage_note
-    assert result.unmeasured_no_weight == ["egg"] and result.unmeasured_no_data == []
+    assert result.unmeasured_ingredients == ["cashew nut"]
+    assert "the recipe gives cashew nut as counts or measures rather than weights" in result.coverage_note
+    assert result.unmeasured_no_weight == ["cashew nut"] and result.unmeasured_no_data == []
     assert "not your pantry" in result.coverage_note
 
 
@@ -241,7 +245,7 @@ async def test_a_low_tag_needs_every_ingredient_counted_but_high_protein_does_no
     counted = [_line("chicken", 100.0, "g", "100g")]
     for n in range(8):
         await insert_nutrition(recipe_db, f"herb {n}", calories=1, protein=0, carbs=0, fat=0)
-        counted.append(_line(f"herb {n}", 1.0, "tsp", "1 tsp"))
+        counted.append(_line(f"herb {n}", 1.0, "g", "1 g"))
     await insert_recipe(recipe_db, recipe_id="all", name="All", servings_base=1, ingredients=counted)
     await insert_recipe(
         recipe_db,
@@ -284,7 +288,7 @@ async def test_a_critical_ingredient_left_out_withholds_the_figure_even_at_high_
     lines = [_critical("chicken", 4.0, None, "4")]  # a count with no weight: left out
     for n in range(9):
         await insert_nutrition(recipe_db, f"herb {n}", calories=1, protein=0, carbs=0, fat=0)
-        lines.append(_line(f"herb {n}", 1.0, "tsp", "1 tsp"))
+        lines.append(_line(f"herb {n}", 1.0, "g", "1 g"))
     await insert_recipe(recipe_db, recipe_id="1", name="Test", servings_base=1, ingredients=lines)
 
     result = await calculate_nutrition(recipe_db, "1", servings=1)
@@ -317,12 +321,12 @@ async def test_a_half_covered_recipe_with_no_critical_line_left_out_still_gets_a
 ) -> None:
     """The floor is "at least 50%": exactly half is shown (with its partial note), under half is not."""
     await insert_nutrition(recipe_db, "chicken", calories=165, protein=31, carbs=0, fat=3.6)
-    await insert_nutrition(recipe_db, "leek", calories=61, protein=1.5, carbs=14, fat=0.3)
-    half = [_critical("chicken", 100.0, "g", "100g"), _line("leek", 1.0, None, "1")]
+    await insert_nutrition(recipe_db, "cashew nut", calories=61, protein=1.5, carbs=14, fat=0.3)
+    half = [_critical("chicken", 100.0, "g", "100g"), _line("cashew nut", 1.0, None, "1")]
     under = [
         _critical("chicken", 100.0, "g", "100g"),
-        _line("leek", 1.0, None, "1"),
-        _line("leek", 2.0, None, "2"),
+        _line("cashew nut", 1.0, None, "1"),
+        _line("cashew nut", 2.0, None, "2"),
     ]
     await insert_recipe(recipe_db, recipe_id="half", name="Half", servings_base=1, ingredients=half)
     await insert_recipe(recipe_db, recipe_id="under", name="Under", servings_base=1, ingredients=under)
@@ -333,7 +337,8 @@ async def test_a_half_covered_recipe_with_no_critical_line_left_out_still_gets_a
     assert shown.coverage_pct == 50.0 and not shown.withheld and shown.calories == pytest.approx(165.0)
     assert withheld.coverage_pct == pytest.approx(33.3, abs=0.1) and withheld.withheld
     assert (
-        "the recipe gives leek and leek as counts or measures rather than weights" in withheld.coverage_note
+        "the recipe gives cashew nut and cashew nut as counts or measures rather than weights"
+        in withheld.coverage_note
     )
     assert "too much of it for a total to mean anything" in withheld.coverage_note
 
@@ -352,7 +357,7 @@ async def test_unmeasured_ingredients_list_the_most_important_first_and_the_note
     assert "couldn't be measured" not in result.coverage_note
 
 
-@pytest.mark.parametrize("unit", ["stick", "piece", "bunch", "packet", "slice", "handful"])
+@pytest.mark.parametrize("unit", ["piece", "bunch", "packet", "slice", "handful"])
 async def test_a_unit_whose_weight_depends_on_the_ingredient_is_left_out(
     recipe_db: Database, unit: str
 ) -> None:
@@ -372,8 +377,8 @@ async def test_a_unit_whose_weight_depends_on_the_ingredient_is_left_out(
     assert result.withheld and result.calories is None and result.unmeasured_ingredients == ["celery"]
 
 
-@pytest.mark.parametrize(("unit", "grams"), [("clove", 5.0), ("can", 400.0), ("pinch", 0.3), ("dash", 0.5)])
-async def test_the_four_conventional_countable_units_are_still_weighed(
+@pytest.mark.parametrize(("unit", "grams"), [("clove", 3.0), ("can", 400.0), ("pinch", 0.3), ("dash", 0.5)])
+async def test_the_conventional_countable_units_are_still_weighed(
     recipe_db: Database, unit: str, grams: float
 ) -> None:
     await insert_nutrition(recipe_db, "garlic", calories=100, protein=0, carbs=0, fat=0)
@@ -412,20 +417,111 @@ async def test_a_volume_is_weighed_at_the_ingredients_own_density_not_as_water(r
     assert (result.ingredients_covered, result.ingredients_total) == (2, 2)  # which lines count is unchanged
 
 
-async def test_a_volume_with_no_density_still_uses_the_flat_figure_and_still_counts(
-    recipe_db: Database,
-) -> None:
+async def test_a_volume_with_no_density_is_left_out_like_a_bare_count(recipe_db: Database) -> None:
+    """No flat 240 g a cup (that was water): a volume of something with no held density has no weight."""
     await insert_nutrition(recipe_db, "garam masala", calories=379, protein=15, carbs=45, fat=15)
+    await insert_nutrition(recipe_db, "rice", calories=130, protein=2.7, carbs=28, fat=0.3)
     await insert_recipe(
         recipe_db,
         recipe_id="1",
         name="Test",
         servings_base=1,
-        ingredients=[_line("garam masala", 1.0, "tsp", "1 tsp")],
+        ingredients=[_line("rice", 100.0, "g", "100g"), _line("garam masala", 1.0, "tsp", "1 tsp")],
     )
 
     result = await calculate_nutrition(recipe_db, "1", servings=1)
 
     assert "garam masala" not in DENSITY_G_PER_ML
-    assert result.calories == pytest.approx(379 * 5 / 100, abs=0.06)  # 5 g a teaspoon: the open question
-    assert result.ingredients_covered == 1
+    assert result.calories == pytest.approx(130.0, abs=0.06)  # the spice adds nothing
+    assert (result.ingredients_covered, result.ingredients_total) == (1, 2)
+    assert result.unmeasured_no_weight == ["garam masala"] and not result.estimated
+
+
+async def test_a_cup_of_unsalted_butter_is_weighed_from_the_king_arthur_chart(recipe_db: Database) -> None:
+    """A recipe whose butter line was left out ("at least") is whole once the chart weighs it: 226 g a cup."""
+    await insert_nutrition(recipe_db, "unsalted butter", calories=717, protein=0.9, carbs=0.1, fat=81)
+    await insert_nutrition(recipe_db, "rice", calories=130, protein=2.7, carbs=28, fat=0.3)
+    await insert_recipe(
+        recipe_db,
+        recipe_id="1",
+        name="Test",
+        servings_base=1,
+        ingredients=[_line("rice", 100.0, "g", "100g"), _line("unsalted butter", 1.0, "cup", "1 cup")],
+    )
+
+    result = await calculate_nutrition(recipe_db, "1", servings=1)
+
+    assert (result.ingredients_covered, result.ingredients_total) == (2, 2)
+    assert not result.lower_bound and not result.estimated  # a chart weight, not a typical size
+    assert result.calories == pytest.approx(130 + 717 * 2.26, abs=0.5)
+
+
+async def test_a_count_with_a_usda_portion_is_weighed_at_a_typical_size_and_says_so(
+    recipe_db: Database,
+) -> None:
+    await insert_nutrition(recipe_db, "onion", calories=40, protein=1.1, carbs=9.3, fat=0.1)
+    await insert_nutrition(recipe_db, "rice", calories=130, protein=2.7, carbs=28, fat=0.3)
+    await insert_recipe(
+        recipe_db,
+        recipe_id="1",
+        name="Test",
+        servings_base=1,
+        ingredients=[_line("rice", 100.0, "g", "100g"), _line("onion", 1.0, None, "1 large")],
+    )
+
+    result = await calculate_nutrition(recipe_db, "1", servings=1)
+
+    assert result.estimated and result.typical_weights == ["onion"]
+    assert result.calories == pytest.approx(130 + 40 * 150 / 100, abs=0.06)  # USDA: 1 large onion = 150 g
+    assert "typical size" in result.coverage_note
+    assert result.tags == []  # a claim is not made from a typical size
+
+
+async def test_the_size_word_in_the_written_measure_picks_the_usda_size(recipe_db: Database) -> None:
+    await insert_nutrition(recipe_db, "onion", calories=100, protein=0, carbs=0, fat=0)
+    grams = {}
+    for size, expected in (("small", 70), ("large", 150), ("", 110)):
+        await insert_recipe(
+            recipe_db,
+            recipe_id=size or "plain",
+            name=size or "plain",
+            servings_base=1,
+            ingredients=[_line("onion", 1.0, None, f"1 {size}".strip())],
+        )
+        result = await calculate_nutrition(recipe_db, size or "plain", servings=1)
+        grams[size] = result.calories
+        assert result.calories == pytest.approx(expected, abs=0.06)
+    assert grams["small"] < grams[""] < grams["large"]
+
+
+async def test_a_line_that_does_not_fit_the_portion_is_not_weighed_as_one(recipe_db: Database) -> None:
+    """ "4 lime leaves" is not 4 limes, and a bare "garlic" is not a number of cloves."""
+    await insert_nutrition(recipe_db, "lime", calories=30, protein=0.7, carbs=11, fat=0.2)
+    await insert_nutrition(recipe_db, "garlic", calories=149, protein=6, carbs=33, fat=0.5)
+    await insert_recipe(
+        recipe_db,
+        recipe_id="1",
+        name="Test",
+        servings_base=1,
+        ingredients=[_line("lime", 4.0, None, "4 leaves"), _line("garlic", 2.0, None, "2")],
+    )
+
+    result = await calculate_nutrition(recipe_db, "1", servings=1)
+
+    assert result.withheld and sorted(result.unmeasured_no_weight) == ["garlic", "lime"]
+
+
+async def test_a_measure_that_is_a_property_of_the_food_is_not_an_estimate(recipe_db: Database) -> None:
+    await insert_nutrition(recipe_db, "worcestershire sauce", calories=78, protein=0, carbs=19, fat=0)
+    await insert_recipe(
+        recipe_db,
+        recipe_id="1",
+        name="Test",
+        servings_base=1,
+        ingredients=[_line("worcestershire sauce", 2.0, "tbsp", "2 tbsp")],
+    )
+
+    result = await calculate_nutrition(recipe_db, "1", servings=1)
+
+    assert not result.estimated and result.typical_weights == []  # USDA: 1 tbsp = 17 g
+    assert result.calories == pytest.approx(78 * 2 * 17 / 100, abs=0.06)

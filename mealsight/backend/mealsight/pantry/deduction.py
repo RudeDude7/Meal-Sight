@@ -23,7 +23,9 @@ import math
 from dataclasses import dataclass
 
 from mealsight.matching.normalize import normalize_ingredient
-from mealsight.pantry.amounts import unit_kind
+from mealsight.pantry.amounts import convert_to_package_unit, unit_kind
+from mealsight.pantry.density import DENSITY_G_PER_ML
+from mealsight.pantry.line_weight import line_weight
 
 # Canonical names (what normalize_ingredient and the synonym table make of a name) that are used whole.
 INDIVISIBLE_INGREDIENTS = frozenset({"egg", "free range egg", "egg yolk", "egg white"})
@@ -81,3 +83,29 @@ def amount_to_deduct(
     if is_indivisible(canonical, raw_name, unit):
         return AmountToDeduct(exact, float(math.ceil(round(exact, 6))))
     return AmountToDeduct(exact, exact)
+
+
+@dataclass(frozen=True)
+class PackageDraw:
+    """How much of a tracked container (grams or millilitres) a line takes. `approximate` is True when the
+    figure rests on a typical size (one onion, a cup of chopped carrot), not on a measure the recipe gave."""
+
+    amount: float
+    approximate: bool
+
+
+def package_draw(
+    quantity: float, unit: str | None, canonical: str, package_unit: str, *, text: str = ""
+) -> PackageDraw | None:
+    """The one conversion of a recipe line into a container's own unit, for the cook and the check before it.
+
+    Exactly, first: a mass or a volume, through the density table (mealsight.pantry.amounts). Failing that,
+    for a container tracked in grams, through USDA's food portions (mealsight.pantry.line_weight): exact for a
+    measure that is a property of the food, APPROXIMATE for a typical size. None when neither can say."""
+    exact = convert_to_package_unit(quantity, unit, package_unit, lambda: DENSITY_G_PER_ML.get(canonical))
+    if exact is not None:
+        return PackageDraw(exact, False)
+    if package_unit != "g":
+        return None
+    weight = line_weight(quantity, unit, canonical, text=text)
+    return None if weight is None else PackageDraw(weight.grams, weight.typical)

@@ -67,6 +67,22 @@ describe('the cook receipt', () => {
       deductedLine({ ...base, name: 'Egg', before: 3, after: 2, needed_exactly: 0.25 }),
     ).toContain('an egg is not split')
   })
+  it('says "about" when a typical size was used for a draw from a tracked container', () => {
+    expect(
+      deductedLine({
+        ...base,
+        name: 'Onion',
+        unit: 'g',
+        before: 450,
+        after: 340,
+        quantity_removed: 110,
+        quantity_requested: 110,
+        approximate: true,
+      }),
+    ).toBe(
+      'Onion: 450 g → about 340 g (about: a typical size was used. Edit the amount in the Pantry if yours differs)',
+    )
+  })
   it('leaves a measure as the number it is', () => {
     expect(
       deductedLine({ ...base, name: 'olive oil', before: 750, after: 742.61, unit: 'ml' }),

@@ -449,7 +449,7 @@ export function runsOutNotes(plan: MealPlanResult): { name: string; sentence: st
           return {
             name: r.name,
             sentence:
-              `${r.name} runs out on ${formatDay(d.date)}: it needs ${amount(r.need, r.unit)}` +
+              `${r.name} runs out on ${formatDay(d.date)}: it needs ${r.approximate ? 'about ' : ''}${amount(r.need, r.unit)}` +
               (r.exact_need != null
                 ? ` (the recipe says ${formatCount(r.exact_need)}, and ${notSplitWords(r.name, r.unit)})`
                 : '') +

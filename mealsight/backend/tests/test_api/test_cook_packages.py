@@ -82,7 +82,7 @@ async def test_emptying_one_jar_with_another_in_reserve_leaves_one_jar(pantry: D
     assert await _state(pantry, "peanut butter") == (1.0, 442.0)
 
 
-async def test_a_tracked_item_with_a_recipe_unit_that_is_not_a_weight_is_reported_not_guessed(
+async def test_a_count_against_a_tracked_weight_deducts_a_typical_size_and_says_it_is_one(
     pantry: Database,  # noqa: F811
 ) -> None:
     manager = await _manager(pantry, [("egg", 12.0, "carton")])
@@ -90,10 +90,25 @@ async def test_a_tracked_item_with_a_recipe_unit_that_is_not_a_weight_is_reporte
 
     body = await _cook(manager, 4, "eggs")
 
+    egg = next(d for d in body["deducted"] if d["name"] == "Egg")
+    assert egg["approximate"] is True  # USDA: 1 large egg = 50 g, a typical size and not a measurement
+    assert (egg["before"], egg["after"]) == (600.0, 550.0)
+    assert await _state(pantry, "egg") == (1.0, 550.0)  # one carton in play, 550 g left of it
+
+
+async def test_a_count_with_no_typical_size_is_still_reported_not_guessed(
+    pantry: Database,  # noqa: F811
+) -> None:
+    recipe = {**RECIPE, "ingredients": [{"name": "Cashew Nut", "quantity": 12.0, "unit": None}]}
+    manager = RealRemovalManager(pantry, [("cashew nut", 1.0, "bag")], recipe=recipe)
+    await manager.seed()
+    await _track(pantry, "cashew nut", 200.0, 200.0)
+
+    body = await _cook(manager, 4, "nuts")
+
     skipped = next(s for s in body["skipped"] if s["reason"] == "cannot_convert")
-    assert skipped["name"] == "Egg"  # named as the recipe names it
-    assert (skipped["pantry_quantity"], skipped["pantry_unit"]) == (600.0, "g")
-    assert await _state(pantry, "egg") == (12.0, 600.0)  # untouched
+    assert (skipped["pantry_quantity"], skipped["pantry_unit"]) == (200.0, "g")
+    assert await _state(pantry, "cashew nut") == (1.0, 200.0)  # untouched
 
 
 async def test_an_ingredient_with_no_density_cannot_convert_and_is_left_alone(

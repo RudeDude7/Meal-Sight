@@ -81,3 +81,50 @@ describe('NutritionPanel', () => {
     expect(host.textContent).toContain('412.5')
   })
 })
+
+describe('an estimate from typical sizes', () => {
+  const base = {
+    recipe_id: 'r',
+    servings: 1,
+    calories: 358.2,
+    protein_g: 7.7,
+    carbs_g: 64.4,
+    fat_g: 7.9,
+    fiber_g: 8.2,
+    sodium_mg: 341.4,
+    ingredients_covered: 4,
+    ingredients_total: 4,
+    coverage_pct: 100,
+    tags: [],
+    coverage_note:
+      'Nutrition calculated from all 4 ingredients. About: onion is counted at a typical size.',
+    estimated: true,
+    typical_weights: ['onion'],
+  }
+  function html(nutrition: object): string {
+    const host = document.createElement('div')
+    document.body.append(host)
+    act(() => createRoot(host).render(<NutritionPanel nutrition={nutrition as never} />))
+    const out = host.innerHTML
+    host.remove()
+    return out
+  }
+
+  it('says "about" in each figure and names where it comes from', () => {
+    const text = html(base)
+    expect(text).toContain('about')
+    expect(text).toContain('from typical sizes')
+    expect(text).not.toContain('at least')
+  })
+
+  it('stays a floor when other lines are missing: "at least about"', () => {
+    const text = html({ ...base, lower_bound: true, coverage_pct: 60, ingredients_covered: 3 })
+    expect(text).toContain('at least about')
+  })
+
+  it('says neither for a measured figure', () => {
+    const text = html({ ...base, estimated: false, typical_weights: [] })
+    expect(text).not.toContain('about')
+    expect(text).not.toContain('typical sizes')
+  })
+})

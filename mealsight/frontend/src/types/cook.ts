@@ -17,6 +17,8 @@ export interface DeductedIngredient {
   used_up?: boolean
   /** Set when the recipe wanted part of something that is not divided (half an egg): what it said. */
   needed_exactly?: number | null
+  /** The amount taken off a tracked container rests on a typical size (one onion = 110 g), not a measure. */
+  approximate?: boolean
   name: string
   before: number
   after: number

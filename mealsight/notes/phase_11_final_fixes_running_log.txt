@@ -12,7 +12,7 @@ copies: section 3 (numbers), section 4 (open items: strike or delete what is don
 section 5 (what the recorded evaluation scores describe). Keep entries short; if one
 needs a page, give it its own notes file and leave a pointer here.
 
-Last updated: 2026-12-27 (entries 1-96). Sections 1, 3, 4, 5 and 6 were rewritten on that date: they had not been kept in
+Last updated: 2026-12-27 (entries 1-97). Sections 1, 3, 4, 5 and 6 were rewritten on that date: they had not been kept in
 place since 2026-12-14 and described a system that no longer exists.
 
 
@@ -1696,6 +1696,26 @@ place since 2026-12-14 and described a system that no longer exists.
    a tomato at 3/8: "runs out ... it needs 1/4 and 1/8 is left". Not seen: a measured line inside a fresh receipt (tests only).
  - Backend 2956 passed, frontend 510 passed, ruff, mypy --strict clean. Four old round-up assertions rewritten. Not committed.
    Still owed: baseline corpus-hash re-record and the full eval run.
+
+97. STOCKING ASKS WHAT WAS BOUGHT; PHOTOGRAPH GROCERIES FROM THE GROCERY PAGE (2026-12-28; uncommitted)
+ - Stocking never rewrote the list line; the problem was a form with no category, expiry or name that defaulted to the recipe's
+   need (3.75 g yeast). The existing form is extended (not replaced) with the pantry's own fields: name, category (or "work it out"),
+   expiry (printed / manufactured + duration / estimate), container size, plus the existing quantity, unit and add-or-replace. All
+   start from the line and can be replaced; 500 g against 3.75 g is never warned about. New ConfirmItem.grocery_line says which
+   line a purchase answers (never written to the pantry), so "dried yeast" can answer the line "yeast".
+ - Rule kept, flagged to the user: a bought line LEAVES the list once stocked (earlier decision, grocery_migrate.py; a plan remembers
+   it via plan.stocked). So "the line still reads 3.75 g" afterwards cannot hold; what holds is that the line is never rewritten and
+   sibling lines are untouched. Changing it to "stays, marked in your pantry" is a rule change, not done.
+ - Photo flow: GroceryCapture (already standalone) is placed on the Grocery page with groceryListId. Review SHOWS which items match
+   list lines (read-only POST /grocery-list/{id}/match) and ASKS "Mark them bought?", nothing ticked. Ticked lines only, and only
+   for items actually written, go through POST /{id}/bought (list line leaves, pantry untouched). Declining leaves the list
+   identical ("Your shopping list was left as it was"); items not on the list just go to the pantry. Two MCP tools added (28 total).
+ - Browser (real vision on test_data photo): 3.75 g yeast stocked as 500 g grain; flake line stocked as 1 jar, 45 g container, spice,
+   printed expiry; photo offered 5 matches unticked; ticking only tomato removed only tomato; declining changed nothing; items off
+   the list added no lines. Seen: vision varies per call; some items failed on unit mismatch (so would not be marked bought).
+   Bulk "Add N bought items" still adds line amounts (left alone).
+ - Backend 2961 passed, frontend 515 passed, ruff, mypy --strict clean. Not committed. Still owed: baseline corpus-hash re-record
+   and the full eval run.
 
 ---------------------------------------------------------------------
 5. WHAT THE RECORDED EVALUATION SCORES DESCRIBE

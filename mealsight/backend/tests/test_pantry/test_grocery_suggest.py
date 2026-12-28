@@ -11,7 +11,13 @@ from mealsight.pantry.amounts import LOW_FULLNESS
 from mealsight.pantry.capture import ConfirmItem, confirm_items
 from mealsight.pantry.grocery import get_grocery_list, save_plan_grocery_list, set_grocery_item_checked
 from mealsight.pantry.grocery_edit import add_grocery_item, remove_grocery_items
-from mealsight.pantry.grocery_suggest import dismiss_suggestions, grocery_suggestions, stock_grocery_items
+from mealsight.pantry.grocery_suggest import (
+    dismiss_suggestions,
+    grocery_suggestions,
+    mark_lines_bought,
+    match_list_lines,
+    stock_grocery_items,
+)
 from mealsight.pantry.models import GroceryListItem, GroceryListSection, GroceryPlanInfo, GroceryQuantity
 from mealsight.pantry.query import get_pantry
 
@@ -394,3 +400,76 @@ async def test_adding_a_stocked_name_back_by_hand_makes_it_an_ordinary_line_agai
 
     assert _names_on(again) == ["leek"]
     assert again.plan is not None and again.plan.stocked == []
+
+
+# ---- what was BOUGHT is not what the line says ----------------------------------------
+
+
+async def test_a_3_75_g_line_can_be_bought_as_a_500_g_bag_under_another_name(pantry_db: Database) -> None:
+    list_id = await _list(pantry_db, _line("yeast", 3.75, "g"), _line("leek", 2))
+
+    saved, result, _skipped = await stock_grocery_items(
+        list_id,
+        [
+            ConfirmItem(
+                name="dried yeast",
+                grocery_line="yeast",
+                quantity=500,
+                unit="g",
+                category="grain",
+                expiry_date="2027-03-01",
+            )
+        ],
+        pantry_db,
+        _SYN,
+    )
+
+    assert result.added_count == 1
+    stored = result.outcomes[0].stored_name  # the pantry's own spelling of what was bought
+    row = next(i for i in await get_pantry(pantry_db=pantry_db, today=TODAY) if i.name == stored)
+    assert (row.quantity, row.unit, row.category, row.expiry_date) == (500, "g", "grain", date(2027, 3, 1))
+    # The line it answered is gone from the list (bought); the other line is exactly as it was.
+    assert [i.name for s in saved.sections for i in s.items] == ["leek"]
+
+
+async def test_stocking_never_rewrites_the_lines_it_does_not_answer(pantry_db: Database) -> None:
+    list_id = await _list(pantry_db, _line("yeast", 3.75, "g"), _line("leek", 2))
+    before = await get_grocery_list(list_id=list_id, pantry_db=pantry_db)
+    assert before is not None
+    leek_before = next(i for s in before.sections for i in s.items if i.name == "leek")
+
+    saved, _r, _s = await stock_grocery_items(
+        list_id, [ConfirmItem(name="yeast", quantity=500, unit="g", category="auto")], pantry_db, _SYN
+    )
+
+    leek_after = next(i for s in saved.sections for i in s.items if i.name == "leek")
+    assert leek_after == leek_before
+
+
+async def test_matching_is_read_only_and_names_the_line(pantry_db: Database) -> None:
+    list_id = await _list(pantry_db, _line("tomato", 2))
+    found = await match_list_lines(list_id, ["Tomatoes", "oats"], pantry_db, _SYN)
+    assert [m["line"] for m in found] == ["tomato", None]
+    after = await get_grocery_list(list_id=list_id, pantry_db=pantry_db)
+    assert after is not None and [i.name for s in after.sections for i in s.items] == ["tomato"]
+
+
+async def test_marking_bought_takes_only_the_named_line_and_never_touches_the_pantry(
+    pantry_db: Database,
+) -> None:
+    list_id = await _list(pantry_db, _line("tomato", 2), _line("leek", 1))
+    pantry_before = [i.name for i in await get_pantry(pantry_db=pantry_db, today=TODAY)]
+
+    saved, bought, missing = await mark_lines_bought(list_id, ["tomato", "oats"], pantry_db, _SYN)
+
+    assert bought == ["tomato"] and missing == ["oats"]
+    assert [i.name for s in saved.sections for i in s.items] == ["leek"]
+    assert saved.plan is not None and "tomato" in saved.plan.stocked  # a plan edit will not bring it back
+    assert [i.name for i in await get_pantry(pantry_db=pantry_db, today=TODAY)] == pantry_before
+
+
+async def test_marking_nothing_bought_changes_nothing(pantry_db: Database) -> None:
+    list_id = await _list(pantry_db, _line("tomato", 2))
+    saved, bought, missing = await mark_lines_bought(list_id, ["oats"], pantry_db, _SYN)
+    assert bought == [] and missing == ["oats"]
+    assert [i.name for s in saved.sections for i in s.items] == ["tomato"]

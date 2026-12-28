@@ -153,8 +153,9 @@ async def stock_grocery_items(
         lines = {i.name: i for i in _all_items(current)}
         todo: list[ConfirmItem] = []
         skipped: list[str] = []
+        line_of_item: dict[str, str] = {}  # the item's own name -> the line it answers
         for item in items:
-            canonical = resolve_canonical(normalize_ingredient(item.name), synonyms)
+            canonical = resolve_canonical(normalize_ingredient(item.grocery_line or item.name), synonyms)
             line = lines.get(canonical)
             if line is None and current.plan is not None and canonical in current.plan.stocked:
                 skipped.append(canonical)  # already added, and its line already gone
@@ -164,9 +165,12 @@ async def stock_grocery_items(
                 skipped.append(line.name)
             else:
                 todo.append(item)
+                line_of_item[item.name] = line.name
         result = await confirm_items(todo, pantry_db=db, synonym_map=synonyms, timezone=timezone)
+        # The lines that were answered: by the line each item was bought for, which is the item's own name
+        # unless the user bought it as something else.
         written = {
-            resolve_canonical(normalize_ingredient(o.name), synonyms)
+            line_of_item.get(o.name, resolve_canonical(normalize_ingredient(o.name), synonyms))
             for o in result.outcomes
             if o.status != "failed"
         }
@@ -176,3 +180,65 @@ async def stock_grocery_items(
             plan = plan.model_copy(update={"stocked": [*dict.fromkeys([*plan.stocked, *sorted(written)])]})
         saved = await _write(db, current, updated, plan)
     return saved, result, skipped
+
+
+async def match_list_lines(
+    list_id: int,
+    names: Sequence[str],
+    pantry_db: Database | None = None,
+    synonym_map: Mapping[str, str] | None = None,
+) -> list[dict[str, str | None]]:
+    """Read only: for each name, the line on this list it matches (by the one canonical name every add path
+    uses), or None. {"name": as given, "line": the line's name or None, "quantity_text": its amount or None}.
+    Used by the photo review on the Grocery page, which asks before it marks anything bought."""
+    db = pantry_db or get_pantry_db()
+    synonyms = synonym_map if synonym_map is not None else await load_synonym_map(get_recipe_db())
+    current = await get_grocery_list(list_id=list_id, pantry_db=db)
+    if current is None:
+        raise PantryEditError("not_found", f"No grocery list {list_id}.", "list_id")
+    lines = {i.name: i for i in _all_items(current)}
+    out: list[dict[str, str | None]] = []
+    for name in names:
+        line = lines.get(resolve_canonical(normalize_ingredient(name), synonyms))
+        out.append(
+            {
+                "name": name,
+                "line": line.name if line else None,
+                "quantity_text": (line.quantity_text if line else None),
+            }
+        )
+    return out
+
+
+async def mark_lines_bought(
+    list_id: int,
+    names: Sequence[str],
+    pantry_db: Database | None = None,
+    synonym_map: Mapping[str, str] | None = None,
+) -> tuple[GroceryList, list[str], list[str]]:
+    """Takes lines off the list as BOUGHT, without touching the pantry (the items are already in it, from a
+    photo). Only ever done at the user's say-so: photographing something never clears a line by itself.
+    Same effect on the list as stocking (the line leaves, a plan remembers it was bought so editing the plan
+    does not bring it back), and nothing else. Returns the list, the lines marked, and the names not on the
+    list."""
+    db = pantry_db or get_pantry_db()
+    synonyms = synonym_map if synonym_map is not None else await load_synonym_map(get_recipe_db())
+    async with list_write_lock():
+        current = await get_grocery_list(list_id=list_id, pantry_db=db)
+        if current is None:
+            raise PantryEditError("not_found", f"No grocery list {list_id}.", "list_id")
+        lines = {i.name for i in _all_items(current)}
+        bought: list[str] = []
+        missing: list[str] = []
+        for name in names:
+            canonical = resolve_canonical(normalize_ingredient(name), synonyms)
+            if canonical in lines and canonical not in bought:
+                bought.append(canonical)
+            elif canonical not in lines:
+                missing.append(name)
+        updated = [line for line in _all_items(current) if line.name not in bought]
+        plan = current.plan
+        if plan is not None and bought:
+            plan = plan.model_copy(update={"stocked": [*dict.fromkeys([*plan.stocked, *sorted(bought)])]})
+        saved = await _write(db, current, updated, plan) if bought else current
+    return saved, bought, missing

@@ -354,6 +354,8 @@ export interface ConfirmItemInput {
   /** The amount in ONE container, from the label, and its unit (any weight or volume unit). */
   package_amount?: number | null
   package_amount_unit?: string | null
+  /** Only when stocking from the list: which line this purchase answers (never written to the pantry). */
+  grocery_line?: string | null
 }
 
 export interface ConfirmOutcome {

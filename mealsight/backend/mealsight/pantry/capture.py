@@ -136,6 +136,10 @@ class ConfirmItem(BaseModel):
     # With it, `quantity` is how many containers (1 when left blank).
     package_amount: float | None = None
     package_amount_unit: str | None = None
+    # Only when stocking from the grocery list: which LINE this purchase answers, when the pantry name
+    # differs (a line "yeast" bought as "dried yeast sachets"). Never written to the pantry. The line keeps
+    # what the recipe needs; what was bought is this item.
+    grocery_line: str | None = None
 
     @field_validator("name", mode="before")
     @classmethod

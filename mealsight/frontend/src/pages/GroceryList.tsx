@@ -26,6 +26,7 @@ import { Stamp } from '@/components/primitives/Stamp'
 import { Ticket } from '@/components/primitives/Ticket'
 import { AddGroceryItemForm } from '@/components/grocery/AddGroceryItemForm'
 import { GroceryItemRow } from '@/components/grocery/GroceryItemRow'
+import { GroceryCapture, type CaptureSummary } from '@/components/pantry/GroceryCapture'
 import { GrocerySuggestions } from '@/components/grocery/GrocerySuggestions'
 import { KeptCard } from '@/components/kept/KeptCard'
 import { CookThis } from '@/components/recommend/result/CookThis'
@@ -66,6 +67,8 @@ export function GroceryList() {
   const [pantry, setPantry] = useState<Map<string, PantryItem>>(new Map())
   const [confirmingStock, setConfirmingStock] = useState(false)
   const [stockMessage, setStockMessage] = useState<string | null>(null)
+  // What a photographed batch did (Grocery page photo capture), shown beside the stock message.
+  const [captureNotice, setCaptureNotice] = useState<CaptureSummary | null>(null)
   const kept = useKept()
   const [keptCooked, setKeptCooked] = useState<CookResponse | null>(null)
   const [keptDropNote, setKeptDropNote] = useState<string | null>(null)
@@ -406,6 +409,27 @@ export function GroceryList() {
             message="Nothing on your grocery list yet. Add what you need above, or a recommendation or meal plan will fill it in."
           />
         </div>
+
+        <div className="mt-6" data-testid="grocery-capture">
+          <GroceryCapture
+            groceryListId={list?.id}
+            onConfirmed={(summary) => {
+              setCaptureNotice(summary)
+              void load()
+              void refreshPantry()
+              void refreshSuggestions()
+              void kept.refresh()
+            }}
+          />
+        </div>
+        {captureNotice && (
+          <div className="mt-4 text-label text-ink-900" role="status" data-testid="capture-notice">
+            <p>{captureNotice.text}</p>
+            {captureNotice.lines.map((line) => (
+              <p key={line}>{line}</p>
+            ))}
+          </div>
+        )}
         {/* Outside the basket: once everything in it has gone to the pantry the basket is gone, and this stays. */}
         {stockMessage && (
           <p className="mt-4 text-label text-ink-900" role="status" data-testid="stock-message">
@@ -501,6 +525,26 @@ export function GroceryList() {
         </p>
       )}
 
+      <div className="mt-6" data-testid="grocery-capture">
+        <GroceryCapture
+          groceryListId={list?.id}
+          onConfirmed={(summary) => {
+            setCaptureNotice(summary)
+            void load()
+            void refreshPantry()
+            void refreshSuggestions()
+            void kept.refresh()
+          }}
+        />
+      </div>
+      {captureNotice && (
+        <div className="mt-4 text-label text-ink-900" role="status" data-testid="capture-notice">
+          <p>{captureNotice.text}</p>
+          {captureNotice.lines.map((line) => (
+            <p key={line}>{line}</p>
+          ))}
+        </div>
+      )}
       {/* Outside the basket: once everything in it has gone to the pantry the basket is gone, and this stays. */}
       {stockMessage && (
         <p className="mt-4 text-label text-ink-900" role="status" data-testid="stock-message">

@@ -11,6 +11,12 @@ import type { ConfirmResult, GroceryScan, ProposedItem } from '@/types/pantry'
 
 const scanGroceries = vi.fn()
 const confirmGroceries = vi.fn()
+const matchGroceryLines = vi.fn()
+const markGroceryBought = vi.fn()
+vi.mock('@/api/grocery', () => ({
+  matchGroceryLines: (...args: unknown[]) => matchGroceryLines(...args) as unknown,
+  markGroceryBought: (...args: unknown[]) => markGroceryBought(...args) as unknown,
+}))
 vi.mock('@/api/pantry', () => ({
   scanGroceries: (...args: unknown[]) => scanGroceries(...args) as unknown,
   confirmGroceries: (...args: unknown[]) => confirmGroceries(...args) as unknown,
@@ -63,6 +69,8 @@ beforeEach(() => {
   sessionStorage.clear()
   scanGroceries.mockReset()
   confirmGroceries.mockReset()
+  matchGroceryLines.mockReset()
+  markGroceryBought.mockReset()
   onConfirmed.mockReset()
 })
 afterEach(() => {
@@ -72,14 +80,14 @@ afterEach(() => {
   container = undefined
 })
 
-function mount(): HTMLElement {
+function mount(groceryListId?: number): HTMLElement {
   container = document.createElement('div')
   document.body.appendChild(container)
   root = createRoot(container)
   act(() =>
     root?.render(
       <MemoryRouter>
-        <GroceryCapture onConfirmed={onConfirmed} />
+        <GroceryCapture onConfirmed={onConfirmed} groceryListId={groceryListId} />
       </MemoryRouter>,
     ),
   )
@@ -291,5 +299,98 @@ describe('the grocery capture flow', () => {
     await act(async () => button(/^Add 1 item to pantry$/).click())
     expect(text()).toContain('These groceries were already added.')
     expect(container?.querySelectorAll('[aria-label^="Name for"]')).toHaveLength(1)
+  })
+})
+
+describe('photographing groceries from the Grocery page', () => {
+  const settled = (): ConfirmResult => ({
+    outcomes: [
+      { name: 'tomato', stored_name: 'tomato', status: 'added', quantity_after: 2, error: null },
+      { name: 'oats', stored_name: 'oats', status: 'added', quantity_after: 1, error: null },
+    ],
+    added_count: 2,
+    increased_count: 0,
+    replaced_count: 0,
+    failed_count: 0,
+  })
+  const flush = async (): Promise<void> => {
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 400))
+    })
+  }
+  const matched = (): void => {
+    matchGroceryLines.mockResolvedValue([
+      { name: 'tomato', line: 'tomato', quantity_text: '2 tomatoes' },
+      { name: 'oats', line: null, quantity_text: null },
+    ])
+  }
+
+  it('offers the lines an item matches and ticks none of them', async () => {
+    matched()
+    mount(9)
+    await readPhoto(scanOf([found('tomato'), found('oats')]))
+    await flush()
+
+    const block = container?.querySelector('[data-testid="mark-bought"]')
+    expect(block?.textContent).toContain('One item is also on your shopping list')
+    expect(block?.textContent).toContain('Mark tomato bought (the list has 2 tomatoes)')
+    expect(block?.textContent).not.toContain('oats') // not on the list: nothing to ask
+    const box = container?.querySelector(
+      'input[aria-label="Mark tomato bought"]',
+    ) as HTMLInputElement
+    expect(box.checked).toBe(false)
+    expect(matchGroceryLines).toHaveBeenCalledWith(9, ['tomato', 'oats'])
+  })
+
+  it('declining leaves the list untouched, and every item still goes to the pantry', async () => {
+    matched()
+    confirmGroceries.mockResolvedValueOnce(settled())
+    mount(9)
+    await readPhoto(scanOf([found('tomato'), found('oats')]))
+    await flush()
+    await act(async () => button(/^Add \d+ items? to pantry$/).click())
+
+    expect(confirmGroceries).toHaveBeenCalledTimes(1)
+    expect(markGroceryBought).not.toHaveBeenCalled()
+    const summary = onConfirmed.mock.calls[0]?.[0] as { lines: string[] }
+    expect(summary.lines).toContain('Your shopping list was left as it was.')
+  })
+
+  it('marks a line bought only when it is ticked, and only the ticked one', async () => {
+    matched()
+    confirmGroceries.mockResolvedValueOnce(settled())
+    markGroceryBought.mockResolvedValueOnce({ list: {}, bought: ['tomato'], not_on_list: [] })
+    mount(9)
+    await readPhoto(scanOf([found('tomato'), found('oats')]))
+    await flush()
+    await act(async () =>
+      (container?.querySelector('input[aria-label="Mark tomato bought"]') as HTMLElement).click(),
+    )
+    await act(async () => button(/^Add \d+ items? to pantry$/).click())
+
+    expect(markGroceryBought).toHaveBeenCalledWith(9, ['tomato'])
+    const summary = onConfirmed.mock.calls[0]?.[0] as { lines: string[] }
+    expect(summary.lines.join(' ')).toContain('Marked bought on your shopping list: tomato.')
+  })
+
+  it('an item that is not on the list goes to the pantry and asks nothing', async () => {
+    matchGroceryLines.mockResolvedValue([{ name: 'oats', line: null, quantity_text: null }])
+    confirmGroceries.mockResolvedValueOnce({ ...settled(), outcomes: [settled().outcomes[1]!] })
+    mount(9)
+    await readPhoto(scanOf([found('oats')]))
+    await flush()
+
+    expect(container?.querySelector('[data-testid="mark-bought"]')).toBeNull()
+    await act(async () => button(/^Add \d+ items? to pantry$/).click())
+    expect(markGroceryBought).not.toHaveBeenCalled()
+    expect(confirmGroceries).toHaveBeenCalledTimes(1)
+  })
+
+  it('asks nothing of the list on the Pantry page (no list in play)', async () => {
+    mount()
+    await readPhoto(scanOf([found('tomato')]))
+    await flush()
+    expect(matchGroceryLines).not.toHaveBeenCalled()
+    expect(container?.querySelector('[data-testid="mark-bought"]')).toBeNull()
   })
 })

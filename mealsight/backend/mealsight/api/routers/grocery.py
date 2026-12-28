@@ -179,6 +179,29 @@ async def dismiss_suggestions(body: DismissBody, manager: MCPManagerDep) -> dict
     return unwrap_mcp_result(result)
 
 
+class NamesBody(BaseModel):
+    names: list[str] = Field(min_length=1, max_length=50)
+
+
+@router.post("/{list_id}/match")
+async def match_lines(list_id: int, body: NamesBody, manager: MCPManagerDep) -> dict[str, Any]:
+    """Read only: which lines of this list each name matches. Nothing is changed."""
+    result = await manager.call_tool(
+        "pantry_manager", "match_grocery_lines", {"list_id": list_id, "names": body.names}
+    )
+    return unwrap_mcp_result(result)
+
+
+@router.post("/{list_id}/bought")
+async def mark_bought(list_id: int, body: NamesBody, manager: MCPManagerDep) -> dict[str, Any]:
+    """Takes these lines off the list as bought, without touching the pantry. Only ever called when the user
+    said so: photographing groceries never does it on its own."""
+    result = await manager.call_tool(
+        "pantry_manager", "mark_grocery_bought", {"list_id": list_id, "names": body.names}
+    )
+    return unwrap_mcp_result(result)
+
+
 class StockBody(BaseModel):
     items: list[ConfirmItem] = Field(min_length=1, max_length=50)
     timezone: str | None = None

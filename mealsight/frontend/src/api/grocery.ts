@@ -126,6 +126,33 @@ export interface StockResult {
   skipped: string[]
 }
 
+/** One name checked against the list: the line it matches (the name as the list holds it) or null. */
+export interface LineMatch {
+  name: string
+  line: string | null
+  quantity_text: string | null
+}
+
+/** POST /api/grocery-list/{id}/match: read only. Which lines of the list these names match. */
+export async function matchGroceryLines(listId: number, names: string[]): Promise<LineMatch[]> {
+  const result = await apiRequest<{ matches: LineMatch[] }>(`/api/grocery-list/${listId}/match`, {
+    method: 'POST',
+    body: { names },
+  })
+  return result.matches
+}
+
+/**
+ * POST /api/grocery-list/{id}/bought: takes lines off the list as bought, without touching the pantry. Only ever
+ * sent when the user said so; photographing groceries never does it by itself.
+ */
+export async function markGroceryBought(
+  listId: number,
+  names: string[],
+): Promise<{ list: GroceryList; bought: string[]; not_on_list: string[] }> {
+  return apiRequest(`/api/grocery-list/${listId}/bought`, { method: 'POST', body: { names } })
+}
+
 /** POST /api/grocery-list/{id}/stock: adds bought lines to the pantry (the one pantry add path). */
 export async function stockGroceryItems(
   listId: number,

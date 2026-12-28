@@ -561,7 +561,14 @@ describe('adding what was bought to the pantry', () => {
 
     expect(stockGroceryItems.mock.calls[0]?.[0]).toBe(9)
     expect(stockGroceryItems.mock.calls[0]?.[1]).toEqual([
-      { name: 'pear', quantity: 3, unit: 'bag', category: 'auto', mode: 'add' },
+      {
+        name: 'pear',
+        grocery_line: 'pear',
+        quantity: 3,
+        unit: 'bag',
+        category: PANTRY_RICE.category,
+        mode: 'add',
+      },
     ])
     expect(page.textContent).toContain('in your pantry')
   })

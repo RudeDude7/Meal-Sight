@@ -57,6 +57,8 @@ from mealsight.pantry.grocery_kept import get_kept as _get_kept
 from mealsight.pantry.grocery_kept import keep_recommendation as _keep_recommendation
 from mealsight.pantry.grocery_suggest import dismiss_suggestions as _dismiss_suggestions
 from mealsight.pantry.grocery_suggest import grocery_suggestions as _grocery_suggestions
+from mealsight.pantry.grocery_suggest import mark_lines_bought as _mark_lines_bought
+from mealsight.pantry.grocery_suggest import match_list_lines as _match_list_lines
 from mealsight.pantry.grocery_suggest import stock_grocery_items as _stock_grocery_items
 from mealsight.pantry.models import (
     FreshnessFilter,
@@ -529,6 +531,34 @@ async def stock_grocery_items(
         return _grocery_edit_error(exc)
     except Exception:
         logger.error("stock_grocery_items_failed", exc_info=True, list_id=list_id)
+        return internal_error()
+
+
+@mcp.tool
+async def match_grocery_lines(list_id: int, names: list[str]) -> dict[str, Any]:
+    """Read only: which lines of this grocery list each name matches (the name as the pantry would store it).
+    Returns {"matches": [{"name", "line", "quantity_text"}, ...]}; line is null when nothing on the list
+    matches."""
+    try:
+        return {"matches": await _match_list_lines(list_id, names, pantry_db=get_pantry_db())}
+    except PantryEditError as exc:
+        return _grocery_edit_error(exc)
+    except Exception:
+        logger.error("match_grocery_lines_failed", exc_info=True, list_id=list_id)
+        return internal_error()
+
+
+@mcp.tool
+async def mark_grocery_bought(list_id: int, names: list[str]) -> dict[str, Any]:
+    """Takes these lines off the list as bought, WITHOUT adding anything to the pantry (the items are already
+    there). Only at the user's say-so. Returns {"list", "bought", "not_on_list"}."""
+    try:
+        saved, bought, missing = await _mark_lines_bought(list_id, names, pantry_db=get_pantry_db())
+        return {"list": grocery_list_to_dict(saved), "bought": bought, "not_on_list": missing}
+    except PantryEditError as exc:
+        return _grocery_edit_error(exc)
+    except Exception:
+        logger.error("mark_grocery_bought_failed", exc_info=True, list_id=list_id)
         return internal_error()
 
 

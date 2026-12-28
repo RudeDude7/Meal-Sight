@@ -2,12 +2,14 @@ import { isObject, readJson, removeKey, writeJson } from '@/lib/persist'
 import { useEffect, useState } from 'react'
 
 import { ApiError } from '@/api/client'
+import { matchGroceryLines, markGroceryBought, type LineMatch } from '@/api/grocery'
 import { confirmGroceries, scanGroceries } from '@/api/pantry'
 import { PageLoading } from '@/components/common/PageLoading'
 import { CaptureItemForm } from '@/components/pantry/CaptureItemForm'
 import { PhotoInput } from '@/components/recommend/PhotoInput'
 import { Button } from '@/components/primitives/Button'
 import { Ticket } from '@/components/primitives/Ticket'
+import { Well } from '@/components/primitives/Well'
 import {
   applyOutcomes,
   blankForm,
@@ -29,6 +31,11 @@ export interface CaptureSummary {
 interface GroceryCaptureProps {
   /** Called after every confirmation that wrote something, so the page can show what happened and reload. */
   onConfirmed: (summary: CaptureSummary) => void
+  /**
+   * Set on the Grocery page: the shopping list the photographed items may also match. The review then SHOWS which
+   * items match a line and ASKS whether to mark those lines bought. Nothing on the list changes unless ticked.
+   */
+  groceryListId?: number
 }
 
 type Stage = 'closed' | 'photo' | 'reading' | 'review'
@@ -62,7 +69,7 @@ const items = (n: number): string => `${n} ${n === 1 ? 'item' : 'items'}`
  * which suits "what can I cook right now"; vision is wrong about half the time, so after a shopping trip this
  * asks first. Items are photographed best one at a time, and the page says so without nagging.
  */
-export function GroceryCapture({ onConfirmed }: GroceryCaptureProps) {
+export function GroceryCapture({ onConfirmed, groceryListId }: GroceryCaptureProps) {
   // What vision proposed is kept while it is being reviewed (this tab), so leaving the page mid-review does not
   // cost another photo read. The photo itself is not kept. The server may have forgotten the scan by the time the
   // user returns; confirming then says so, and nothing is added.
@@ -75,6 +82,36 @@ export function GroceryCapture({ onConfirmed }: GroceryCaptureProps) {
   const [error, setError] = useState<string | null>(null)
   const [banner, setBanner] = useState<string | null>(kept?.banner ?? null)
   const [confirming, setConfirming] = useState(false)
+  // Photographed items that also match a line of the shopping list (Grocery page only), and the lines the user has
+  // chosen to mark bought. Nothing is ticked for them: a photo never clears a line by itself.
+  const [matches, setMatches] = useState<LineMatch[]>([])
+  const [tickedLines, setTickedLines] = useState<string[]>([])
+  const nameKey = forms
+    .map((f) => f.name.trim())
+    .filter(Boolean)
+    .join('\n')
+
+  useEffect(() => {
+    if (groceryListId === undefined || stage !== 'review' || nameKey === '') {
+      setMatches([])
+      return
+    }
+    let live = true
+    const timer = setTimeout(() => {
+      matchGroceryLines(groceryListId, nameKey.split('\n'))
+        .then((found) => {
+          if (!live) return
+          const onList = found.filter((m) => m.line !== null)
+          setMatches(onList)
+          setTickedLines((current) => current.filter((l) => onList.some((m) => m.line === l)))
+        })
+        .catch(() => live && setMatches([]))
+    }, 300)
+    return () => {
+      live = false
+      clearTimeout(timer)
+    }
+  }, [groceryListId, stage, nameKey])
 
   useEffect(() => {
     if (stage === 'review' && !confirming && scanId !== null)
@@ -134,6 +171,37 @@ export function GroceryCapture({ onConfirmed }: GroceryCaptureProps) {
     try {
       const result = await confirmGroceries(scanId, forms.map(toConfirmItem))
       const summary = describeConfirm(result)
+      // The user's answer to "mark these bought?", applied only to items that really went into the pantry. A line
+      // nobody ticked is left exactly as it was.
+      if (groceryListId !== undefined && matches.length > 0) {
+        const written = new Set(
+          forms.flatMap((form, index) =>
+            result.outcomes[index]?.status !== 'failed' ? [form.name.trim().toLowerCase()] : [],
+          ),
+        )
+        const lines = matches
+          .filter(
+            (m) =>
+              m.line !== null && tickedLines.includes(m.line) && written.has(m.name.toLowerCase()),
+          )
+          .map((m) => m.line as string)
+        if (lines.length > 0) {
+          try {
+            const marked = await markGroceryBought(groceryListId, lines)
+            summary.lines = [
+              ...summary.lines,
+              `Marked bought on your shopping list: ${marked.bought.join(', ')}.`,
+            ]
+          } catch {
+            summary.lines = [
+              ...summary.lines,
+              'The items are in your pantry, but your shopping list could not be updated. It is as it was.',
+            ]
+          }
+        } else {
+          summary.lines = [...summary.lines, 'Your shopping list was left as it was.']
+        }
+      }
       const remaining = applyOutcomes(forms, result.outcomes)
       onConfirmed({ tone: result.failed_count > 0 ? 'negative' : 'info', ...summary })
       if (remaining.length === 0) {
@@ -251,6 +319,40 @@ export function GroceryCapture({ onConfirmed }: GroceryCaptureProps) {
         </p>
       )}
       {banner && <p className="mt-3 text-label text-signal-negative">{banner}</p>}
+
+      {groceryListId !== undefined && matches.length > 0 && (
+        <div className="mt-4" data-testid="mark-bought">
+          <Well className="flex flex-col gap-2 p-4">
+            <p className="text-body-lg text-ink-900">
+              {matches.length === 1 ? 'One item is' : `${matches.length} items are`} also on your
+              shopping list. Mark {matches.length === 1 ? 'it' : 'them'} bought?
+            </p>
+            <p className="text-label text-ink-600">
+              Nothing on the list changes unless you tick it. Items that are not on the list just go
+              to the pantry.
+            </p>
+            {matches.map((m) => (
+              <label key={m.line} className="flex items-center gap-2 text-label text-ink-900">
+                <input
+                  type="checkbox"
+                  checked={m.line !== null && tickedLines.includes(m.line)}
+                  onChange={(event) =>
+                    setTickedLines((current) =>
+                      event.target.checked && m.line !== null
+                        ? [...current, m.line]
+                        : current.filter((l) => l !== m.line),
+                    )
+                  }
+                  disabled={confirming}
+                  aria-label={`Mark ${m.line} bought`}
+                />
+                {`Mark ${m.line} bought`}
+                {m.quantity_text ? ` (the list has ${m.quantity_text})` : ''}
+              </label>
+            ))}
+          </Well>
+        </div>
+      )}
 
       {count >= 5 && <div className="mt-4">{actionBar}</div>}
       <div className="mt-4 flex flex-col gap-3">

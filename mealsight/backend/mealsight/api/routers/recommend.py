@@ -78,6 +78,7 @@ _RESULT_FIELDS = (
     "waste_candidates",
     "pantry_update",
     "service_notices",
+    "request_notes",
 )
 
 

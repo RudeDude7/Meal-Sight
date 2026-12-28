@@ -63,6 +63,9 @@ class UserProfile(BaseModel):
     # data, so it lives here and never in recipes.db (the reference corpus).
     recipe_ratings: dict[str, float] = Field(default_factory=dict)
     recipe_rating_data_points: dict[str, int] = Field(default_factory=dict)
+    # The fields someone actually saved (a stored row, or set by the browser for this request). Everything
+    # else above is a factory default: usable to size and rank, never to be presented as theirs.
+    stored_fields: list[str] = Field(default_factory=list)
 
 
 class MealRecord(BaseModel):

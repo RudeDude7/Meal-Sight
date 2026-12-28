@@ -30,6 +30,11 @@ NODE_NAME = "merge"
 
 
 def _conflict_message(conflict: Any) -> str:
+    if getattr(conflict, "kind", "modality") == "restriction":
+        return (
+            f"[{NODE_NAME}] You asked for {conflict.requested!r}, but your {conflict.blocked_by} "
+            "restriction rules it out; nothing containing it will be considered."
+        )
     field_label = conflict.field.replace("_", " ")
     return (
         f"[{NODE_NAME}] Heads up — {field_label}: you said {conflict.audio_value!r} out loud but "

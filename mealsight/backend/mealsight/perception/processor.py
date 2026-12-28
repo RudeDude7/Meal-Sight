@@ -360,6 +360,26 @@ def _postprocess_constraints(
     return canonical_avoid_ingredients, normalized_dietary_restrictions, additional_context
 
 
+def _wanted_foods(raw: RawExtractedConstraints) -> list[str]:
+    """What the speaker wants to eat. The model's own free-text leftover (additional_context) is kept here as
+    well: a request the model could not file under any field used to end in a log line and nothing else, so
+    the pipeline never heard it. Kept whole, it can still be named on the result when it is not met."""
+    wanted = [w.strip() for w in raw.wanted_foods if w and w.strip()]
+    leftover = (raw.additional_context or "").strip()
+    if leftover and not any(leftover.lower() == w.lower() for w in wanted):
+        wanted.append(leftover)
+    return wanted
+
+
+def _use_up(raw: RawExtractedConstraints, synonym_map: Mapping[str, str]) -> list[str]:
+    names: list[str] = []
+    for name in raw.use_up:
+        canonical = resolve_canonical(normalize_ingredient(name), synonym_map)
+        if canonical and canonical not in names:
+            names.append(canonical)
+    return names
+
+
 def _canonical_on_hand(raw: RawExtractedConstraints, synonym_map: Mapping[str, str]) -> list[str]:
     """Ingredients the speaker said they have, canonicalized the same way
     avoid_ingredients are, de-duplicated, order kept."""
@@ -483,6 +503,8 @@ async def analyze_voice_memo(
         occasion=raw.occasion,
         additional_context=additional_context,
         ingredients_on_hand=_canonical_on_hand(raw, synonym_map),
+        wanted_foods=_wanted_foods(raw),
+        use_up=_use_up(raw, synonym_map),
     )
 
 
@@ -575,4 +597,6 @@ async def analyze_text_input(
         occasion=raw.occasion,
         additional_context=additional_context,
         ingredients_on_hand=_canonical_on_hand(raw, synonym_map),
+        wanted_foods=_wanted_foods(raw),
+        use_up=_use_up(raw, synonym_map),
     )

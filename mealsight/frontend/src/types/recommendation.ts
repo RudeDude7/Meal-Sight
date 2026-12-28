@@ -110,6 +110,15 @@ export interface ProcessingTraceEntry {
  * client has one obvious place to read it from before calling
  * POST /api/cook.
  */
+/** One place the request could not be taken as stated (perception/models.py DetectedConflict). */
+export interface DetectedConflict {
+  field: string
+  kind: 'modality' | 'restriction'
+  reason: string
+  requested?: string | null
+  blocked_by?: string | null
+}
+
 /**
  * What the system understood from the request after merging every input with the saved profile
  * (mealsight.perception.models.UnifiedMealRequest, serialized). Lets a viewer or a debugger see the constraints a
@@ -130,6 +139,9 @@ export interface UnifiedRequest {
   protein_preference_is_default: boolean
   occasion: string | null
   modalities_received: string[]
+  wanted_foods?: string[]
+  use_up?: string[]
+  conflicts_detected?: DetectedConflict[]
 }
 
 /**
@@ -147,6 +159,8 @@ export interface PantryUpdateSummary {
 export interface RecommendationResult {
   /** Services the run could do without but could not reach (history, habits): said to the user, not hidden. */
   service_notices?: string[]
+  /** What the user asked for that did not get through as asked, one sentence each (request_audit.py). */
+  request_notes?: string[]
   /** Set when nothing the user sent could be used: the reason, in place of any recommendation. */
   refusal?: string
   pantry_update?: PantryUpdateSummary | null

@@ -155,6 +155,38 @@ def _build_available_ingredients(
     return available, freshness_alerts, dietary_restrictions
 
 
+def _restriction_conflicts(
+    wanted_foods: list[str], protein_preference: str | None, dietary_restrictions: list[str]
+) -> list[DetectedConflict]:
+    """What the user asked for that their own restrictions rule out. The restriction always wins (search
+    excludes it either way); this only makes sure the request is not refused in silence. Free text a model
+    could not file ("wants eggs and a splash of wine") is checked as a whole phrase: a restriction's terms
+    are found inside it."""
+    # Local import: matching.diet imports perception.dietary, whose package imports this module.
+    from mealsight.matching.diet import ingredient_violations
+
+    asked = [*wanted_foods]
+    if protein_preference and protein_preference not in asked:
+        asked.append(protein_preference)
+    found: list[DetectedConflict] = []
+    for request in asked:
+        blocked: list[tuple[str, str]] = []
+        for restriction in dietary_restrictions:
+            for hit in ingredient_violations(restriction, [request])[:1]:
+                blocked.append((hit.split(" (")[0], restriction))
+        if blocked:
+            found.append(
+                DetectedConflict(
+                    field="wanted_food",
+                    kind="restriction",
+                    requested=request,
+                    blocked_by=" and ".join(dict.fromkeys(r for _, r in blocked)),
+                    reason="; ".join(f"{term} is not {restriction}" for term, restriction in blocked),
+                )
+            )
+    return found
+
+
 def _union_preserving_order(*lists: list[str]) -> list[str]:
     merged: list[str] = []
     for values in lists:
@@ -278,12 +310,18 @@ def merge_perceptions(
         conflicts,
     )
 
+    saved = set(user_profile.stored_fields) if user_profile is not None else set()
+    servings_is_default = servings_from_profile = False
     if servings is None and user_profile is not None:
         servings = user_profile.household_size
+        servings_from_profile = "household_size" in saved
+        servings_is_default = not servings_from_profile
     max_cook_time_is_default = False
+    max_cook_time_is_factory_default = False
     if max_cook_time_minutes is None and user_profile is not None:
         max_cook_time_minutes = user_profile.preferred_cook_time_minutes
         max_cook_time_is_default = True
+        max_cook_time_is_factory_default = "preferred_cook_time_minutes" not in saved
 
     cuisine_preference = _merge_text_preferred_string(
         "cuisine_preference",
@@ -312,12 +350,23 @@ def merge_perceptions(
         conflicts,
     )
 
+    wanted_foods = _union_preserving_order(
+        audio.wanted_foods if audio else [], text.wanted_foods if text else []
+    )
+    use_up = _union_preserving_order(audio.use_up if audio else [], text.use_up if text else [])
+    conflicts.extend(_restriction_conflicts(wanted_foods, protein_preference, dietary_restrictions))
+
     return UnifiedMealRequest(
+        wanted_foods=wanted_foods,
+        use_up=use_up,
         available_ingredients=available_ingredients,
         freshness_alerts=freshness_alerts,
         servings=servings,
         max_cook_time_minutes=max_cook_time_minutes,
         max_cook_time_is_default=max_cook_time_is_default,
+        max_cook_time_is_factory_default=max_cook_time_is_factory_default,
+        servings_is_default=servings_is_default,
+        servings_from_profile=servings_from_profile,
         protein_preference_is_default=protein_preference_is_default,
         restrictions_from_profile=[r for r in saved_restrictions if r in dietary_restrictions],
         dietary_restrictions=dietary_restrictions,

@@ -483,6 +483,7 @@ async def match_rank(state: MealSightState, runtime: Runtime[AgentContext]) -> d
             repetition_score = float(rep_data.get("repetition_score", 0.0))
             entry["repetition_score"] = repetition_score
             entry["repetition_recommendation"] = rep_data.get("recommendation")
+            entry["repetition_reason"] = rep_data.get("reason")
             entry["composite_score"] = _composite_score(
                 entry["match_score"],
                 entry["freshness_bonus"],

@@ -75,6 +75,7 @@ async def get_user_profile(user_db: Database | None = None) -> UserProfile:
     recipe_ratings, recipe_rating_data_points = await _read_recipe_ratings(user_db)
     return UserProfile(
         **values,
+        stored_fields=sorted(stored),
         cuisine_preferences=cuisine_preferences,
         cuisine_preference_data_points=cuisine_preference_data_points,
         recipe_ratings=recipe_ratings,

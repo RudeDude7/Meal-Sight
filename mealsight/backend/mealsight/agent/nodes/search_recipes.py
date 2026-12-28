@@ -232,6 +232,7 @@ async def search_recipes(state: MealSightState, runtime: Runtime[AgentContext]) 
     pantry_ingredients = _pantry_ingredient_names(state)
 
     messages: list[str] = []
+    relaxed_to: int | None = None
 
     try:
         results, total_matched = await _search(
@@ -268,6 +269,7 @@ async def search_recipes(state: MealSightState, runtime: Runtime[AgentContext]) 
                 f"{raised} minutes and trying again."
             )
             max_cook_time = raised
+            relaxed_to = raised
             results, total_matched = await _search(
                 runtime, dietary_filters, max_cook_time, cuisine, meal_type, pantry_ingredients
             )
@@ -339,6 +341,7 @@ async def search_recipes(state: MealSightState, runtime: Runtime[AgentContext]) 
                 "total_matched": total_matched,
                 "search_exhausted": False,
                 "stream_messages": messages,
+                **({"cook_time_relaxed_to": relaxed_to} if relaxed_to is not None else {}),
             }
 
         kept = ", ".join(dietary_filters) if dietary_filters else "(none)"

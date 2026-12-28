@@ -164,9 +164,10 @@ def _format_constraints(unified: Any) -> str:
         parts.append(f"dietary restrictions (hard): {', '.join(unified.dietary_restrictions)}")
     if unified.stated_max_cook_time_minutes:
         parts.append(f"max cook time: {unified.stated_max_cook_time_minutes} minutes")
-    elif unified.max_cook_time_minutes:
+    elif unified.max_cook_time_minutes and not getattr(unified, "max_cook_time_is_factory_default", False):
         parts.append(
-            f"usual cook time: about {unified.max_cook_time_minutes} minutes (a default, not a limit)"
+            f"saved cook-time preference: about {unified.max_cook_time_minutes} minutes "
+            "(a preference, not a limit)"
         )
     if unified.cuisine_preference:
         parts.append(f"cuisine preference: {unified.cuisine_preference}")
@@ -180,6 +181,10 @@ def _format_constraints(unified: Any) -> str:
         parts.append(f"mood/preference: {unified.mood_or_preference}")
     if unified.occasion:
         parts.append(f"occasion: {unified.occasion}")
+    if getattr(unified, "wanted_foods", None):
+        parts.append(f"asked to eat: {'; '.join(unified.wanted_foods)} (only if it fits the restrictions)")
+    if getattr(unified, "use_up", None):
+        parts.append(f"asked to use up: {', '.join(unified.use_up)}")
     return "\n".join(f"- {p}" for p in parts if p) or "(none stated)"
 
 
@@ -451,6 +456,7 @@ def _build_reasoning(recipe: dict[str, Any], state: MealSightState, summary: str
             context_signals=state.get("context_signals") or {},
             candidates=state.get("matched_recipes") or [],
             pantry_names=usable_pantry_names(state.get("pantry_items") or []),
+            cook_time_relaxed_to=state.get("cook_time_relaxed_to"),
         ),
         "overall_summary": summary,
     }
@@ -602,7 +608,18 @@ def _top_cookable(candidates: list[dict[str, Any]]) -> dict[str, Any] | None:
     return None
 
 
-def _no_cookable_explanation(candidates: list[dict[str, Any]]) -> dict[str, Any]:
+def _relaxable(unified: Any) -> str:
+    """Only the constraints the user actually set, so the advice never tells them to relax something they
+    did not ask for."""
+    named = []
+    if getattr(unified, "stated_max_cook_time_minutes", None):
+        named.append("cook-time limit")
+    if getattr(unified, "cuisine_preference", None):
+        named.append("cuisine preference")
+    return " or ".join(named)
+
+
+def _no_cookable_explanation(candidates: list[dict[str, Any]], unified: Any = None) -> dict[str, Any]:
     closest = candidates[0]
     missing = closest.get("missing_items") or []
     missing_names = [str(m.get("name")) if isinstance(m, dict) else str(m) for m in missing]
@@ -612,8 +629,12 @@ def _no_cookable_explanation(candidates: list[dict[str, Any]]) -> dict[str, Any]
         "explanation": (
             "None of the top candidates are actually cookable with what's on hand right now. "
             f"The closest is {closest.get('name')}, but it needs {shopping_list}. "
-            "Buy those, or relax the cook-time/cuisine constraints to find something closer to what you "
-            "already have."
+            "Buy those"
+            + (
+                f", or relax your {relaxable} to find something closer to what you already have."
+                if (relaxable := _relaxable(unified))
+                else "."
+            )
         ),
     }
 
@@ -636,12 +657,17 @@ def _no_candidates_explanation(state: MealSightState) -> dict[str, Any]:
                 f"list{kept}: {'; '.join(excluded[:3])}.{note}"
             ),
         }
+    relaxable = _relaxable(unified)
     return {
         "available": False,
         "explanation": (
-            "No recipes matched even after relaxing cuisine, cook time, and meal type"
-            f"{kept}. Consider relaxing the cook-time limit further or adjusting dietary "
-            "restrictions if flexible."
+            "No recipes matched even after relaxing everything that could be relaxed"
+            f"{kept}."
+            + (
+                f" Consider relaxing your {relaxable} or adjusting dietary restrictions if flexible."
+                if relaxable
+                else " Consider adjusting dietary restrictions if flexible."
+            )
         ),
     }
 
@@ -675,7 +701,7 @@ async def reason(state: MealSightState, runtime: Runtime[AgentContext]) -> dict[
         }
 
     if not any(c.get("can_cook") for c in candidates):
-        explanation = _no_cookable_explanation(candidates)
+        explanation = _no_cookable_explanation(candidates, unified)
         logger.info("node_finished", node=NODE_NAME, available=False, reason="no_cookable_candidate")
         _emit_recommendation(stream, recipe_id=None, summary=explanation["explanation"], available=False)
         return {

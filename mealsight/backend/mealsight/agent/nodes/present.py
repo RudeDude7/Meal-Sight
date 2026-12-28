@@ -46,6 +46,7 @@ from typing import Any
 from langgraph.runtime import Runtime
 
 from mealsight.agent.context import AgentContext
+from mealsight.agent.request_audit import request_notes
 from mealsight.agent.state import MealSightState
 from mealsight.providers import get_audio_provider, get_text_provider
 from mealsight.utils.logging import get_logger
@@ -251,4 +252,8 @@ async def present(state: MealSightState, runtime: Runtime[AgentContext]) -> dict
 
     await _record_interaction(state, runtime, final_response=state.get("final_response"))
 
-    return {"processing_trace": [trace], "stream_messages": [completion_message]}
+    return {
+        "processing_trace": [trace],
+        "request_notes": await request_notes(state),
+        "stream_messages": [completion_message],
+    }

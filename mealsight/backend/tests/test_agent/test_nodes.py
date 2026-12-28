@@ -1514,7 +1514,9 @@ async def test_variety_and_taste_are_rendered_from_data_with_no_model_prose(
         "top_recommendation"
     ]["reasoning"]
 
-    assert with_data["variety_reasoning"]["reasoning"].startswith("Recent meals: Pasta.")
+    assert with_data["variety_reasoning"]["reasoning"].startswith(
+        "Meals in the last 7 days, the window the repetition check uses: Pasta."
+    )
     assert with_data["taste_reasoning"]["reasoning"] == (
         "Cuisine preference scores on file: mexican 0.7. This recipe is Turkish, which has no score on file."
     )

@@ -129,4 +129,8 @@ def apply_client_profile(base: UserProfile | None, client: ClientProfile) -> Use
         updates["preferred_cook_time_minutes"] = client.preferred_cook_time_minutes
     if client.protein_preference is not None:
         updates["protein_preference"] = client.protein_preference
+    set_here = [
+        k for k in ("household_size", "preferred_cook_time_minutes", "protein_preference") if k in updates
+    ]
+    updates["stored_fields"] = sorted({*base.stored_fields, *set_here})
     return base.model_copy(update=updates)

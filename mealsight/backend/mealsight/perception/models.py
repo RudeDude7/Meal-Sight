@@ -134,6 +134,11 @@ class RawExtractedConstraints(BaseModel):
     # Distinct from protein_preference / wanted ingredients, which are what
     # they WANT and say nothing about what is on hand.
     ingredients_on_hand: list[str] = []
+    # What the speaker WANTS to eat: a dish ("pierogi", "baked pasta"), an ingredient ("with almonds"), or a
+    # food the speaker named. A request that has no other field must still land somewhere the pipeline reads.
+    wanted_foods: list[str] = []
+    # Foods they have and want finished ("use up the milk"): a priority, not just possession.
+    use_up: list[str] = []
     occasion: str | None = None
     additional_context: str | None = None
 
@@ -169,6 +174,8 @@ class AudioPerception(BaseModel):
     occasion: str | None
     additional_context: str | None
     ingredients_on_hand: list[str] = []
+    wanted_foods: list[str] = []
+    use_up: list[str] = []
     failure: PerceptionFailure | None = None
 
 
@@ -193,6 +200,8 @@ class TextPerception(BaseModel):
     occasion: str | None
     additional_context: str | None
     ingredients_on_hand: list[str] = []
+    wanted_foods: list[str] = []
+    use_up: list[str] = []
     failure: PerceptionFailure | None = None
 
 
@@ -238,20 +247,25 @@ class FreshnessAlert(BaseModel):
 
 
 class DetectedConflict(BaseModel):
-    """One field where audio and text disagreed and merge_perceptions
-    had to pick one value — always recorded, regardless of which rule
-    resolved it (more-restrictive-wins for orderable numeric fields,
-    prefer-text for non-orderable string fields), so an agent can
-    surface the disagreement to the user rather than silently acting on
-    one modality's request over the other's."""
+    """One place the request could not be taken as stated, always recorded so the page can say so.
+
+    kind "modality": audio and text disagreed on one field and merge_perceptions picked one value
+    (more-restrictive-wins for orderable numeric fields, prefer-text for the rest). audio_value, text_value
+    and chosen_value are what was said and what was kept.
+    kind "restriction": the user asked for something their own dietary restrictions rule out (bacon on a
+    halal profile). requested is the food asked for, blocked_by the restriction that rules it out; the
+    restriction wins, the request is not met."""
 
     model_config = ConfigDict(frozen=True)
 
     field: str
-    audio_value: int | str
-    text_value: int | str
-    chosen_value: int | str
+    audio_value: int | str | None = None
+    text_value: int | str | None = None
+    chosen_value: int | str | None = None
     reason: str
+    kind: Literal["modality", "restriction"] = "modality"
+    requested: str | None = None
+    blocked_by: str | None = None
 
 
 class UnifiedMealRequest(BaseModel):
@@ -282,11 +296,21 @@ class UnifiedMealRequest(BaseModel):
     occasion: str | None
     modalities_received: list[ModalityName]
     conflicts_detected: list[DetectedConflict]
+    # What the user said they want to eat (dishes, ingredients) and what they asked to use up. Read by the
+    # reasoning prompt and by the audit that says, on the result, whether each was honoured.
+    wanted_foods: list[str] = []
+    use_up: list[str] = []
     # True when max_cook_time_minutes was filled from the user profile's
     # default because the user stated no time. A stated limit is a
     # constraint; a profile default only exists so a request with no stated
     # time still gets a sensible answer, so it ranks and never excludes.
     max_cook_time_is_default: bool = False
+    # True when no cook-time preference was ever saved: the number is the app's own default, used to rank,
+    # and must not be described as the user's.
+    max_cook_time_is_factory_default: bool = False
+    # servings came from nothing the user said or saved (1 was assumed) / from the saved household size.
+    servings_is_default: bool = False
+    servings_from_profile: bool = False
     # True when protein_preference came from the saved profile because the request stated none.
     protein_preference_is_default: bool = False
     # Restrictions in dietary_restrictions that came from the saved profile (a subset of it), for disclosure.

@@ -18,8 +18,10 @@ the shape the frontend already renders, plus the additive "source" key.
 
 from __future__ import annotations
 
+from datetime import date, timedelta
 from typing import Any
 
+from mealsight.config.settings import settings
 from mealsight.matching.avoid import ingredient_hits
 from mealsight.matching.cuisine import cuisines_match, lookup_cuisine_score
 from mealsight.matching.diet import (
@@ -108,22 +110,74 @@ def expired_used_by(recipe: dict[str, Any]) -> list[str]:
     ]
 
 
-def cook_time_fact(cook_time: Any, max_cook_time: int | None, usual: int | None = None) -> str:
+def cook_time_fact(
+    cook_time: Any,
+    max_cook_time: int | None,
+    usual: int | None = None,
+    *,
+    as_written: Any = None,
+    relaxed_to: int | None = None,
+) -> str:
+    """The time, and only the claims about it the data supports.
+
+    cook_time is the figure for the portion being made. When it differs from as_written it is the scaling
+    heuristic's estimate (recipe_engine.scaling), not a measured time, and is said to be one. The search
+    filters on the time AS WRITTEN, so that is the figure a limit claim is made on. A limit the search had to
+    raise (relaxed_to) is reported as relaxed, never as held. usual is a saved preference, passed only when
+    the user really saved one: a factory default is not described as theirs."""
     if not isinstance(cook_time, int | float):
         return "Cook time is not recorded for this recipe."
-    if not max_cook_time and usual:
-        if cook_time <= usual:
-            return f"Takes {cook_time} min, within your usual ~{usual} minutes."
-        return f"Takes {cook_time} min, longer than your usual ~{usual} minutes (a preference, not a limit)."
+    written = as_written if isinstance(as_written, int | float) else cook_time
+    estimated = written != cook_time
+    head = (
+        f"Takes about {cook_time} min for your portion (an estimate; {written} min as written)"
+        if estimated
+        else f"Takes {cook_time} min"
+    )
     if not max_cook_time:
-        return f"Takes {cook_time} min."
-    if cook_time <= max_cook_time:
-        return f"Takes {cook_time} min, within your {max_cook_time}-minute limit."
-    over = int(cook_time) - max_cook_time
+        if usual:
+            if written <= usual:
+                return f"{head}, within your saved preference of about {usual} minutes."
+            return (
+                f"{head}, longer than your saved preference of about {usual} minutes "
+                "(a preference, not a limit)."
+            )
+        return f"{head}."
+    if relaxed_to is not None and written > max_cook_time:
+        return (
+            f"{head}. Your {max_cook_time}-minute limit could not be met: nothing fit, so the search raised "
+            f"it to {relaxed_to} minutes. This recipe is not a {max_cook_time}-minute meal."
+        )
+    if written <= max_cook_time:
+        return f"{head}, and {written} min as written is within your {max_cook_time}-minute limit."
+    over = int(written) - max_cook_time
     return (
-        f"Takes {cook_time} min, which EXCEEDS your {max_cook_time}-minute limit by {over} min "
+        f"{head}, which EXCEEDS your {max_cook_time}-minute limit by {over} min "
         "(the search had to relax the limit to find anything)."
     )
+
+
+def _cookable_verdict(recipe: dict[str, Any], substitutes: list[str], partials: list[str]) -> str:
+    """What "cookable" actually means for this recipe, not the bare claim: the plain sentence only when
+    nothing that matters is missing and nothing is stood in for."""
+    if not recipe.get("can_cook"):
+        return "cannot be cooked as-is"
+    gaps = [
+        i
+        for i in recipe.get("missing_items") or []
+        if isinstance(i, dict) and str(i.get("importance") or "").lower() != "optional"
+    ]
+    if gaps:
+        names = ", ".join(str(i.get("name")) for i in gaps)
+        noun = "item" if len(gaps) == 1 else "items"
+        tail = " and relies on the substitutions above" if substitutes or partials else ""
+        return (
+            f"counts as cookable, but only apart from {len(gaps)} important {noun} "
+            f"you do not have ({names}){tail}"
+        )
+    if substitutes or partials:
+        return "can be cooked with the substitutions above"
+    return "can be cooked with what you have"
 
 
 def ingredient_match_dimension(
@@ -167,8 +221,9 @@ def ingredient_match_dimension(
     if critical:
         sentences.append(f"Critical missing: {', '.join(critical)}.")
     score = recipe.get("match_score")
-    verdict = "can be cooked with what you have" if recipe.get("can_cook") else "cannot be cooked as-is"
-    sentences.append(f"Ingredient match score {score}; it {verdict}.")
+    sentences.append(
+        f"Ingredient match score {score}; it {_cookable_verdict(recipe, substitutes, partials)}."
+    )
     return {"applies": True, "reasoning": " ".join(sentences), "source": SOURCE_DATA}
 
 
@@ -301,6 +356,7 @@ def context_dimension(
     context_signals: dict[str, Any],
     candidates: list[dict[str, Any]] | None = None,
     pantry_names: list[str] | None = None,
+    cook_time_relaxed_to: int | None = None,
 ) -> dict[str, Any]:
     servings = getattr(unified, "servings", None)
     # The time shown for a recipe is the time for the portion the user gets: the same scaled figure the
@@ -311,13 +367,19 @@ def context_dimension(
         if isinstance(as_written, int)
         else (as_written, None)
     )
+    saved_time = (
+        getattr(unified, "max_cook_time_minutes", None)
+        if getattr(unified, "max_cook_time_is_default", False)
+        and not getattr(unified, "max_cook_time_is_factory_default", False)
+        else None
+    )
     sentences = [
         cook_time_fact(
             cook_time,
             getattr(unified, "stated_max_cook_time_minutes", None),
-            getattr(unified, "max_cook_time_minutes", None)
-            if getattr(unified, "max_cook_time_is_default", False)
-            else None,
+            saved_time,
+            as_written=as_written,
+            relaxed_to=cook_time_relaxed_to,
         )
     ]
     if scale_note:
@@ -325,7 +387,15 @@ def context_dimension(
             f"That is scaled from {as_written} min as written for {recipe.get('servings_base')}."
         )
     if servings:
-        sentences.append(f"Sized for {servings} serving(s).")
+        if getattr(unified, "servings_is_default", False):
+            sentences.append(
+                f"Sized for {servings} serving(s): no household size is saved and none was stated, "
+                "so that was assumed."
+            )
+        elif getattr(unified, "servings_from_profile", False):
+            sentences.append(f"Sized for {servings} serving(s), your saved household size.")
+        else:
+            sentences.append(f"Sized for {servings} serving(s).")
     meal_type = context_signals.get("meal_type")
     if meal_type:
         sentences.append(f"Meal type right now: {meal_type}.")
@@ -346,9 +416,20 @@ def context_dimension(
 
     protein = getattr(unified, "protein_preference", None)
     if protein:
-        sentences.append(_protein_fact(str(protein), recipe))
+        fact = _protein_fact(str(protein), recipe)
+        if getattr(unified, "protein_preference_is_default", False):
+            fact = fact.replace("Protein preference (", "Protein preference from your saved profile (", 1)
+        sentences.append(fact)
         if protein_met(str(protein), recipe) is False and not is_general_protein_request(str(protein)):
-            sentences.append(protein_shortfall_note(str(protein), candidates or [], pantry_names or []))
+            sentences.append(
+                protein_shortfall_note(
+                    str(protein),
+                    candidates or [],
+                    pantry_names or [],
+                    list(getattr(unified, "dietary_restrictions", None) or []),
+                    list(getattr(unified, "avoid_ingredients", None) or []),
+                )
+            )
 
     sentences.extend(dietary_facts(recipe, list(getattr(unified, "dietary_restrictions", None) or [])))
 
@@ -413,12 +494,28 @@ def protein_shortfall_note(
     protein: str,
     candidates: list[dict[str, Any]],
     pantry_names: list[str],
+    restrictions: list[str] | None = None,
+    avoided: list[str] | None = None,
 ) -> str:
     """Said when the chosen recipe does not meet a specific protein
     preference: whether that is because nothing cookable does, and whether
     the pantry has any of it at all. Never lets a substitute pass as the
     thing asked for."""
     considered = len(candidates)
+    # The cause first: a protein the user's own restrictions or avoid list rule out is not missing from the
+    # pantry, it is excluded, and the pantry has nothing to do with it.
+    for restriction in restrictions or []:
+        if ingredient_violations(restriction, [protein]):
+            return (
+                f"Your {restriction} restriction rules out {protein}, so no recipe built around it was "
+                f"considered. This recipe does not meet that preference; it is the best cookable option "
+                f"among the {considered} considered."
+            )
+    if ingredient_hits([a for a in avoided or [] if a], [protein]):
+        return (
+            f"You asked to avoid {protein}, so no recipe built around it was considered. This recipe does "
+            f"not meet that preference; it is the best cookable option among the {considered} considered."
+        )
     cookable_with = [c for c in candidates if c.get("can_cook") and protein_met(protein, c)]
     if cookable_with:
         names = ", ".join(str(c.get("name")) for c in cookable_with[:2])
@@ -450,6 +547,22 @@ def _protein_fact(protein: str, recipe: dict[str, Any]) -> str:
     return f"Protein preference ({protein}): none of this recipe's ingredients is {protein}."
 
 
+_REPETITION_WORDS = {
+    "acceptable": "no repetition concern",
+    "suggest_alternative": "a different recipe would add more variety",
+    "too_repetitive": "this would be a repeat",
+}
+
+
+def _repetition_sentence(recipe: dict[str, Any], recommendation: str, window: int) -> str:
+    """The repetition verdict in words, with the reason the rule gave and the window it looked at."""
+    verdict = _REPETITION_WORDS.get(recommendation, recommendation.replace("_", " "))
+    reason = recipe.get("repetition_reason")
+    if recommendation == "acceptable" or not reason:
+        return f"Repetition check over the last {window} days: {verdict}."
+    return f"Repetition check over the last {window} days: {verdict}. {reason}"
+
+
 def variety_dimension(recipe: dict[str, Any], meal_history: list[dict[str, Any]]) -> dict[str, Any]:
     recent = [
         str(m.get("recipe_name") or m.get("name"))
@@ -464,11 +577,30 @@ def variety_dimension(recipe: dict[str, Any], meal_history: list[dict[str, Any]]
             "for repetition.",
             "source": SOURCE_DATA,
         }
-    sentences = [f"Recent meals: {', '.join(recent)}." if recent else "No recent meals are on record."]
-    if repetition:
+    window = settings.repetition_window_days
+    cutoff = date.today() - timedelta(days=window)
+    inside: list[str] = []
+    earlier: list[str] = []
+    for meal in meal_history:
+        label = str(meal.get("recipe_name") or meal.get("name") or "")
+        if not label:
+            continue
+        try:
+            when = date.fromisoformat(str(meal.get("date"))[:10])
+        except ValueError:
+            when = None
+        (earlier if when is not None and when < cutoff else inside).append(label)
+    sentences = []
+    if inside:
         sentences.append(
-            f"Repetition check for this recipe: {repetition} (score {recipe.get('repetition_score')})."
+            f"Meals in the last {window} days, the window the repetition check uses: {', '.join(inside)}."
         )
+    else:
+        sentences.append(f"No meals in the last {window} days, the window the repetition check uses.")
+    if earlier:
+        sentences.append(f"Earlier on record, not counted by that check: {', '.join(earlier)}.")
+    if repetition:
+        sentences.append(_repetition_sentence(recipe, str(repetition), window))
     return {"applies": True, "reasoning": " ".join(sentences), "source": SOURCE_DATA}
 
 
@@ -550,6 +682,31 @@ def taste_dimension(
     return {"applies": True, "reasoning": " ".join(sentences), "source": SOURCE_DATA}
 
 
+def use_up_status(recipe: dict[str, Any], name: str) -> bool:
+    """Whether the recipe uses an ingredient the user asked to use up (the same ingredient-word match the
+    avoid list uses, so "milk" is found in "whole milk" and not in "coconut milk" lookalikes by accident)."""
+    return bool(ingredient_hits([name], _recipe_ingredient_names(recipe)))
+
+
+def _with_use_up(
+    freshness: dict[str, Any], recipe: dict[str, Any], unified: Any, pantry_names: list[str] | None
+) -> dict[str, Any]:
+    """The user's own "use up the milk" is a freshness request: say whether this recipe honours it."""
+    asked = list(getattr(unified, "use_up", None) or [])
+    if not asked:
+        return freshness
+    sentences = [freshness["reasoning"]]
+    have = {normalize_ingredient(n) for n in (pantry_names or [])}
+    for name in asked:
+        if pantry_names is not None and normalize_ingredient(name) not in have:
+            sentences.append(f"You asked to use up the {name}, but it is not in your pantry.")
+        elif use_up_status(recipe, name):
+            sentences.append(f"You asked to use up the {name}: this recipe uses it.")
+        else:
+            sentences.append(f"You asked to use up the {name}: this recipe does not use it.")
+    return {**freshness, "applies": True, "reasoning": " ".join(sentences)}
+
+
 def compose_reasoning(
     recipe: dict[str, Any],
     *,
@@ -561,6 +718,7 @@ def compose_reasoning(
     context_signals: dict[str, Any],
     candidates: list[dict[str, Any]] | None = None,
     pantry_names: list[str] | None = None,
+    cook_time_relaxed_to: int | None = None,
 ) -> dict[str, Any]:
     expiring_by_name = {
         str(i["name"]).lower(): i.get("days_remaining") for i in expiring_items if i.get("name")
@@ -570,9 +728,13 @@ def compose_reasoning(
     }
     return {
         "ingredient_match_reasoning": ingredient_match_dimension(recipe, waste_by_name),
-        "freshness_reasoning": freshness_dimension(recipe, expiring_by_name, waste_by_name),
+        "freshness_reasoning": _with_use_up(
+            freshness_dimension(recipe, expiring_by_name, waste_by_name), recipe, unified, pantry_names
+        ),
         "nutrition_reasoning": nutrition_dimension(recipe),
         "variety_reasoning": variety_dimension(recipe, meal_history),
-        "context_reasoning": context_dimension(recipe, unified, context_signals, candidates, pantry_names),
+        "context_reasoning": context_dimension(
+            recipe, unified, context_signals, candidates, pantry_names, cook_time_relaxed_to
+        ),
         "taste_reasoning": taste_dimension(recipe, user_profile, candidates),
     }

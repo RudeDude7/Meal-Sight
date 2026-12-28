@@ -96,7 +96,7 @@ def test_the_context_line_and_the_header_quote_the_same_scaled_cook_time() -> No
     assert scaled_minutes == 34 and note is not None
     recipe = {"cook_time_minutes": 52, "servings_base": 4, "cuisine": "Spanish"}
     text = context_dimension(recipe, _unified(servings=1, max_cook_time_minutes=90), {})["reasoning"]
-    assert "Takes 34 min" in text
+    assert "Takes about 34 min for your portion (an estimate; 52 min as written)" in text
     assert "52" in text  # named once, as the as-written time, not as the time it takes
     assert "Takes 52" not in text
 

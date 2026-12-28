@@ -127,6 +127,10 @@ class MealSightState(TypedDict):
     # Sentences about services this run could do without but could not reach (history, habits), for the user.
     # Set by the runner after the graph finishes, from the calls that said they were optional.
     service_notices: NotRequired[list[str]]
+    # What the user asked for that did not get through as asked, one sentence each (agent/request_audit.py).
+    request_notes: NotRequired[list[str]]
+    # Set by search_recipes only when it had to raise a cook-time limit the user stated, to this many minutes.
+    cook_time_relaxed_to: NotRequired[int]
     stream_messages: Annotated[list[str], operator.add]
 
     # Populated by graph.py's own per-node timing wrapper (not by any

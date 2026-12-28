@@ -438,6 +438,19 @@ function HomeInner({ onShowLast }: { onShowLast: () => void }) {
             </div>
           )}
 
+          {appState === 'complete' &&
+            !result?.refusal &&
+            (result?.request_notes ?? []).length > 0 && (
+              <div className="mt-4 space-y-1" data-testid="request-notes">
+                <p className="text-label text-ink-900">About your request</p>
+                {(result?.request_notes ?? []).map((note) => (
+                  <p key={note} className="text-label text-signal-info">
+                    {note}
+                  </p>
+                ))}
+              </div>
+            )}
+
           {keptNote && (
             <p className="mt-4 text-label text-signal-info" data-testid="storage-note">
               {keptNote}

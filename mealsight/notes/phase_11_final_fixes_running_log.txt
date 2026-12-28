@@ -12,7 +12,7 @@ copies: section 3 (numbers), section 4 (open items: strike or delete what is don
 section 5 (what the recorded evaluation scores describe). Keep entries short; if one
 needs a page, give it its own notes file and leave a pointer here.
 
-Last updated: 2026-12-27 (entries 1-89). Sections 1, 3, 4, 5 and 6 were rewritten on that date: they had not been kept in
+Last updated: 2026-12-27 (entries 1-92). Sections 1, 3, 4, 5 and 6 were rewritten on that date: they had not been kept in
 place since 2026-12-14 and described a system that no longer exists.
 
 
@@ -1601,6 +1601,32 @@ place since 2026-12-14 and described a system that no longer exists.
  - Seeded plan (draft, 4 days) via a console line that POSTs /api/meal-plan live: Bolognese cooks 4 and is eaten again two days later
    (a day between), Beef Lo Mein needs shopping, Chakchouka has withheld nutrition. Tested end to end in a fresh browser. Backend
    :8000 and frontend :5173 running. Still owed: baseline corpus-hash re-record and the full eval run.
+
+90. TESTER PASS ON THE RECOMMENDATION PIPELINE (2026-12-28; nothing changed by the pass itself)
+ - 12 real-browser runs on scratch ports (8151/5301) and scratch DB copies; your app on 8000/5173 untouched. No restriction was
+   violated in any run (vegan, nut-free, gluten/dairy/shellfish-free, halal, egg-free, text-stated soy allergy). Reasoning lines
+   matched the data except the five below, and the typed request was silently dropped in 4 runs.
+
+91. TYPED REQUEST NO LONGER DROPPED; UNMET REQUESTS NAMED (2026-12-28; uncommitted)
+ - Cause: the extraction prompt sent wanted dishes/ingredients to additional_context, which fusion never carried; moods were
+   only "tone". conflicts_detected was only ever filled by a voice-vs-text clash and never shown. "New York cheesecake" parsed
+   as a cuisine. Raw model output was reproduced for R2/R8/R12.
+ - Fix: new fields wanted_foods and use_up (prompt, schemas, fusion, reasoning prompt); the model's leftover text is kept as a
+   wanted food; taste/texture counts as mood; a dish named after a place is a dish. conflicts_detected now also records a request
+   the user's restrictions rule out (kind "restriction"). New agent/request_audit.py builds request_notes (forbidden food, dish
+   not met and whether the collection has it, checkable taste "sweet"/"creamy", ingredient to use up), shown on Home as
+   "About your request". "Use up X" reaches the freshness reasoning. Replayed R2/R8/R12/R1/R5 in the browser: all as intended.
+
+92. FIVE UNSUPPORTED CLAIMS (2026-12-28; uncommitted)
+ - (1) "within your usual ~30 minutes" was a factory default: UserProfile.stored_fields now records what was really saved; a
+   default says nothing about habits ("Sized for 1 serving: ... so that was assumed"). (2) "suggest_alternative (score 0.5)":
+   match_rank dropped the rule's own reason; now in words, with meals split at the 7-day window the rule used. (3) "can be cooked
+   with what you have" now says "only apart from N important items (...)" or "with the substitutions above"; optional-only keeps
+   the plain claim. (4) Wrong cause: a restriction-forbidden protein is no longer blamed on the pantry; "relax cook-time/cuisine"
+   advice names only constraints the user set. (5) A scaled time is labelled an estimate, the limit is judged on the as-written
+   time (what the search filters on), and a raised limit reads "could not be met ... raised to 22".
+ - Checks: backend 2927 passed, frontend 491 passed, ruff, ruff format, mypy --strict clean. 22 new tests; two old wording
+   assertions updated. Not committed. Still owed: baseline corpus-hash re-record and the full eval run.
 
 ---------------------------------------------------------------------
 5. WHAT THE RECORDED EVALUATION SCORES DESCRIBE

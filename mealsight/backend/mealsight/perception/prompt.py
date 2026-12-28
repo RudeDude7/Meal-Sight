@@ -159,8 +159,8 @@ def build_extraction_prompt(transcript: str) -> str:
         'except", "other than", "free of". Something the speaker WANTS — "with '
         'beef", "I want pork", "something with shrimp", "using eggs", "craving '
         'pasta" — is NEVER an avoid item. A wanted protein goes in '
-        "protein_preference; any other wanted ingredient goes in "
-        'additional_context (for example "wants eggs and cheese"). The words '
+        "protein_preference; any other wanted ingredient or dish goes in "
+        'wanted_foods (for example ["eggs", "cheese"]). The words '
         '"anything" and "something" do not change polarity; the cue words '
         'before the food do. "Anything with beef" means beef is WANTED '
         '(protein_preference: beef, avoid_ingredients: []). "Anything but beef" '
@@ -175,7 +175,7 @@ def build_extraction_prompt(transcript: str) -> str:
         '"there\'s X in the fridge/freezer/pantry", "my fridge has", "I\'ve got some X '
         'left", "I just bought X", "leftover X". Something merely WANTED ("with salmon", '
         '"I want chicken", "I\'m craving shrimp", "can we do pasta") is NEVER on hand; '
-        "it goes to protein_preference or additional_context as before. A food that is negated or "
+        "it goes to protein_preference or wanted_foods as before. A food that is negated or "
         'gone is not on hand either ("I\'m out of eggs", "I don\'t have milk", "I used '
         'to have salmon", "no chicken"). The same food can be both: "I have salmon and '
         'want to use it" puts salmon in ingredients_on_hand AND protein_preference. '
@@ -200,7 +200,9 @@ def build_extraction_prompt(transcript: str) -> str:
         '"gluten-free", "low-sodium" — a fixed vocabulary is applied to '
         "these afterward, so simple, common phrasing matters more than exact "
         "wording)\n"
-        "- cuisine_preference: a cuisine name actually mentioned, or null\n"
+        "- cuisine_preference: a cuisine name actually mentioned, or null. A place name that is "
+        'part of a dish name is the DISH, not a cuisine: "New York cheesecake" is a dish '
+        "(wanted_foods), not a New York cuisine\n"
         "- avoid_ingredients: list of specific ingredients OR ingredient-like "
         "categories/qualities actually stated as something to avoid — not just "
         'single named items: "no seafood" belongs here as "seafood", "not too '
@@ -220,8 +222,10 @@ def build_extraction_prompt(transcript: str) -> str:
         "- avoid_dishes: list of specific dishes or dish-styles to avoid "
         "actually stated\n"
         "- mood_or_preference: a brief note on tone/mood/vague preference "
-        'actually expressed (e.g. "tired, wants something easy"), or null '
-        "if nothing like that was expressed\n"
+        'actually expressed (e.g. "tired, wants something easy"), INCLUDING the '
+        'taste, texture or weight of the meal wanted ("something creamy and sweet", '
+        '"light", "hearty", "spicy", "comforting"); or null if nothing like that was '
+        "expressed\n"
         "- protein_preference: a specific protein the speaker WANTS (e.g. "
         '"chicken", "salmon") or a general preference actually stated (e.g. '
         '"high-protein"), or null. Never a protein they asked to avoid\n'
@@ -229,6 +233,13 @@ def build_extraction_prompt(transcript: str) -> str:
         'dinner", "meal prep for the week"), or null\n'
         "- ingredients_on_hand: list of specific foods the speaker says they have "
         "(see WANT versus HAVE above); empty when none stated\n"
+        "- wanted_foods: list of dishes, ingredients or foods the speaker WANTS to eat "
+        '("pierogi", "baked pasta", "bacon", "almonds on top"), each as the speaker '
+        "said it, with no polarity guessing; empty when none stated. A dish or "
+        "ingredient the speaker wants must be here even if it also fits another field\n"
+        "- use_up: list of specific foods the speaker wants finished or used up "
+        '("use up the milk", "need to get rid of the spinach"); each of these is ALSO '
+        "in ingredients_on_hand. Empty when none stated\n"
         "- additional_context: any other concretely stated detail worth "
         "keeping that doesn't fit the fields above, or null\n"
         "\n"

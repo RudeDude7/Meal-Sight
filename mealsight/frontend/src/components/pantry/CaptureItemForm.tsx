@@ -5,6 +5,7 @@ import { Stamp } from '@/components/primitives/Stamp'
 import { Ticket } from '@/components/primitives/Ticket'
 import { Well } from '@/components/primitives/Well'
 import type { CaptureForm } from '@/lib/groceryCapture'
+import { isContainerUnit } from '@/lib/packageAmount'
 import { PANTRY_CATEGORIES } from '@/lib/pantryCategories'
 
 interface CaptureItemFormProps {
@@ -132,7 +133,18 @@ export function CaptureItemForm({
           onChange={(amount) => onChange({ amount })}
           disabled={disabled}
           label={label}
+          heading={
+            isContainerUnit(form.unit)
+              ? `Amount in each ${form.unit.trim().toLowerCase().replace(/s$/, '')}`
+              : undefined
+          }
         />
+        {isContainerUnit(form.unit) && form.amount.size.trim() === '' && (
+          <p className="text-label text-ink-700" data-testid="size-nudge">
+            Without the amount in each {form.unit.trim().toLowerCase().replace(/s$/, '')}, cooking
+            can’t take anything off it. It’s on the label, and you can add it later.
+          </p>
+        )}
 
         <ExpiryEditor
           draft={form.expiry}

@@ -6,7 +6,7 @@ from typing import Any
 
 import pytest
 
-from mealsight.pantry.deduction import amount_to_deduct, is_indivisible
+from mealsight.pantry.deduction import amount_to_deduct, is_indivisible, package_draw, stated_of
 from mealsight.pantry.depletion import PantryLedger
 from mealsight.pantry.sufficiency import check_sufficiency
 
@@ -98,3 +98,69 @@ def test_two_days_each_needing_half_a_tomato_share_one_tomato() -> None:
     first = ledger.day(0, lines, names, servings=2, servings_base=4, cookable=True)
     second = ledger.day(1, lines, names, servings=2, servings_base=4, cookable=True)
     assert first.now == [] and second.now == []
+
+
+_TIN = {"stated_amount": 400.0, "stated_unit": "g", "quantity": 1.0}
+
+
+def test_a_tin_that_states_its_weight_converts_to_a_gram_container_exactly() -> None:
+    draw = package_draw(1.0, "tin", "tomato", "g", stated=stated_of(_TIN))
+    assert draw is not None and (draw.amount, draw.approximate) == (400.0, False)
+
+
+def test_the_stated_weight_scales_with_the_amount_taken_and_a_stated_volume_becomes_grams_by_density() -> (
+    None
+):
+    assert package_draw(2.0, "tin", "tomato", "g", stated=(800.0, "g", 2.0)) is not None
+    assert package_draw(2.0, "tin", "tomato", "g", stated=(800.0, "g", 2.0)).amount == 800.0  # type: ignore[union-attr]
+    milk = package_draw(1.0, "can", "milk", "g", stated=(400.0, "ml", 1.0))
+    assert milk is not None and milk.amount == pytest.approx(400 * 245 / 236.5882365, rel=1e-3)
+
+
+def test_a_bare_count_that_states_its_weight_draws_that_weight_not_a_typical_size() -> None:
+    """ "2 (460g)" chicken legs against a tracked weight: 460 g as written."""
+    draw = package_draw(2.0, None, "chicken leg", "g", stated=(460.0, "g", 2.0))
+    assert draw is not None and (draw.amount, draw.approximate) == (460.0, False)
+
+
+def test_a_stated_weight_is_ignored_for_a_line_that_already_has_a_measuring_unit() -> None:
+    """ "1 pound (455 grams)" is a pound: the bracket repeats it, and the unit decides."""
+    draw = package_draw(1.0, "lb", "cheese", "g", stated=(455.0, "g", 1.0))
+    assert draw is not None and draw.amount == pytest.approx(453.59237)
+
+
+def test_no_stated_weight_and_no_other_way_is_still_no_conversion() -> None:
+    assert package_draw(1.0, "tin", "mystery", "g") is None
+
+
+def test_stated_of_needs_an_amount_a_unit_and_a_quantity() -> None:
+    assert stated_of({"stated_amount": 400, "stated_unit": "g", "quantity": 1}) == (400.0, "g", 1.0)
+    assert stated_of({"quantity": 1}) is None
+    assert stated_of({"stated_amount": 400, "stated_unit": "g", "quantity": None}) is None
+    assert stated_of({"stated_amount": 400, "stated_unit": "g", "quantity": 0}) is None
+
+
+def test_the_check_before_the_cook_reads_a_tin_the_way_the_cook_does() -> None:
+    line = {
+        "name": "Chopped tomatoes",
+        "quantity": 1.0,
+        "unit": "tin",
+        "stated_amount": 400.0,
+        "stated_unit": "g",
+    }
+    rows = [
+        {
+            "name": "tomato",
+            "quantity": 3.0,
+            "unit": "tin",
+            "package_amount": 400.0,
+            "package_unit": "g",
+            "remaining_amount": 1200.0,
+        }
+    ]
+    result = check_sufficiency(
+        [line], [{"name": "tomato", "recipe_name": "Chopped tomatoes"}], rows, servings=4, servings_base=4
+    )
+    (checked,) = result.checked
+    assert (checked.status, checked.need, checked.have, checked.unit) == ("sufficient", 400.0, 1200.0, "g")
+    assert not checked.approximate

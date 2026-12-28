@@ -20,7 +20,9 @@ rosemary sticks), which are borderline. Cloves of garlic deduct exactly.
 from __future__ import annotations
 
 import math
+from collections.abc import Mapping
 from dataclasses import dataclass
+from typing import Any
 
 from mealsight.matching.normalize import normalize_ingredient
 from mealsight.pantry.amounts import convert_to_package_unit, unit_kind
@@ -94,14 +96,47 @@ class PackageDraw:
     approximate: bool
 
 
+# A line's own statement of what it weighs: (the amount, its unit, the line's quantity that amount is for).
+Stated = tuple[float, str, float]
+
+
+def stated_of(line: Mapping[str, Any]) -> Stated | None:
+    """What a recipe line says its quantity weighs ("1 (400g) tin": 400 g for 1), or None."""
+    amount, unit, quantity = line.get("stated_amount"), line.get("stated_unit"), line.get("quantity")
+    if isinstance(amount, int | float) and isinstance(quantity, int | float) and unit and quantity > 0:
+        return float(amount), str(unit), float(quantity)
+    return None
+
+
 def package_draw(
-    quantity: float, unit: str | None, canonical: str, package_unit: str, *, text: str = ""
+    quantity: float,
+    unit: str | None,
+    canonical: str,
+    package_unit: str,
+    *,
+    text: str = "",
+    stated: Stated | None = None,
 ) -> PackageDraw | None:
     """The one conversion of a recipe line into a container's own unit, for the cook and the check before it.
 
-    Exactly, first: a mass or a volume, through the density table (mealsight.pantry.amounts). Failing that,
+    First, what the line says it weighs, when it is a count or a can, tin or packet ("1 (400g) tin" against a
+    row tracked in 400 g tins): measured beats assumed, and the same rule nutrition follows. `quantity` is
+    what is being taken (at the cook's servings), `stated` is for the line's own quantity, so the weight
+    scales with it.
+
+    Then exactly: a mass or a volume, through the density table (mealsight.pantry.amounts). Failing that,
     for a container tracked in grams, through USDA's food portions (mealsight.pantry.line_weight): exact for a
-    measure that is a property of the food, APPROXIMATE for a typical size. None when neither can say."""
+    measure that is a property of the food, APPROXIMATE for a typical size. None when none can say."""
+    if stated is not None and (unit is None or _unit_word(unit) in INDIVISIBLE_UNITS):
+        stated_amount, stated_unit, stated_for = stated
+        drawn = convert_to_package_unit(
+            quantity * stated_amount / stated_for,
+            stated_unit,
+            package_unit,
+            lambda: DENSITY_G_PER_ML.get(canonical),
+        )
+        if drawn is not None:
+            return PackageDraw(drawn, False)
     exact = convert_to_package_unit(quantity, unit, package_unit, lambda: DENSITY_G_PER_ML.get(canonical))
     if exact is not None:
         return PackageDraw(exact, False)

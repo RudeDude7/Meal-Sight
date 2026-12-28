@@ -1,4 +1,4 @@
-import { AMOUNT_UNITS, type AmountDraft } from '@/lib/packageAmount'
+import { AMOUNT_UNITS, unitsOfKind, type AmountDraft } from '@/lib/packageAmount'
 
 interface AmountFieldsProps {
   draft: AmountDraft
@@ -8,6 +8,8 @@ interface AmountFieldsProps {
   label: string
   /** Shown above the size field. */
   heading?: string
+  /** Offer only mass units ("g") and/or volume units ("ml"); all of them when omitted. */
+  kinds?: ('g' | 'ml')[]
 }
 
 const FIELD =
@@ -23,6 +25,7 @@ export function AmountFields({
   disabled,
   label,
   heading = 'Amount in each (optional)',
+  kinds,
 }: AmountFieldsProps) {
   return (
     <div className="flex items-end gap-2">
@@ -47,7 +50,7 @@ export function AmountFields({
         className={FIELD}
         aria-label={`Amount unit for ${label}`}
       >
-        {AMOUNT_UNITS.map((unit) => (
+        {(kinds ? unitsOfKind(kinds) : AMOUNT_UNITS).map((unit) => (
           <option key={unit} value={unit}>
             {unit}
           </option>

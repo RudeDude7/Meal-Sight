@@ -36,7 +36,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from mealsight.matching.normalize import normalize_ingredient
 from mealsight.matching.specificity import find_full_specificity_match
 from mealsight.pantry.count_text import count_text
-from mealsight.pantry.deduction import amount_to_deduct, package_draw, scale_factor
+from mealsight.pantry.deduction import Stated, amount_to_deduct, package_draw, scale_factor, stated_of
 from mealsight.pantry.unit_compat import is_discrete, units_comparable
 
 Status = Literal["sufficient", "short", "not_checked"]
@@ -107,6 +107,7 @@ def _check_one(
     row: Mapping[str, Any],
     factor: float,
     text: str = "",
+    stated: Stated | None = None,
 ) -> LineCheck:
     def not_checked(why: str) -> LineCheck:
         return LineCheck(name=display, importance=importance, status="not_checked", note=why)
@@ -126,7 +127,7 @@ def _check_one(
     if package_amount is not None and remaining is not None and package_unit in ("g", "ml"):
         # A packaged item with a stated amount: what cooking would draw, converted exactly as the cook does.
         # The same conversion the cook makes (pantry.deduction.package_draw), typical sizes included.
-        draw = package_draw(amount.amount, unit, canonical, package_unit, text=text)
+        draw = package_draw(amount.amount, unit, canonical, package_unit, text=text, stated=stated)
         if draw is None:
             return not_checked("its amount cannot be converted to the recipe's unit")
         drawn = round(draw.amount, 2)
@@ -221,6 +222,7 @@ def check_sufficiency(
             row,
             factor,
             f"{display} {line.get('raw_measure') or ''}",
+            stated_of(line),
         )
         if result.status == "not_checked":
             not_checked.append(result)

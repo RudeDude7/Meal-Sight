@@ -12,7 +12,7 @@ copies: section 3 (numbers), section 4 (open items: strike or delete what is don
 section 5 (what the recorded evaluation scores describe). Keep entries short; if one
 needs a page, give it its own notes file and leave a pointer here.
 
-Last updated: 2026-12-27 (entries 1-103). Sections 1, 3, 4, 5 and 6 were rewritten on that date: they had not been kept in
+Last updated: 2026-12-27 (entries 1-104). Sections 1, 3, 4, 5 and 6 were rewritten on that date: they had not been kept in
 place since 2026-12-14 and described a system that no longer exists.
 
 
@@ -1842,6 +1842,30 @@ place since 2026-12-14 and described a system that no longer exists.
    stated weight (open: use it for tin -> g in stage 4).
  - Backend 3,056 passed, frontend 530; ruff, format, mypy --strict clean; browser-checked both recipes. Eval run and baseline re-record
    still owed. Stage 4 not started.
+
+104. STAGE 4: CONTAINER AMOUNTS (2026-12-28; uncommitted; bulk control proposed, not built)
+ - REAL DATABASE: app stopped (8000 was already down, 5173 stopped), recipes.db backed up to data/backups/recipes.pre_parse_fix_20261228.db
+   (250 rows, integrity ok), reparse-db reported recipes_changed 12, lines_changed 19 (diff against the backup: exactly 19 lines in 12
+   recipes). Backend and vite restarted, both ports listening, /health healthy. Pantry and meal history untouched.
+ - THE GAP: 91 of 95 pantry rows have no container amount; 986 of 1,293 matched lines failed "unit mismatch, no container amount"
+   (13% deduct today). Of the 91: 28 are counted one by one (no size needed), 22 are containers no recipe line would use, 41 matter
+   (butter 83 recipes, garlic 75, olive oil 70, sugar 65, flour 62, milk 44 lead).
+ - ASK AT THE POINT OF FAILURE: a unit_mismatch skip now carries pantry_item_id, pantry_name, size_unit and size_units (the units a size
+   would convert in) when the row has a quantity, no amount, and giving one would let the line come off. The shared CookReceipt shows an
+   inline "Amount in each bag" field and Save size (SetSizeInline; not a modal, only the units that convert; bottle/carton default ml,
+   bag/jar g). The size is stored through the existing PATCH (remaining defaults to full containers) and used from the next cook.
+ - STATED WEIGHT IN DEDUCTION: package_draw and check_sufficiency take the line's stated weight first for bare counts and can/tin/packet,
+   scaled by the amount taken ("1 (400g) tin" against 3 x 400 g tins: 1200 g -> 800 g, exact; was "cannot convert").
+ - CAPTURE FORM: the amount field existed but was optional and generic. Now "Amount in each bag", unit defaults by container, a nudge when a
+   container unit has no size, and the size the pantry already holds is pre-filled (ExistingStock carries package_amount/package_unit).
+   Known, unchanged: adding containers to a tracked row averages the size (2 x 1000 g onto 400 g came out 700 g).
+ - BROWSER (scratch): Polskie Nalesniki cook listed flour, milk, sugar, butter with a field each; after setting 1000 g/1000 ml/1000 g/250 g
+   the next cook (recipe page, past the 30 s window) took 30 g, 59.15 ml, 1.04 g, 10.64 g off. A plan day replays its receipt (stable key).
+ - PROPORTION: today 13% of lines deduct (typical recipe 12%); with every row sized in grams 80% (typical recipe 83%; 79%/80% before the
+   stated weight); the rest cannot convert (130) or have no recipe amount (134).
+ - Match hash 315eaab29be2 unchanged, nutrition identical. Backend 3,069 passed, frontend 540; ruff, format, mypy --strict clean.
+ - OPEN: bulk "Set sizes" (strip at the top of the Pantry page counting the 41 that matter, inline list sorted by recipes affected, Enter
+   saves and advances, Skip) awaiting go-ahead. Eval run and baseline re-record still owed.
 
 ---------------------------------------------------------------------
 5. WHAT THE RECORDED EVALUATION SCORES DESCRIBE

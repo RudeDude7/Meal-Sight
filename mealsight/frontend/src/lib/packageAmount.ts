@@ -3,10 +3,36 @@ import type { PantryItem } from '@/types/pantry'
 /** The units a label amount can be typed in. Anything here is stored as g (mass) or ml (volume). */
 export const AMOUNT_UNITS = ['g', 'kg', 'oz', 'lb', 'ml', 'l'] as const
 
+/** The amount units of a kind: g (mass: g, kg, oz, lb) and/or ml (volume: ml, l), in the order above. */
+export function unitsOfKind(kinds: readonly ('g' | 'ml')[]): readonly string[] {
+  const mass = new Set(['g', 'kg', 'oz', 'lb'])
+  return AMOUNT_UNITS.filter((unit) => kinds.includes(mass.has(unit) ? 'g' : 'ml'))
+}
+
 export interface AmountDraft {
   /** Size of ONE container, as typed. Blank means "no amount", the item behaves as it always did. */
   size: string
   unit: string
+}
+
+/** Containers that hold something measured in a unit of weight or volume, and which of the two is likelier. */
+const SOLID_CONTAINERS = ['bag', 'packet', 'pack', 'box', 'jar', 'tub', 'tin', 'can', 'sack']
+const LIQUID_CONTAINERS = ['bottle', 'carton', 'jug']
+
+/** Whether a unit names a container ("bag", "2 bottles") rather than a measure or a plain count. */
+export function isContainerUnit(unit: string | null | undefined): boolean {
+  return containerWord(unit) !== null
+}
+
+function containerWord(unit: string | null | undefined): string | null {
+  const text = (unit ?? '').trim().toLowerCase().replace(/s$/, '')
+  return [...SOLID_CONTAINERS, ...LIQUID_CONTAINERS].includes(text) ? text : null
+}
+
+/** The unit a size is most likely in for this container: ml for a bottle or carton, g for a bag or jar. */
+export function containerSizeUnit(unit: string | null | undefined): string {
+  const word = containerWord(unit)
+  return word !== null && LIQUID_CONTAINERS.includes(word) ? 'ml' : 'g'
 }
 
 export function blankAmount(): AmountDraft {

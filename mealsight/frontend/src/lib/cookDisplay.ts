@@ -51,6 +51,15 @@ export function notSplitWords(name: string, unit: string | null | undefined): st
 
 /** Lines for what was left alone because the quantity could not be subtracted honestly; none otherwise. */
 export function notDeductedLine(item: SkippedIngredient): string | null {
+  if (item.reason === 'unit_mismatch' && item.pantry_item_id !== undefined) {
+    // The row has no container amount and one would let this come off: say so, the receipt offers the field.
+    const unit = item.pantry_unit ?? 'container'
+    return (
+      `${item.name}: the recipe used ${withUnit(item.recipe_quantity ?? 0, item.recipe_unit)}, but your pantry ` +
+      `has ${item.pantry_quantity ?? 1} ${unit} with no size, so nothing came off. Say how much is in each ${unit} ` +
+      `and it will be taken off from your next cook.`
+    )
+  }
   if (item.reason === 'unit_mismatch') {
     return (
       `${item.name}: the recipe used ${withUnit(item.recipe_quantity ?? 0, item.recipe_unit)} but your pantry ` +

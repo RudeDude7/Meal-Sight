@@ -81,6 +81,9 @@ class ExistingStock(BaseModel):
     quantity: float | None
     unit: str | None
     added_date: str
+    # The size of one container the row is tracked in (g or ml): more of it can start from the same size.
+    package_amount: float | None = None
+    package_unit: str | None = None
 
 
 class ProposedItem(BaseModel):
@@ -220,7 +223,8 @@ async def propose_items(
     for item in _merge_duplicates(detected):
         shelf_days = resolve_shelf_life(item.name, item.category, shelf_life_map)
         row = await pantry_db.fetch_one(
-            "SELECT id, quantity, unit, added_date FROM pantry WHERE name = ?", (item.name,)
+            "SELECT id, quantity, unit, added_date, package_amount, package_unit FROM pantry WHERE name = ?",
+            (item.name,),
         )
         proposals.append(
             ProposedItem(
@@ -241,6 +245,8 @@ async def propose_items(
                         quantity=row["quantity"],
                         unit=row["unit"],
                         added_date=str(row["added_date"]),
+                        package_amount=row["package_amount"],
+                        package_unit=row["package_unit"],
                     )
                     if row is not None
                     else None

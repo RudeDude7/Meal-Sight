@@ -1,6 +1,12 @@
 import { expiryChangesFrom, expiryDraftFrom, type ExpiryDraft } from '@/lib/expiryDraft'
 import { formatExpiryDate } from '@/lib/expiry'
-import { amountError, amountFields, blankAmount, type AmountDraft } from '@/lib/packageAmount'
+import {
+  amountError,
+  amountFields,
+  blankAmount,
+  containerSizeUnit,
+  type AmountDraft,
+} from '@/lib/packageAmount'
 import { PANTRY_CATEGORIES } from '@/lib/pantryCategories'
 import type {
   ConfirmItemInput,
@@ -84,6 +90,18 @@ export function withName(form: CaptureForm, name: string): CaptureForm {
   }
 }
 
+/**
+ * Where the size of one container starts: the size the pantry already holds this item in (another bag of the same
+ * flour is the same size), else blank in the unit a container like this is usually measured in.
+ */
+function amountDraftFor(item: GroceryScan['items'][number]): AmountDraft {
+  const held = item.existing
+  if (held?.package_amount != null && held.package_unit) {
+    return { size: String(held.package_amount), unit: held.package_unit }
+  }
+  return { size: '', unit: containerSizeUnit(item.unit) }
+}
+
 /** One form per item vision proposed, pre-filled with what it found and left blank where it found nothing. */
 export function formsFromScan(scan: GroceryScan): CaptureForm[] {
   return scan.items.map((item) => ({
@@ -96,7 +114,7 @@ export function formsFromScan(scan: GroceryScan): CaptureForm[] {
       : 'other',
     mode: 'add',
     expiry: expiryDraftFrom(null),
-    amount: blankAmount(),
+    amount: amountDraftFor(item),
     existing: item.existing,
     proposedName: item.name,
     proposedExisting: item.existing,

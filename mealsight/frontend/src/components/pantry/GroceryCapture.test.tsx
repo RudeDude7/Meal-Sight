@@ -241,6 +241,66 @@ describe('the grocery capture flow', () => {
     expect(container?.querySelector('[data-testid="existing-line"]')).toBeNull()
   })
 
+  it('asks for the amount in each bag, with what happens without it, and starts a bottle in ml', async () => {
+    mount()
+    await readPhoto(
+      scanOf([
+        found('flour', { quantity: 1, unit: 'bag' }),
+        found('olive oil', { quantity: 1, unit: 'bottle' }),
+        found('apple', { quantity: 3, unit: 'count' }),
+      ]),
+    )
+    expect(text()).toContain('Amount in each bag')
+    expect(text()).toContain('Amount in each bottle')
+    expect(text()).toContain('cooking can’t take anything off it')
+    expect(
+      (container?.querySelector('[aria-label="Amount unit for flour"]') as HTMLSelectElement).value,
+    ).toBe('g')
+    expect(
+      (container?.querySelector('[aria-label="Amount unit for olive oil"]') as HTMLSelectElement)
+        .value,
+    ).toBe('ml')
+    expect(container?.querySelectorAll('[data-testid="size-nudge"]')).toHaveLength(2) // not the apple
+    type('Amount for flour', '1000')
+    expect(container?.querySelectorAll('[data-testid="size-nudge"]')).toHaveLength(1)
+  })
+
+  it('sends the size typed for a bag, and starts from the size the pantry already holds', async () => {
+    mount()
+    await readPhoto(
+      scanOf([
+        found('flour', { quantity: 2, unit: 'bag' }),
+        found('tomato', {
+          quantity: 1,
+          unit: 'tin',
+          existing: {
+            id: 1,
+            quantity: 2,
+            unit: 'tin',
+            added_date: '2026-12-01',
+            package_amount: 400,
+            package_unit: 'g',
+          },
+        }),
+      ]),
+    )
+    expect(
+      (container?.querySelector('[aria-label="Amount for tomato"]') as HTMLInputElement).value,
+    ).toBe('400')
+    type('Amount for flour', '1.5')
+    type('Amount unit for flour', 'kg')
+    confirmGroceries.mockResolvedValueOnce({ outcomes: [], replaced_count: 0 })
+    await act(async () => button(/Add 2 items/).click())
+    const sent = (confirmGroceries.mock.calls[0] as [string, Record<string, unknown>[]])[1]
+    expect(sent[0]).toMatchObject({
+      name: 'flour',
+      quantity: 2,
+      package_amount: 1.5,
+      package_amount_unit: 'kg',
+    })
+    expect(sent[1]).toMatchObject({ name: 'tomato', package_amount: 400, package_amount_unit: 'g' })
+  })
+
   it('refuses to confirm a form that is not valid, and says which', async () => {
     mount()
     await readPhoto(scanOf([found('banana')]))

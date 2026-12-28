@@ -81,7 +81,7 @@ from mealsight.db import get_recipe_db
 from mealsight.matching.normalize import normalize_ingredient
 from mealsight.matching.specificity import find_full_specificity_match
 from mealsight.matching.synonyms import load_synonym_map, resolve_canonical
-from mealsight.pantry.deduction import amount_to_deduct, package_draw
+from mealsight.pantry.deduction import Stated, amount_to_deduct, package_draw, stated_of
 from mealsight.pantry.deduction import scale_factor as servings_scale
 from mealsight.pantry.limits import MAX_SERVINGS_MADE
 from mealsight.pantry.unit_compat import units_comparable
@@ -137,6 +137,42 @@ async def _candidate_ingredient_names(
         for item in match_result.get("matched_items", [])
         if item.get("name")
     ]
+
+
+# Containers that hold liquids: the size of one is more likely in ml than in g.
+_LIQUID_CONTAINERS = frozenset({"bottle", "carton", "jug", "pint", "litre", "liter"})
+
+
+def _size_unit_that_would_work(
+    pantry_item: dict[str, Any],
+    amount: float,
+    recipe_ingredient: dict[str, Any],
+    canonical: str,
+    stated: Stated | None,
+) -> tuple[str, list[str]] | None:
+    """(the unit to suggest, every unit that would work), each "g" or "ml", when giving this row a container
+    amount would let the line come off it; None when it would not.
+
+    A row with no amount, a quantity and an id can be asked for one. It is only worth asking when the recipe's
+    amount can be turned into that unit (flour in cups needs a density; "1 tin" needs its stated weight),
+    otherwise the answer would just move the line from "no size" to "cannot convert". When both would do, the
+    container decides: a bottle or a carton is read in ml, a bag or a jar in g."""
+    if pantry_item.get("package_amount") is not None or pantry_item.get("quantity") is None:
+        return None
+    if pantry_item.get("id") is None:
+        return None
+    text = f"{recipe_ingredient['name']} {recipe_ingredient.get('raw_measure') or ''}"
+    works = [
+        unit
+        for unit in ("g", "ml")
+        if package_draw(amount, recipe_ingredient.get("unit"), canonical, unit, text=text, stated=stated)
+        is not None
+    ]
+    if not works:
+        return None
+    if len(works) == 2 and str(pantry_item.get("unit") or "").lower() in _LIQUID_CONTAINERS:
+        return "ml", works
+    return works[0], works
 
 
 @dataclass
@@ -244,6 +280,7 @@ async def _plan_deduction(
                     key,
                     package_unit,
                     text=f"{recipe_ingredient['name']} {recipe_ingredient.get('raw_measure') or ''}",
+                    stated=stated_of(recipe_ingredient),
                 )
                 if draw is None:
                     # No honest conversion (no density held for this ingredient, or a unit that is not a
@@ -273,16 +310,27 @@ async def _plan_deduction(
             if not units_comparable(recipe_ingredient.get("unit"), pantry_item.get("unit")):
                 # "1 cup" against "2 jar" is not a subtraction anyone can do: leave the pantry as it is
                 # and say so, rather than removing a number that means something else.
-                skipped.append(
-                    {
-                        "name": name,
-                        "reason": "unit_mismatch",
-                        "recipe_quantity": needed,
-                        "recipe_unit": recipe_ingredient.get("unit"),
-                        "pantry_quantity": pantry_item.get("quantity"),
-                        "pantry_unit": pantry_item.get("unit"),
-                    }
+                skip: dict[str, Any] = {
+                    "name": name,
+                    "reason": "unit_mismatch",
+                    "recipe_quantity": needed,
+                    "recipe_unit": recipe_ingredient.get("unit"),
+                    "pantry_quantity": pantry_item.get("quantity"),
+                    "pantry_unit": pantry_item.get("unit"),
+                }
+                # The row has no container amount. If knowing it WOULD let this line come off, say which row
+                # and in what unit the size is most likely to be, so the receipt can ask for it right there.
+                size = _size_unit_that_would_work(
+                    pantry_item, amount.amount, recipe_ingredient, key, stated_of(recipe_ingredient)
                 )
+                if size is not None:
+                    skip.update(
+                        pantry_item_id=pantry_item["id"],
+                        pantry_name=pantry_item["name"],
+                        size_unit=size[0],
+                        size_units=size[1],
+                    )
+                skipped.append(skip)
                 continue
             # Exactly what the recipe used, a countable item included: a quarter of a tomato is a quarter, so
             # four single-serving cooks consume one tomato, not four. (The shopping list rounds UP; this not.)

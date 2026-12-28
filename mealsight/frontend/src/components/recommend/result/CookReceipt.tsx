@@ -1,3 +1,4 @@
+import { SetSizeInline } from '@/components/recommend/result/SetSizeInline'
 import { deductedLine, notDeductedLine } from '@/lib/cookDisplay'
 import type { DeductedIngredient, SkippedIngredient } from '@/types/cook'
 
@@ -17,7 +18,7 @@ export function CookReceipt({
 }) {
   const notDeducted = skipped.flatMap((item) => {
     const line = notDeductedLine(item)
-    return line ? [line] : []
+    return line ? [{ line, item }] : []
   })
   return (
     <>
@@ -37,9 +38,10 @@ export function CookReceipt({
         <div>
           <p className="text-label font-medium text-ink-600">Not taken off your pantry</p>
           <ul className="mt-1 flex flex-col gap-1">
-            {notDeducted.map((line) => (
+            {notDeducted.map(({ line, item }) => (
               <li key={line} className="text-label text-signal-info">
                 {line}
+                {item.pantry_item_id !== undefined && <SetSizeInline item={item} />}
               </li>
             ))}
           </ul>

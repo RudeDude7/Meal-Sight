@@ -5,9 +5,12 @@ import {
   amountFields,
   blankAmount,
   formatAmount,
+  containerSizeUnit,
   fullnessColor,
+  isContainerUnit,
   LOW_FULLNESS,
   fullnessView,
+  unitsOfKind,
 } from '@/lib/packageAmount'
 import type { PantryItem } from '@/types/pantry'
 
@@ -109,5 +112,25 @@ describe('fullnessColor', () => {
   it('never goes outside the range', () => {
     expect(fullnessColor(-1)).toBe(fullnessColor(0))
     expect(fullnessColor(3)).toBe(fullnessColor(1))
+  })
+})
+
+describe('the container a size is for', () => {
+  it('reads a bottle or carton in ml and a bag or jar in g', () => {
+    expect(containerSizeUnit('bottle')).toBe('ml')
+    expect(containerSizeUnit('cartons')).toBe('ml')
+    expect(containerSizeUnit('bag')).toBe('g')
+    expect(containerSizeUnit('jars')).toBe('g')
+    expect(containerSizeUnit(null)).toBe('g')
+  })
+  it('knows which units name a container', () => {
+    expect(isContainerUnit('bags')).toBe(true)
+    expect(isContainerUnit('count')).toBe(false)
+    expect(isContainerUnit('cup')).toBe(false)
+  })
+  it('offers mass units, volume units or both', () => {
+    expect(unitsOfKind(['g'])).toEqual(['g', 'kg', 'oz', 'lb'])
+    expect(unitsOfKind(['ml'])).toEqual(['ml', 'l'])
+    expect(unitsOfKind(['g', 'ml'])).toHaveLength(6)
   })
 })

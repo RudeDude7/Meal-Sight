@@ -43,6 +43,15 @@ export interface SkippedIngredient {
   recipe_unit?: string | null
   pantry_quantity?: number | null
   pantry_unit?: string | null
+  /**
+   * unit_mismatch only, and only when giving the row a container amount WOULD let the line come off it: the row
+   * to ask about, and the unit (g or ml) the size is most likely in. Absent when a size would not help.
+   */
+  pantry_item_id?: number
+  pantry_name?: string
+  size_unit?: 'g' | 'ml'
+  /** Every unit that would work: a size in grams only helps if the recipe's amount can become grams. */
+  size_units?: ('g' | 'ml')[]
 }
 
 /** POST /api/cook's own response — see cook.py's own module docstring. */

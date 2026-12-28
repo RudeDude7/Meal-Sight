@@ -295,6 +295,9 @@ export interface ExistingStock {
   quantity: number | null
   unit: string | null
   added_date: string
+  /** The size of one container the row is tracked in (g or ml); null when it has no amount. */
+  package_amount?: number | null
+  package_unit?: string | null
 }
 
 /** One item vision proposed. Null means vision did not report it; nothing is guessed. */

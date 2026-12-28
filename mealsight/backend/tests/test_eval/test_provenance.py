@@ -31,6 +31,7 @@ def test_each_component_changes_alone_when_its_lexicon_changes(monkeypatch: pyte
         "dietary_vocabulary",
         "protein_lexicon",
         "cuisine_families",
+        "cuisine_regions",
         "avoid_groups",
         "restriction_backstop_patterns",
         "matcher_normalization",
@@ -45,4 +46,7 @@ def test_each_component_changes_alone_when_its_lexicon_changes(monkeypatch: pyte
     monkeypatch.setattr(protein, "FLAVOURING_WORDS", protein.FLAVOURING_WORDS | {"zest"})
     after = component_versions()
     changed = {k for k in before if before[k] != after[k]}
-    assert changed == {"cuisine_families", "protein_lexicon"}
+    assert changed == {"cuisine_families", "protein_lexicon"}  # regions are a separate digest
+
+    monkeypatch.setattr(cuisine, "_REGIONS", (*cuisine._REGIONS, ("Horn of Africa", (), ("Ethiopian",))))
+    assert {k for k in before if before[k] != component_versions()[k]} >= {"cuisine_regions"}

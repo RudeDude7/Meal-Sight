@@ -23,7 +23,7 @@ from typing import Any
 
 from mealsight.config.settings import settings
 from mealsight.matching.avoid import ingredient_hits
-from mealsight.matching.cuisine import cuisines_match, lookup_cuisine_score
+from mealsight.matching.cuisine import cuisines_match, lookup_cuisine_score, region_of
 from mealsight.matching.diet import (
     INGREDIENT_ENFORCED,
     TAG_BACKED,
@@ -407,7 +407,12 @@ def context_dimension(
     cuisine = recipe.get("cuisine")
     if cuisine_asked:
         if isinstance(cuisine, str) and cuisines_match(str(cuisine_asked), cuisine):
-            sentences.append(f"Cuisine: {cuisine}, as you asked.")
+            region = region_of(str(cuisine_asked))
+            sentences.append(
+                f"Cuisine: {cuisine}, within the {region} region you asked for."
+                if region
+                else f"Cuisine: {cuisine}, as you asked."
+            )
         else:
             sentences.append(
                 f"You asked for {cuisine_asked} cuisine; this recipe is {cuisine}, "

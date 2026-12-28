@@ -30,6 +30,7 @@ from mealsight.db import get_pantry_db, get_recipe_db
 from mealsight.db.connection import Database
 from mealsight.matching.avoid import implied_dietary_tags
 from mealsight.matching.brand import food_words, strip_brand_suffix
+from mealsight.matching.cuisine import is_known_cuisine
 from mealsight.matching.normalize import normalize_ingredient
 from mealsight.matching.synonyms import load_synonym_map, resolve_canonical
 from mealsight.pantry.aliases import alias_key, load_alias_map
@@ -360,6 +361,20 @@ def _postprocess_constraints(
     return canonical_avoid_ingredients, normalized_dietary_restrictions, additional_context
 
 
+def _cuisine(raw: RawExtractedConstraints) -> str | None:
+    """The cuisine asked for. A place name inside a dish name is the DISH ("New York cheesecake"), not a
+    cuisine: when the model files a name this module does not know as a cuisine or region AND the same words
+    sit inside a longer wanted food, it is dropped here (the prompt asks for this, models do not always)."""
+    cuisine = (raw.cuisine_preference or "").strip()
+    if not cuisine or is_known_cuisine(cuisine):
+        return raw.cuisine_preference
+    dishes = [*raw.wanted_foods, raw.additional_context or ""]
+    inside = any(
+        cuisine.lower() in dish.lower() and len(dish.split()) > len(cuisine.split()) for dish in dishes
+    )
+    return None if inside else raw.cuisine_preference
+
+
 def _wanted_foods(raw: RawExtractedConstraints) -> list[str]:
     """What the speaker wants to eat. The model's own free-text leftover (additional_context) is kept here as
     well: a request the model could not file under any field used to end in a log line and nothing else, so
@@ -495,7 +510,7 @@ async def analyze_voice_memo(
         servings=raw.servings,
         max_cook_time_minutes=raw.max_cook_time_minutes,
         dietary_restrictions=normalized_dietary_restrictions,
-        cuisine_preference=raw.cuisine_preference,
+        cuisine_preference=_cuisine(raw),
         avoid_ingredients=canonical_avoid_ingredients,
         avoid_dishes=raw.avoid_dishes,
         mood_or_preference=raw.mood_or_preference,
@@ -589,7 +604,7 @@ async def analyze_text_input(
         servings=raw.servings,
         max_cook_time_minutes=raw.max_cook_time_minutes,
         dietary_restrictions=normalized_dietary_restrictions,
-        cuisine_preference=raw.cuisine_preference,
+        cuisine_preference=_cuisine(raw),
         avoid_ingredients=canonical_avoid_ingredients,
         avoid_dishes=raw.avoid_dishes,
         mood_or_preference=raw.mood_or_preference,

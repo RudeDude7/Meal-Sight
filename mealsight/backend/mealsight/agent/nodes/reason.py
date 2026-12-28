@@ -65,7 +65,7 @@ from mealsight.agent.reasoning_facts import names_with_importance as _with_impor
 from mealsight.agent.state import MealSightState
 from mealsight.agent.wait_status import run_with_heartbeat
 from mealsight.config.settings import settings
-from mealsight.matching.cuisine import cuisines_match, lookup_cuisine_score
+from mealsight.matching.cuisine import cuisines_match, lookup_cuisine_score, region_of
 from mealsight.pantry.expiring import usable_pantry_names
 from mealsight.providers import get_text_provider
 from mealsight.providers.mistral import estimate_text_tokens
@@ -205,7 +205,9 @@ def _cuisine_gap_sentence(unified: Any, candidates: list[dict[str, Any]]) -> str
     "Indian" matches the corpus label "India"). Scope is the shortlist."""
     asked = getattr(unified, "cuisine_preference", None)
     if asked and not any(cuisines_match(str(asked), str(c.get("cuisine") or "")) for c in candidates):
-        return f"None of the candidates is {asked} cuisine, so that request could not be met."
+        region = region_of(str(asked))
+        wanted = f"from the {region} region" if region else f"{asked} cuisine"
+        return f"None of the candidates is {wanted}, so that request could not be met."
     return None
 
 

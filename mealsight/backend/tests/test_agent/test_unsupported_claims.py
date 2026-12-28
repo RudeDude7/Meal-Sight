@@ -176,3 +176,10 @@ def test_a_limit_that_held_is_still_said_plainly() -> None:
         cook_time_fact(20, 30, as_written=20)
         == "Takes 20 min, and 20 min as written is within your 30-minute limit."
     )
+
+
+async def test_a_dish_with_a_qualifier_is_found_in_the_collection_and_a_cuisine_word_is_not_a_dish() -> None:
+    from mealsight.agent.request_audit import _tokens
+
+    assert _tokens("A classic New York cheesecake") == ["new", "york", "cheesecake"]
+    assert _tokens("Tunisian dinner", frozenset({"tunisian"})) == []

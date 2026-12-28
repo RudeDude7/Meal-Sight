@@ -12,7 +12,7 @@ copies: section 3 (numbers), section 4 (open items: strike or delete what is don
 section 5 (what the recorded evaluation scores describe). Keep entries short; if one
 needs a page, give it its own notes file and leave a pointer here.
 
-Last updated: 2026-12-27 (entries 1-93). Sections 1, 3, 4, 5 and 6 were rewritten on that date: they had not been kept in
+Last updated: 2026-12-27 (entries 1-94). Sections 1, 3, 4, 5 and 6 were rewritten on that date: they had not been kept in
 place since 2026-12-14 and described a system that no longer exists.
 
 
@@ -1641,6 +1641,26 @@ place since 2026-12-14 and described a system that no longer exists.
    History already passed the recorded count (2 and 4 verified); pantry "recipes using" has no size and keeps the base.
  - Checks: backend 2928 passed, frontend 491 passed, ruff, ruff format, mypy --strict clean. Eight old wording assertions updated.
    Not committed. Still owed: baseline corpus-hash re-record and the full eval run.
+
+94. NEW YORK REPLAYED; REGION LAYER FOR CUISINES (2026-12-28; uncommitted)
+ - R10 replay showed the New York fix incomplete: the model still returned cuisine "New York" next to the dish, and my request
+   audit said "No recipe in the collection is called that" although 52858 New York cheesecake exists (its name search needed every
+   word, "classic" defeated it). "Tunisian dinner" would also have been reported as an unmet dish. Fixed: an unknown cuisine
+   whose words sit inside a longer wanted food is dropped as a cuisine (processor._cuisine); the audit ignores qualifiers, meal
+   words and the asked cuisine's words. Replay: cuisine none, dish named, "the collection has New York cheesecake, but it was not
+   among the best matches" (dish names still do not drive the search).
+ - Regions added to matching/cuisine.py over the SAME keys (no second table): North African, Mediterranean, Middle Eastern, South
+   Asian, East Asian, Southeast Asian, Latin American, Nordic, Caribbean. A region request is satisfied by any cuisine within it;
+   never the reverse (Tunisian is not satisfied by Moroccan). Corpus: North African = Tunisian, Moroccan, Egyptian; Mediterranean
+   = 8 labels; Middle Eastern = Turkish, Egyptian; Nordic has no recipes. In no region: British, Canadian, Irish, Kenyan,
+   Netherlands, Polish, Russian, United States. Page says "within the North African region you asked for".
+ - Requested cuisine is a search filter and a wording check, not a ranking term (ranking uses the profile's scores). Per-recipe
+   match hash over the eval's cuisine requests unchanged (e778b15933ab before and after; family names x recipes 5497b0b530b0);
+   no cuisine_soft case is a region, so no cuisine_attainable label moves. New provenance key cuisine_regions (note only);
+   cuisine_families unchanged. Eval not run.
+ - Browser: North African returned Chakchouka (candidates Tunisian 4, Egyptian 5, Moroccan 1) with no "unmet" claim; Tunisian
+   candidates were Tunisian 8, Moroccan 0. Backend 2938 passed, frontend 491 passed, ruff, mypy --strict clean. Not committed.
+   Still owed: baseline corpus-hash re-record and the full eval run.
 
 ---------------------------------------------------------------------
 5. WHAT THE RECORDED EVALUATION SCORES DESCRIBE

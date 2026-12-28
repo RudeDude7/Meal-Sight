@@ -25,44 +25,12 @@ from mealsight.utils.logging import get_logger
 
 logger = get_logger("mealsight.agent.request_audit")
 
-_FILLER = frozenset(
-    [
-        "a",
-        "an",
-        "the",
-        "some",
-        "any",
-        "with",
-        "and",
-        "or",
-        "on",
-        "top",
-        "of",
-        "for",
-        "i",
-        "me",
-        "my",
-        "want",
-        "wants",
-        "like",
-        "would",
-        "please",
-        "something",
-        "anything",
-        "have",
-        "get",
-        "make",
-        "need",
-        "to",
-        "in",
-        "it",
-        "that",
-        "this",
-        "dish",
-        "meal",
-        "recipe",
-    ]
+_FILLER_WORDS = (
+    "a an the some any with and or on top of for i me my want wants like would please something anything "
+    "have get make need to in it that this dish meal recipe classic traditional homemade simple easy quick "
+    "tasty delicious good great nice big favourite favorite dinner lunch breakfast supper tonight food"
 )
+_FILLER = frozenset(_FILLER_WORDS.split())  # noqa: SIM905 - kept as prose so the list stays readable
 
 # Tastes the recipe data can settle: the ingredient words that make a dish what the word says.
 _TASTE_WORDS: dict[str, tuple[frozenset[str], frozenset[str]]] = {
@@ -92,9 +60,11 @@ _TASTE_WORDS: dict[str, tuple[frozenset[str], frozenset[str]]] = {
 }
 
 
-def _tokens(text: str) -> list[str]:
+def _tokens(text: str, ignore: frozenset[str] = frozenset()) -> list[str]:
     words = re.findall(r"[a-z]+", text.lower())
-    return [normalize_ingredient(w) or w for w in words if w not in _FILLER and len(w) > 2]
+    return [
+        normalize_ingredient(w) or w for w in words if w not in _FILLER and w not in ignore and len(w) > 2
+    ]
 
 
 def _recipe_text(recipe: dict[str, Any]) -> tuple[str, set[str]]:
@@ -141,10 +111,16 @@ def _why_not_offered(found: dict[str, Any], restrictions: list[str]) -> str:
 
 
 async def _wanted_note(
-    asked: str, chosen: dict[str, Any], restrictions: list[str], candidate_ids: set[str]
+    asked: str,
+    chosen: dict[str, Any],
+    restrictions: list[str],
+    candidate_ids: set[str],
+    cuisine_words: frozenset[str] = frozenset(),
 ) -> str | None:
+    """cuisine_words are the words of the cuisine or region the user also asked for: "Tunisian dinner" is the
+    cuisine request, already judged where cuisine is, not a dish nobody has."""
     name, words = _recipe_text(chosen)
-    tokens = list(dict.fromkeys(_tokens(asked)))
+    tokens = list(dict.fromkeys(_tokens(asked, cuisine_words)))
     if not tokens:
         return None
     covered = [t for t in tokens if t in words]
@@ -204,7 +180,13 @@ async def request_notes(state: MealSightState) -> list[str]:
         for asked in unified.wanted_foods:
             if asked in blocked:
                 continue
-            note = await _wanted_note(asked, chosen, unified.dietary_restrictions, candidate_ids)
+            note = await _wanted_note(
+                asked,
+                chosen,
+                unified.dietary_restrictions,
+                candidate_ids,
+                frozenset(re.findall(r"[a-z]+", str(unified.cuisine_preference or "").lower())),
+            )
             if note:
                 notes.append(note)
         if unified.mood_or_preference:

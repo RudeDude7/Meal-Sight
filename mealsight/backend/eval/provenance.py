@@ -90,6 +90,7 @@ def component_versions() -> dict[str, str]:
         ),
         "protein_lexicon": digest({"groups": protein.PROTEIN_GROUPS, "flavouring": protein.FLAVOURING_WORDS}),
         "cuisine_families": digest(cuisine._FAMILIES),
+        "cuisine_regions": digest(cuisine._REGIONS),
         "avoid_groups": digest(avoid.ALLERGEN_GROUPS),
         "restriction_backstop_patterns": digest(
             {

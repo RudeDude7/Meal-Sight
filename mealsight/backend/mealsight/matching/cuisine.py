@@ -51,6 +51,40 @@ _FAMILIES: tuple[tuple[str, ...], ...] = (
     ("Russian", "russia"),
 )
 
+# Regions, over the SAME cuisine keys as the families above (there is no second cuisine table): a region name,
+# its other names, and the cuisines (by any name a family knows) that lie within it. A region request is
+# satisfied by any cuisine within it. The reverse never holds: a request for Tunisian is not satisfied by a
+# Moroccan recipe, and a region is never a cuisine a recipe can carry. A cuisine may sit in more than one
+# region (Egyptian is North African and Middle Eastern; Turkey and Egypt border the Mediterranean). Names with
+# no corpus recipe (the Nordic countries) are listed so a label added later is covered.
+_REGIONS: tuple[tuple[str, tuple[str, ...], tuple[str, ...]], ...] = (
+    ("North African", ("north africa",), ("Tunisian", "Moroccan", "Egyptian", "Algerian", "Libyan")),
+    (
+        "Mediterranean",
+        ("mediterranean sea",),
+        ("Greek", "Italian", "Spanish", "France", "Turkish", "Tunisian", "Moroccan", "Egyptian", "Lebanese"),
+    ),
+    (
+        "Middle Eastern",
+        ("middle east", "mideast"),
+        ("Turkish", "Egyptian", "Lebanese", "Syrian", "Israeli", "Iranian", "Persian", "Iraqi", "Jordanian"),
+    ),
+    ("South Asian", ("south asia",), ("India", "Pakistani", "Bangladeshi", "Sri Lankan", "Nepalese")),
+    ("East Asian", ("east asia",), ("Chinese", "Japanese", "Korean", "Taiwanese")),
+    (
+        "Southeast Asian",
+        ("southeast asia", "south east asian", "south east asia"),
+        ("Thai", "Vietnamese", "Malaysian", "Indonesian", "Filipino", "Singaporean", "Cambodian"),
+    ),
+    (
+        "Latin American",
+        ("latin america",),
+        ("Mexican", "Brazilian", "Argentinian", "Peruvian", "Colombian", "Chilean", "Cuban"),
+    ),
+    ("Nordic", ("scandinavian", "scandinavia"), ("Swedish", "Norwegian", "Danish", "Finnish", "Icelandic")),
+    ("Caribbean", ("west indian",), ("Jamaican", "Cuban", "Haitian", "Trinidadian")),
+)
+
 NEUTRAL_SCORE = 0.5
 _NON_WORD = re.compile(r"[^a-z\s]")
 
@@ -66,17 +100,52 @@ for _family in _FAMILIES:
         _KEY_BY_NAME[_norm(_name)] = _label_key
 
 
+_REGION_KEY_BY_NAME: dict[str, str] = {}
+_REGION_MEMBERS: dict[str, frozenset[str]] = {}
+
+
 def cuisine_key(name: str) -> str:
     """A canonical key: two names with the same key are the same cuisine."""
     normalized = _norm(name)
     return _KEY_BY_NAME.get(normalized, normalized)
 
 
+def _register_regions() -> None:
+    for label, aliases, members in _REGIONS:
+        key = _norm(label)
+        for name in (label, *aliases):
+            _REGION_KEY_BY_NAME[_norm(name)] = key
+        _REGION_MEMBERS[key] = frozenset(cuisine_key(m) for m in members)
+
+
+_register_regions()
+
+
+def region_of(name: str | None) -> str | None:
+    """The region's display name when `name` is a region ("north africa" -> "North African"), else None."""
+    if not name:
+        return None
+    key = _REGION_KEY_BY_NAME.get(_norm(name))
+    return next((label for label, _a, _m in _REGIONS if _norm(label) == key), None) if key else None
+
+
+def is_known_cuisine(name: str | None) -> bool:
+    """A cuisine or region this module knows by name (so "New York" or "Tuesday" is not one)."""
+    if not name:
+        return False
+    normalized = _norm(name)
+    return normalized in _KEY_BY_NAME or normalized in _REGION_KEY_BY_NAME
+
+
 def cuisines_match(asked: str | None, label: str | None) -> bool:
-    """Whether a requested cuisine and a recipe's label are the same cuisine."""
+    """Whether a recipe's cuisine label satisfies the requested cuisine: the same cuisine, or, when a region
+    was asked for, any cuisine within it. Never the other way round."""
     if not asked or not label:
         return False
-    return cuisine_key(asked) == cuisine_key(label)
+    if cuisine_key(asked) == cuisine_key(label):
+        return True
+    region = _REGION_KEY_BY_NAME.get(_norm(asked))
+    return region is not None and cuisine_key(label) in _REGION_MEMBERS[region]
 
 
 def corpus_labels_for(asked: str, labels: Iterable[str]) -> list[str]:

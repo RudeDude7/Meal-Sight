@@ -72,7 +72,10 @@ async def get_pantry(
 
     freshness_filter:
         "all" — no freshness filtering at all.
-        "fresh" — only items whose stored freshness_status is "fresh".
+        "fresh" — only items still comfortably within their shelf life: days_remaining is known and ABOVE
+        settings.expiring_soon_days, and the condition a photo last observed (freshness_status, see below) is
+        "fresh". It is the complement of "expiring_soon": nothing expired or expiring is ever "fresh". It used
+        to test only the observed condition, which reads "fresh" for food that expired weeks ago.
         "expiring_soon" — only items whose days_remaining is known and
         at or below settings.expiring_soon_days (this includes items
         already past their estimated shelf life, i.e. days_remaining <= 0
@@ -108,7 +111,11 @@ async def get_pantry(
     items: list[PantryItem] = []
     for row in rows:
         item = _row_to_item(row, today, tz)
-        if freshness_filter == "fresh" and item.freshness_status != "fresh":
+        if freshness_filter == "fresh" and (
+            item.days_remaining is None
+            or item.days_remaining <= settings.expiring_soon_days
+            or item.freshness_status != "fresh"
+        ):
             continue
         if freshness_filter == "expiring_soon" and (
             item.days_remaining is None or item.days_remaining > settings.expiring_soon_days

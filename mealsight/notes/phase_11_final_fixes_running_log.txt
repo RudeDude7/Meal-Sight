@@ -12,7 +12,7 @@ copies: section 3 (numbers), section 4 (open items: strike or delete what is don
 section 5 (what the recorded evaluation scores describe). Keep entries short; if one
 needs a page, give it its own notes file and leave a pointer here.
 
-Last updated: 2026-12-27 (entries 1-109). Sections 1, 3, 4, 5 and 6 were rewritten on that date: they had not been kept in
+Last updated: 2026-12-27 (entries 1-110). Sections 1, 3, 4, 5 and 6 were rewritten on that date: they had not been kept in
 place since 2026-12-14 and described a system that no longer exists.
 
 
@@ -1994,6 +1994,33 @@ place since 2026-12-14 and described a system that no longer exists.
    a tomato; the photo summary gained `rounded`). Known, unchanged: a list line is found by its normalised recipe name, so two lines of one recipe with the same
    normalised name lose one quantity. Backend 3,131 passed, frontend 560; ruff, format, mypy --strict clean. Real backend on 8000 restarted. Eval run and baseline
    re-record still owed.
+
+110. FINDINGS 6, 7, 10: THE CONTAINER MODEL CAN NO LONGER CONTRADICT ITSELF (2026-12-29; uncommitted)
+ - 6. A tracked row (an amount per container) cannot hold a fraction of a container (0.5 bag with 500 g left) and its unit cannot become a measure
+   (g, kg, ml, cup, oz): refused once, in pantry/edit.py after the amounts are worked out, whichever field caused it. The unit refusal uses the same
+   PantryEditError family and "tracked in {unit}" wording as the g-to-ml guard. A container word ("sack") is fine; stopping tracking in the same edit lets
+   the unit become a measure; an untracked row may still hold 0.5 kg.
+ - 7. FLOOR ON A SIZE: 0.1 g or ml (a tenth, the mirror of the 100 kg cap; still allows a 0.5 g jar of saffron). 0.0001, 0.05, 0.099 are refused, in both
+   the edit and capture paths (pantry/limits.package_size_problem).
+ - 10a. A size on a row with an unknown quantity makes it 1 container and now SAYS so: EditItemResult.notes ("You hadn't said how many there were, so this is
+   recorded as 1 container of 500 g. Change the quantity if that is wrong."), shown in the Pantry page notice and in the receipt size control.
+ - 10b. remaining_amount is ALWAYS g or ml (stored unit refused otherwise; typed kg/oz/l/cup converted on the way in; every real row is g or ml), so one
+   precision serves: snap_amount(x) = round(x, 2) (0.01 g/ml, below any kitchen scale and the grid every cook draw already uses), applied wherever
+   remaining_amount is written (cook draw, edit, capture add/replace). Each stored value is then the exact decimal result, so nothing accumulates; a
+   coarser grid (0.1) would lose up to 0.05 g per small draw. Before: dust was harmless (max error 1.8e-12 after 100 draws, 8.7e-10 after 10,000) but on
+   ~97% of stored values. A remainder under half a step (0.005) snaps to 0 and reads as empty; EMPTY_EPSILON is now that tolerance and container_count
+   uses it as an absolute amount (was a ratio of 1e-6). Typing less than 0.01 left is refused ("counts as none left"). Sizes are NOT snapped (an averaged
+   833.33... size is a derived number; snapping it could make a container hold less than is in it). Old dust cleans itself on the next write; no real row has any.
+ - 10c. NOT renamed (a migration on the real pantry for a name is not worth it). Correction to the premise: freshness_status was consumed, by get_pantry's
+   freshness_filter="fresh" (MCP tool and GET /api/pantry; no in-repo caller). That filter returned food expired 13 days because the field is the CONDITION a
+   photo observed, not a date. "fresh" now means: days_remaining known and above expiring_soon_days AND observed fresh (the exact complement of expiring_soon;
+   rows with no date are excluded). The field's meaning is documented on the column (pantry.sql), PantryItem/PantryItemInput, the tool docstrings and the
+   frontend types. The rename to vision_condition is KNOWN_ISSUES #20, to fold into a future migration done for another reason.
+ - BROWSER (scratch): fractional containers and measure units refused; 0.0001 g refused, 0.1 g and 0.5 g saffron accepted, 100 kg accepted and 100.1 kg capped;
+   ten cooks from one row = exact decimal arithmetic with 0 dust; an off-grid 833.33 g size stays exact over further cooks; fresh filter 85 rows, minimum 4
+   days, none expired, no overlap with expiring_soon. Without the draw snap three new tests fail. Backend 3,145 passed, frontend 560; ruff, format, mypy
+   --strict clean. Real backend on 8000 restarted. One interaction: resizing keeps what is left (finding 1 fix), so shrinking a tiny remainder into a 100 kg
+   size on the same row is refused ("fits in 0 container(s)"). Eval run and baseline re-record still owed.
 
 ---------------------------------------------------------------------
 5. WHAT THE RECORDED EVALUATION SCORES DESCRIBE

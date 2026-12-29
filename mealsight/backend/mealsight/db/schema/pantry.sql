@@ -13,6 +13,8 @@ CREATE TABLE IF NOT EXISTS pantry (
     quantity REAL,
     unit TEXT,
     category TEXT NOT NULL,
+    -- The CONDITION a photo observed ('fresh', 'wilted', ...), not an expiry: it stays 'fresh' for food that expired
+    -- weeks ago. Expiry is estimated_shelf_days / expiry_date, read as days_remaining. (Would be vision_condition.)
     freshness_status TEXT DEFAULT 'fresh',
     estimated_shelf_days INTEGER,
     added_date TIMESTAMP DEFAULT CURRENT_TIMESTAMP,

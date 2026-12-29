@@ -5,6 +5,7 @@ import type { Importance } from '@/types/matching'
 /** printed: typed from the pack. derived: made-on date plus a duration. estimated: a guess from a table. */
 export type ExpirySource = 'estimated' | 'printed' | 'derived'
 
+/** 'fresh' = comfortably inside its shelf life (above the expiring-soon window) and seen fresh; never expired food. */
 export type FreshnessFilter = 'expiring_soon' | 'fresh' | 'all'
 
 export type GrocerySection =
@@ -36,6 +37,7 @@ export interface PantryItem {
   quantity: number | null
   unit: string | null
   category: string
+  /** The condition a photo last observed ("fresh", "wilted"...): NOT date-based, and "fresh" for expired food. Use days_remaining. */
   freshness_status: string
   estimated_shelf_days: number | null
   days_remaining: number | null
@@ -272,6 +274,8 @@ export interface PantryEditResult {
   name: string
   merged_into_id: number | null
   item: PantryItem
+  /** What the edit did that was not asked for in so many words (a size on an unknown quantity makes it 1). */
+  notes?: string[]
 }
 
 export interface PantryDeleteOutcome {

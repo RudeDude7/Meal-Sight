@@ -13,7 +13,7 @@ from mealsight.db import get_pantry_db, get_recipe_db
 from mealsight.db.connection import Database
 from mealsight.matching.normalize import normalize_ingredient
 from mealsight.matching.synonyms import load_synonym_map, resolve_canonical
-from mealsight.pantry.amounts import EMPTY_EPSILON, container_count
+from mealsight.pantry.amounts import EMPTY_EPSILON, container_count, snap_amount
 from mealsight.pantry.models import RemovalDetail, RemovalItemInput, RemovalResult
 from mealsight.pantry.unit_compat import COUNT_EXHAUSTED_BELOW, is_discrete
 
@@ -29,7 +29,7 @@ async def _draw_from_amount(
     before_remaining = float(existing["remaining_amount"])
     containers_before = container_count(before_remaining, package)
     taken = min(item.amount_used, before_remaining)
-    left = before_remaining - taken
+    left = snap_amount(before_remaining - taken)
     emptied = left <= EMPTY_EPSILON
     containers_after = 0 if emptied else container_count(left, package)
 

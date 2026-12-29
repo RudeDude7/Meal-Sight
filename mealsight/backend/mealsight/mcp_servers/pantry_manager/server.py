@@ -115,7 +115,9 @@ async def update_pantry(items: list[PantryItemInput]) -> dict[str, Any]:
     with a smaller quantity expecting it to subtract.
 
     Each item needs name, quantity, unit, category, and optionally
-    freshness_status (defaults to "fresh").
+    freshness_status (defaults to "fresh"). freshness_status is the CONDITION seen in a photo ("fresh",
+    "wilted", ...), not an expiry: it says nothing about dates (that is days_remaining), and is "fresh" for
+    anything not observed otherwise.
 
     Returns {"added_count", "updated_count", "flagged_count", "details":
     [{"name", "canonical_name", "action": "added"|"updated",
@@ -146,7 +148,9 @@ async def get_pantry(
     is still missing.
 
     freshness_filter (omit for no freshness filtering at all):
-        "fresh" — only items whose stored freshness_status is "fresh".
+        "fresh" — only items still comfortably within their shelf life: days_remaining is known and above the
+        expiring-soon threshold, and the condition a photo last observed is "fresh". Nothing expired or
+        expiring soon is ever returned for "fresh".
         "expiring_soon" — only items at or below the configured
         expiring-soon threshold, including items already past their
         estimated shelf life. Prefer flag_expiring over this option when

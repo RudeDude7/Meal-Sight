@@ -18,6 +18,10 @@ from __future__ import annotations
 import math
 
 MAX_QUANTITY = 100_000.0
+# THE FLOOR ON ONE CONTAINER'S SIZE: a tenth of a gram (or millilitre), the mirror of the 100 kg ceiling. It
+# still allows the smallest real things people keep (a 0.5 g jar of saffron, a vial of vanilla) and refuses
+# 0.0001 g, which is a typo or a wrong unit and would make every deduction empty the container.
+MIN_PACKAGE_AMOUNT = 0.1
 # Nobody cooks 999,999 portions. The same ceiling the scaled-recipe and what-if endpoints already use.
 MAX_SERVINGS_MADE = 100
 
@@ -39,6 +43,16 @@ def quantity_problem(value: float, what: str = "Quantity") -> str | None:
         return f"{what} must be a real number."
     if value > MAX_QUANTITY:
         return too_large_message(what)
+    return None
+
+
+def package_size_problem(value: float, what: str = "The amount in each container") -> str | None:
+    """Why this is too small to be what one container holds (in g or ml), or None."""
+    if value < MIN_PACKAGE_AMOUNT:
+        return (
+            f"{what} must be at least {MIN_PACKAGE_AMOUNT:g} g or ml (a tenth of a gram is enough for "
+            "saffron). Check the unit, or leave it blank if you don't know it."
+        )
     return None
 
 

@@ -347,3 +347,16 @@ boundary as the unit-conversion decision in SCOPE_AND_TRADEOFFS.md ("Where quant
 again changes nothing, but it is a one-off living permanently in the boot path, which reads as though it were still needed.
 
 **What a fix would involve:** record that it has run, or remove it once no deployment still holds the old shape.
+
+## 20. `pantry.freshness_status` is named for something it is not (open; fold into the next migration)
+
+**Description:** The column, the `PantryItem`/`PantryItemInput` fields and the tool and API payloads call it `freshness_status`, but
+it holds the CONDITION a photo observed ("fresh", "wilted", ...), not anything date-based: it reads "fresh" for food that expired
+weeks ago. Expiry is `days_remaining`. Its meaning is now documented on the column, the models and the tool docstrings, and the
+`freshness_filter="fresh"` option no longer returns expired or expiring food (it means: more than `expiring_soon_days` left, and
+observed fresh). The name still misleads.
+
+**What a fix would involve:** rename the column to `vision_condition` (matching `vision_text` and `vision_confidence`) with
+`ALTER TABLE ... RENAME COLUMN`, and update the models, the tool and API payloads, the eval and test-session inserts, about 15
+test fixtures and the frontend types. Deliberately NOT done on its own: it is a migration on the user's real pantry for a name,
+so it waits for a migration that is happening for another reason.

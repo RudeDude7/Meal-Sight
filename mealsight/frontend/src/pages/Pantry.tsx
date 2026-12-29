@@ -150,7 +150,12 @@ export function Pantry() {
     // wrong whenever the pantry changed since the page loaded.)
     const result = await editPantryItem(item.id, changes)
     const message = describeEdit(result)
-    setNotice(message ? { tone: 'info', text: message } : null)
+    const notes = result.notes ?? []
+    setNotice(
+      message || notes.length > 0
+        ? { tone: 'info', text: message ?? notes[0]!, lines: message ? notes : notes.slice(1) }
+        : null,
+    )
     await load()
   }
 

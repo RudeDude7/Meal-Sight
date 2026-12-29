@@ -447,3 +447,247 @@ async def test_replace_with_a_size_still_means_full_containers(pantry_db: Databa
     )
     assert result.failed_count == 0, result.outcomes
     assert await _state(pantry_db) == (450.0, "g", 450.0)
+
+
+# --- a tracked row cannot contradict itself ---------------------------------------------------------------
+
+
+async def test_a_tracked_row_cannot_hold_a_fraction_of_a_container(pantry_db: Database) -> None:
+    await _jar(pantry_db, containers=2)
+    row = await _row(pantry_db, "peanut butter")
+    assert row is not None
+    for changes in ({"quantity": 0.5}, {"quantity": 1.5}, {"quantity": 0.5, "remaining_amount": 200}):
+        with pytest.raises(PantryEditError) as refused:
+            await edit_pantry_item(int(row["id"]), changes, pantry_db=pantry_db, synonym_map={})
+        assert refused.value.parameter in ("quantity", "remaining_amount"), changes
+    after = await _row(pantry_db, "peanut butter")
+    assert after is not None and (after["quantity"], after["remaining_amount"]) == (2.0, 900.0)
+    with pytest.raises(PantryEditError) as bare:
+        await edit_pantry_item(int(row["id"]), {"quantity": 0.5}, pantry_db=pantry_db, synonym_map={})
+    assert bare.value.parameter == "quantity"
+    assert "whole containers" in bare.value.message and "amount left" in bare.value.message
+
+
+async def test_a_tracked_row_cannot_have_its_unit_changed_to_a_measure(pantry_db: Database) -> None:
+    await _jar(pantry_db)
+    row = await _row(pantry_db, "peanut butter")
+    assert row is not None
+    for unit in ("g", "kg", "ml", "cup", "oz"):
+        with pytest.raises(PantryEditError) as refused:
+            await edit_pantry_item(int(row["id"]), {"unit": unit}, pantry_db=pantry_db, synonym_map={})
+        assert refused.value.parameter == "unit" and "names the container" in refused.value.message
+    after = await _row(pantry_db, "peanut butter")
+    assert after is not None and after["unit"] == "jar"
+    await edit_pantry_item(
+        int(row["id"]), {"unit": "tub"}, pantry_db=pantry_db, synonym_map={}
+    )  # a container word
+    assert (await _row(pantry_db, "peanut butter"))["unit"] == "tub"  # type: ignore[index]
+
+
+async def test_the_unit_may_become_a_measure_in_the_same_edit_that_stops_tracking(
+    pantry_db: Database,
+) -> None:
+    await _jar(pantry_db)
+    row = await _row(pantry_db, "peanut butter")
+    assert row is not None
+    await edit_pantry_item(
+        int(row["id"]),
+        {"package_amount": None, "unit": "g", "quantity": 450},
+        pantry_db=pantry_db,
+        synonym_map={},
+    )
+    after = await _row(pantry_db, "peanut butter")
+    assert after is not None and (after["unit"], after["quantity"], after["package_amount"]) == (
+        "g",
+        450.0,
+        None,
+    )
+
+
+async def test_an_untracked_row_may_still_hold_a_fraction_in_any_unit(pantry_db: Database) -> None:
+    await confirm_items(
+        [ConfirmItem(name="rice", quantity=2, unit="bag", category="grain")],
+        pantry_db=pantry_db,
+        synonym_map={},
+    )
+    row = await _row(pantry_db, "rice")
+    assert row is not None
+    await edit_pantry_item(
+        int(row["id"]), {"quantity": 0.5, "unit": "kg"}, pantry_db=pantry_db, synonym_map={}
+    )
+    after = await _row(pantry_db, "rice")
+    assert after is not None and (after["quantity"], after["unit"]) == (0.5, "kg")
+
+
+async def test_a_size_below_a_tenth_of_a_gram_is_refused_and_a_tenth_is_accepted(pantry_db: Database) -> None:
+    await confirm_items(
+        [ConfirmItem(name="saffron", quantity=1, unit="jar", category="spice")],
+        pantry_db=pantry_db,
+        synonym_map={},
+    )
+    row = await _row(pantry_db, "saffron")
+    assert row is not None
+    for bad in (0.0001, 0.05, 0.099):
+        with pytest.raises(PantryEditError) as refused:
+            await edit_pantry_item(
+                int(row["id"]),
+                {"package_amount": bad, "package_unit": "g"},
+                pantry_db=pantry_db,
+                synonym_map={},
+            )
+        assert refused.value.parameter == "package_amount" and "at least 0.1" in refused.value.message
+    for fine in (0.1, 0.5):
+        await edit_pantry_item(
+            int(row["id"]), {"package_amount": fine, "package_unit": "g"}, pantry_db=pantry_db, synonym_map={}
+        )
+        assert (await _row(pantry_db, "saffron"))["package_amount"] == fine  # type: ignore[index]
+
+
+async def test_the_floor_applies_to_a_new_item_with_a_size_too(pantry_db: Database) -> None:
+    result = await confirm_items(
+        [
+            ConfirmItem(
+                name="vanilla pods",
+                quantity=1,
+                unit="jar",
+                category="spice",
+                package_amount=0.0001,
+                package_amount_unit="g",
+            )
+        ],
+        pantry_db=pantry_db,
+        synonym_map={},
+    )
+    assert result.failed_count == 1 and "at least 0.1" in (result.outcomes[0].error or "")
+    ok = await confirm_items(
+        [
+            ConfirmItem(
+                name="saffron",
+                quantity=1,
+                unit="jar",
+                category="spice",
+                package_amount=0.5,
+                package_amount_unit="g",
+            )
+        ],
+        pantry_db=pantry_db,
+        synonym_map={},
+    )
+    assert ok.failed_count == 0
+
+
+async def test_a_size_on_a_row_with_an_unknown_quantity_says_it_made_it_one(pantry_db: Database) -> None:
+    await confirm_items(
+        [ConfirmItem(name="rice", quantity=None, unit="bag", category="grain")],
+        pantry_db=pantry_db,
+        synonym_map={},
+    )
+    row = await _row(pantry_db, "rice")
+    assert row is not None and row["quantity"] is None
+    result = await edit_pantry_item(
+        int(row["id"]), {"package_amount": 500, "package_unit": "g"}, pantry_db=pantry_db, synonym_map={}
+    )
+    assert result.item.quantity == 1.0
+    assert (
+        result.notes
+        and "hadn't said how many" in result.notes[0]
+        and "1 container of 500 g" in result.notes[0]
+    )
+    # A row whose quantity IS known says nothing of the kind.
+    await _jar(pantry_db)
+    jar = await _row(pantry_db, "peanut butter")
+    assert jar is not None
+    quiet = await edit_pantry_item(
+        int(jar["id"]), {"package_amount": 450, "package_unit": "g"}, pantry_db=pantry_db, synonym_map={}
+    )
+    assert quiet.notes == []
+
+
+# --- what is left is kept on a 0.01 grid ------------------------------------------------------------------
+
+
+async def test_ten_consecutive_cooks_leave_no_dust_and_no_drift_against_exact_arithmetic(
+    pantry_db: Database,
+) -> None:
+    from decimal import Decimal
+
+    await _jar(pantry_db, containers=6, size=450)  # 2700 g
+    exact = Decimal("2700")
+    draws = ["129.87", "31.31", "4.17", "0.04", "58.33", "12.5", "0.01", "99.99", "7.77", "33.33"]
+    for text in draws:
+        await remove_items(_draw_exact(float(text)), pantry_db=pantry_db, synonym_map={})
+        exact -= Decimal(text)
+        row = await _row(pantry_db, "peanut butter")
+        assert row is not None
+        assert row["remaining_amount"] == float(exact)  # the stored float IS the exact decimal result
+        assert round(row["remaining_amount"], 2) == row["remaining_amount"]  # and carries no dust
+    assert exact == Decimal("2322.68")
+
+
+def _draw_exact(grams: float) -> list[RemovalItemInput]:
+    return _draw(grams)
+
+
+async def test_an_off_grid_size_snaps_the_amount_once_and_it_stays(pantry_db: Database) -> None:
+    """2 jars of 450 g plus a jar of 1000 g: the averaged size is 633.33…, and what is left stays exact."""
+    await _jar(pantry_db, containers=2, size=450)
+    await confirm_items(
+        [
+            ConfirmItem(
+                name="peanut butter",
+                quantity=1,
+                unit="jar",
+                category="other",
+                package_amount=1000,
+                package_amount_unit="g",
+            )
+        ],
+        pantry_db=pantry_db,
+        synonym_map={},
+    )
+    row = await _row(pantry_db, "peanut butter")
+    assert row is not None
+    assert row["package_amount"] == pytest.approx(1900 / 3) and row["remaining_amount"] == 1900.0
+    for grams in (0.3, 0.3, 0.3):
+        await remove_items(_draw(grams), pantry_db=pantry_db, synonym_map={})
+    after = await _row(pantry_db, "peanut butter")
+    assert after is not None and after["remaining_amount"] == 1899.1 and after["quantity"] == 3.0
+
+
+async def test_a_remainder_below_the_grid_reads_as_empty(pantry_db: Database) -> None:
+    await _jar(pantry_db, containers=1, size=450)
+    result = await remove_items(_draw(449.996), pantry_db=pantry_db, synonym_map={})
+    assert result.details[0].deleted is True  # 0.004 g left is below the 0.01 grid: nothing left
+    assert await _row(pantry_db, "peanut butter") is None
+
+
+async def test_a_remainder_on_the_grid_is_not_empty(pantry_db: Database) -> None:
+    await _jar(pantry_db, containers=1, size=450)
+    await remove_items(_draw(449.99), pantry_db=pantry_db, synonym_map={})
+    row = await _row(pantry_db, "peanut butter")
+    assert row is not None and row["remaining_amount"] == 0.01 and row["quantity"] == 1.0
+
+
+async def test_typing_less_than_the_grid_as_what_is_left_is_refused(pantry_db: Database) -> None:
+    await _jar(pantry_db)
+    row = await _row(pantry_db, "peanut butter")
+    assert row is not None
+    with pytest.raises(PantryEditError) as refused:
+        await edit_pantry_item(
+            int(row["id"]), {"remaining_amount": 0.004}, pantry_db=pantry_db, synonym_map={}
+        )
+    assert refused.value.parameter == "remaining_amount" and "none left" in refused.value.message
+
+
+async def test_existing_dust_is_cleaned_the_next_time_the_row_is_written(pantry_db: Database) -> None:
+    await _jar(pantry_db, containers=1, size=450)
+    row = await _row(pantry_db, "peanut butter")
+    assert row is not None
+    await pantry_db.execute(
+        "UPDATE pantry SET remaining_amount = 191.44000000000005 WHERE id = ?", (row["id"],)
+    )
+    await edit_pantry_item(
+        int(row["id"]), {"package_amount": 450, "package_unit": "g"}, pantry_db=pantry_db, synonym_map={}
+    )
+    after = await _row(pantry_db, "peanut butter")
+    assert after is not None and after["remaining_amount"] == 191.44

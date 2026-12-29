@@ -15,6 +15,7 @@ import type { SkippedIngredient } from '@/types/cook'
 export function SetSizeInline({ item }: { item: SkippedIngredient }) {
   const [draft, setDraft] = useState<AmountDraft>({ size: '', unit: item.size_unit ?? 'g' })
   const [status, setStatus] = useState<'idle' | 'saving' | 'saved'>('idle')
+  const [notes, setNotes] = useState<string[]>([])
   const [error, setError] = useState<string | null>(null)
   const container = item.pantry_unit ?? 'container'
   const label = item.pantry_name ?? item.name
@@ -28,7 +29,8 @@ export function SetSizeInline({ item }: { item: SkippedIngredient }) {
     setError(null)
     setStatus('saving')
     try {
-      await editPantryItem(item.pantry_item_id as number, amountFields(draft))
+      const result = await editPantryItem(item.pantry_item_id as number, amountFields(draft))
+      setNotes(result.notes ?? [])
       setStatus('saved')
     } catch (err) {
       setStatus('idle')
@@ -46,7 +48,7 @@ export function SetSizeInline({ item }: { item: SkippedIngredient }) {
     return (
       <p className="mt-1 text-label text-signal-positive" data-testid="size-saved">
         Saved: each {container} of {label} holds {draft.size} {draft.unit}. It will be taken off
-        from your next cook.
+        from your next cook.{notes.length > 0 ? ` ${notes.join(' ')}` : ''}
       </p>
     )
   }

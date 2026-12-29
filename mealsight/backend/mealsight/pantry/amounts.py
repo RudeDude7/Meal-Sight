@@ -51,8 +51,24 @@ _VOLUME_ML = {
 }
 
 PACKAGE_UNITS = ("g", "ml")
-# A fraction of a unit below which a container counts as used up (float noise from repeated subtraction).
-EMPTY_EPSILON = 1e-6
+# WHAT IS LEFT IS KEPT ON A 0.01 GRID. remaining_amount is always grams or millilitres (PACKAGE_UNITS: a typed
+# kg, lb, oz or litre is converted on the way in and refused as a stored unit), so a hundredth is 0.01 g,
+# below any kitchen scale. It is also the grid every deduction already uses (the cook rounds each draw to 2
+# places), so snapping what is left to it makes every stored value the exact decimal result and nothing can
+# accumulate: float dust (2715.6400000000003) is gone, and there is no drift because each step lands on the
+# same grid the draws are on. A coarser grid (0.1) would lose up to 0.05 g per small draw, which does drift.
+AMOUNT_DECIMALS = 2
+AMOUNT_GRID = 0.01
+# Less than half a grid step is nothing left: a remainder that snaps to 0, and the tolerance every comparison
+# of an amount with a container (is it full, is it empty, how many containers are in play) uses.
+EMPTY_EPSILON = AMOUNT_GRID / 2 + 1e-9
+
+
+def snap_amount(value: float) -> float:
+    """An amount left, in g or ml, on the 0.01 grid (the one place amounts are rounded for storage)."""
+    return round(value, AMOUNT_DECIMALS) + 0.0  # + 0.0: never -0.0
+
+
 # A container this empty counts as running low. It is the level at which the fullness bar used to turn red
 # (the bar now blends, but its red end is this low end), and the Grocery list offers to re-buy at the same
 # point so the two never disagree. The web app's LOW_FULLNESS (src/lib/packageAmount.ts) is the same number.
@@ -113,7 +129,7 @@ def container_count(remaining: float, package_amount: float) -> int:
     """How many containers are still in play: one for any amount left in a container, never fewer than 0."""
     if remaining <= EMPTY_EPSILON or package_amount <= 0:
         return 0
-    return math.ceil(remaining / package_amount - EMPTY_EPSILON)
+    return math.ceil((remaining - EMPTY_EPSILON) / package_amount)
 
 
 def fullness(remaining: float | None, package_amount: float | None, containers: float | None) -> float | None:

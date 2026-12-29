@@ -27,7 +27,13 @@ from mealsight.matching.normalize import normalize_ingredient
 from mealsight.matching.synonyms import load_synonym_map, resolve_canonical
 from mealsight.pantry._datetime_utils import parse_sqlite_timestamp
 from mealsight.pantry.aliases import record_correction
-from mealsight.pantry.amounts import EMPTY_EPSILON, PACKAGE_UNITS, container_count
+from mealsight.pantry.amounts import (
+    EMPTY_EPSILON,
+    PACKAGE_UNITS,
+    container_count,
+    snap_amount,
+    to_package_amount,
+)
 from mealsight.pantry.category import PANTRY_CATEGORIES, resolve_category
 from mealsight.pantry.deduction import is_indivisible, whole_only_problem
 from mealsight.pantry.expiry import (
@@ -39,7 +45,7 @@ from mealsight.pantry.expiry import (
     resolve_timezone,
     today_in,
 )
-from mealsight.pantry.limits import quantity_problem, total_problem
+from mealsight.pantry.limits import package_size_problem, quantity_problem, total_problem
 from mealsight.pantry.models import DeleteItemOutcome, DeleteItemsResult, EditItemResult
 from mealsight.pantry.query import row_to_item
 from mealsight.pantry.shelf_life import load_shelf_life_map, resolve_shelf_life
@@ -123,6 +129,18 @@ def _clean_changes(changes: Mapping[str, Any]) -> dict[str, Any]:
                 raise PantryEditError("invalid", "An amount must be a number above 0.", field)
             if value is not None and (problem := quantity_problem(float(value), "The amount")):
                 raise PantryEditError("invalid", problem, field)
+            if (
+                field == "package_amount"
+                and value is not None
+                and (problem := package_size_problem(float(value)))
+            ):
+                raise PantryEditError("invalid", problem, field)
+            if field == "remaining_amount" and value is not None and float(value) < EMPTY_EPSILON:
+                raise PantryEditError(
+                    "invalid",
+                    "Less than 0.01 g or ml left counts as none left. Use Remove to delete the item.",
+                    field,
+                )
             cleaned[field] = None if value is None else float(value)
     if "package_unit" in changes:
         package_unit = changes["package_unit"]
@@ -213,6 +231,34 @@ def _row_expiry(columns: Mapping[str, Any], added: str, shelf_days: int | None, 
 def _resolve_amounts(
     row: Any, cleaned: Mapping[str, Any], quantity: float | None
 ) -> tuple[float | None, float | None, str | None, float | None]:
+    """_resolve_core, then the two things a tracked row can never be: a fraction of a container, or counted
+    in a measure. Both are refused here, once, whichever field of the edit caused them."""
+    resolved = _resolve_core(row, cleaned, quantity)
+    containers, package, package_unit, _remaining = resolved
+    if package is None:
+        return resolved
+    if containers is not None and abs(containers - round(containers)) > 1e-9:
+        raise PantryEditError(
+            "invalid",
+            f"This item has an amount, so it is counted in whole containers: {containers:g} is not a number "
+            "of containers. To say how much is left, change the amount left instead.",
+            "quantity",
+        )
+    new_unit = cleaned.get("unit")
+    if new_unit and to_package_amount(1.0, str(new_unit)) is not None:
+        raise PantryEditError(
+            "invalid",
+            f"This item is tracked in {package_unit}, counted in containers: its unit names the container "
+            f"(a bag, a jar), not a measure like {new_unit}. Use a container word, or stop tracking the "
+            "amount first.",
+            "unit",
+        )
+    return resolved
+
+
+def _resolve_core(
+    row: Any, cleaned: Mapping[str, Any], quantity: float | None
+) -> tuple[float | None, float | None, str | None, float | None]:
     """(quantity, package_amount, package_unit, remaining_amount) after this edit.
 
     Giving an amount to a row that had none starts tracking (remaining defaults to a full set of containers);
@@ -250,6 +296,7 @@ def _resolve_amounts(
         # Otherwise the row is already tracked in this unit: the size changes, what is left does not.
         if remaining is None:
             remaining = containers * package
+        remaining = snap_amount(float(remaining))  # what is left is kept on the 0.01 grid (pantry.amounts)
         if remaining > containers * package + EMPTY_EPSILON:
             raise PantryEditError(
                 "invalid",
@@ -276,6 +323,7 @@ def _resolve_amounts(
         remaining = (
             remaining + (quantity - old) * package if quantity > old else min(remaining, quantity * package)
         )
+        remaining = snap_amount(remaining)
         if problem := quantity_problem(float(remaining), "The amount"):
             raise PantryEditError("invalid", problem, "quantity")
         return quantity, float(package), unit, remaining
@@ -342,9 +390,17 @@ async def edit_pantry_item(
     new_display = (
         (typed_name if typed_name != new_name else None) if typed_name is not None else row["display_name"]
     )
+    quantity_before = cleaned["quantity"] if "quantity" in cleaned else row["quantity"]
     quantity_after, package_amount, package_unit, remaining_amount = _resolve_amounts(
-        row, cleaned, cleaned["quantity"] if "quantity" in cleaned else row["quantity"]
+        row, cleaned, quantity_before
     )
+    notes: list[str] = []
+    if quantity_before is None and quantity_after is not None and package_amount is not None:
+        # An amount per container needs a number of containers; "unknown" is not one, so it is one, and said.
+        notes.append(
+            f"You hadn't said how many there were, so this is recorded as 1 container of "
+            f"{package_amount:g} {package_unit}. Change the quantity if that is wrong."
+        )
     unit_after = cleaned["unit"] if "unit" in cleaned else row["unit"]
     was_whole_only = is_indivisible(previous_name, str(row["name"]), row["unit"])
     now_whole_only = is_indivisible(new_name, typed_name or str(row["name"]), unit_after)
@@ -503,6 +559,7 @@ async def edit_pantry_item(
         name=new_name,
         merged_into_id=None,
         item=row_to_item(updated, timezone, today),
+        notes=notes,
     )
 
 

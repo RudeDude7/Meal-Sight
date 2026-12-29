@@ -25,6 +25,9 @@ class PantryItemInput(BaseModel):
     quantity: float | None
     unit: str | None
     category: str
+    # The CONDITION a photo observed ("fresh", "wilted", ...), not how old the item is: it says nothing about
+    # the expiry date and stays "fresh" for food that expired weeks ago. Expiry is days_remaining (from the
+    # printed or estimated date). The column keeps its old name; vision_condition is what it would be called.
     freshness_status: str = "fresh"
     # True only when a photo actually reported a freshness observation.
     # freshness_status falls back to "fresh" to fill the column, and that
@@ -56,6 +59,8 @@ class PantryItem(BaseModel):
     quantity: float | None
     unit: str | None
     category: str
+    # The condition a photo last observed ("fresh", "wilted", ...): NOT date-based and NOT how long it has
+    # been in the pantry. Use days_remaining for expiry. (Kept under its old name; see PantryItemInput.)
     freshness_status: str
     estimated_shelf_days: int | None
     days_remaining: int | None
@@ -425,6 +430,9 @@ class EditItemResult(BaseModel):
     name: str
     merged_into_id: int | None
     item: PantryItem
+    # Things this edit did that were not asked for in so many words (a size given to a row with an unknown
+    # quantity makes it one container), said so the caller can show them.
+    notes: list[str] = Field(default_factory=list)
 
 
 class DeleteItemOutcome(BaseModel):

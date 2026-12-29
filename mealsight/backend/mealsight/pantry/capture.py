@@ -31,12 +31,12 @@ from mealsight.db.connection import Database
 from mealsight.matching.normalize import normalize_ingredient
 from mealsight.matching.synonyms import load_synonym_map, resolve_canonical
 from mealsight.pantry.aliases import record_correction
-from mealsight.pantry.amounts import container_count, to_package_amount
+from mealsight.pantry.amounts import container_count, snap_amount, to_package_amount
 from mealsight.pantry.category import PANTRY_CATEGORIES, resolve_category
 from mealsight.pantry.deduction import whole_only_problem
 from mealsight.pantry.edit import PantryEditError, edit_pantry_item, validate_expiry_changes
 from mealsight.pantry.expiry import ExpiryInputError, resolve_timezone, today_in
-from mealsight.pantry.limits import quantity_problem, total_problem
+from mealsight.pantry.limits import package_size_problem, quantity_problem, total_problem
 from mealsight.pantry.models import PantryItemInput
 from mealsight.pantry.shelf_life import load_shelf_life_map, resolve_shelf_life
 from mealsight.pantry.unit_compat import units_comparable
@@ -307,6 +307,8 @@ def _package(item: ConfirmItem) -> tuple[float, str] | None:
         )
     if problem := quantity_problem(converted[0], "The amount"):  # after conversion: 1,000 kg is 1,000,000 g
         raise PantryEditError("invalid", problem, "package_amount")
+    if problem := package_size_problem(converted[0]):
+        raise PantryEditError("invalid", problem, "package_amount")
     return converted
 
 
@@ -331,7 +333,7 @@ async def _add_package(
     )
     if problem := total_problem(existing["remaining_amount"], containers * size, "amount"):
         raise PantryEditError("conflict", problem)
-    remaining = float(existing["remaining_amount"]) + containers * size
+    remaining = snap_amount(float(existing["remaining_amount"]) + containers * size)
     await pantry_db.execute(
         "UPDATE pantry SET quantity = ?, package_amount = ?, remaining_amount = ?, "
         "last_seen_date = CURRENT_TIMESTAMP WHERE id = ?",
@@ -418,7 +420,7 @@ async def _confirm_one(
         if package is not None and row_id is not None and quantity is not None:
             await pantry_db.execute(
                 "UPDATE pantry SET package_amount = ?, package_unit = ?, remaining_amount = ? WHERE id = ?",
-                (package[0], package[1], quantity * package[0], row_id),
+                (package[0], package[1], snap_amount(quantity * package[0]), row_id),
             )
     elif item.mode == "replace":
         changes: dict[str, Any] = {"quantity": quantity, "category": category}
@@ -429,7 +431,9 @@ async def _confirm_one(
             # longer refills a tracked row, so the full amount is stated here.)
             assert quantity is not None
             changes.update(
-                package_amount=package[0], package_unit=package[1], remaining_amount=quantity * package[0]
+                package_amount=package[0],
+                package_unit=package[1],
+                remaining_amount=snap_amount(quantity * package[0]),
             )
         result = await edit_pantry_item(
             int(existing["id"]),

@@ -1,7 +1,9 @@
+import { DislikeMark } from '@/components/common/DislikeMark'
 import { Stamp } from '@/components/primitives/Stamp'
 import { shoppableSections } from '@/lib/assumedAvailable'
 import { Ticket } from '@/components/primitives/Ticket'
 import { WhatIfExplorer } from '@/components/recommend/result/WhatIfExplorer'
+import { useDislikedNames } from '@/lib/useDislikedNames'
 import type { RecommendationResult } from '@/types/recommendation'
 
 interface NoCookableResultProps {
@@ -23,6 +25,10 @@ interface NoCookableResultProps {
  * there's always a concrete next action, never a dead end.
  */
 export function NoCookableResult({ result, pantrySnapshotNote = null }: NoCookableResultProps) {
+  const listed = (result.grocery_list?.sections ?? []).flatMap((section) =>
+    section.items.map((item) => item.name),
+  )
+  const disliked = useDislikedNames(listed)
   const explanation =
     result.top_recommendation?.explanation ??
     'Nothing in your pantry matched well enough this time.'
@@ -50,7 +56,10 @@ export function NoCookableResult({ result, pantrySnapshotNote = null }: NoCookab
                     {section.items.map((item) => (
                       <li key={item.name} className="py-1">
                         <div className="flex items-center justify-between gap-3">
-                          <span className="text-body-lg text-ink-900">{item.name}</span>
+                          <span className="text-body-lg text-ink-900">
+                            {item.name}
+                            {disliked.has(item.name) && <DislikeMark />}
+                          </span>
                           <span className="text-label text-steel-400">{item.importance}</span>
                         </div>
                         {item.is_staple && item.verify_note && (

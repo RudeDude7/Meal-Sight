@@ -225,3 +225,54 @@ async def test_a_stretched_time_limit_is_said_when_there_is_no_cookable_result_t
 async def test_the_cuisine_line_comes_first(status: str) -> None:
     notes = await request_notes(_audit_state(status, "Mexican", ["vegetarian"]))
     assert notes and notes[0].startswith("You asked for Mexican cuisine")
+
+
+# --- the closest-match advice -------------------------------------------------------------------------------
+
+
+class _Asked:
+    stated_max_cook_time_minutes = None
+    cuisine_preference = "Mexican"
+
+
+CLOSEST = [{"name": "Chickpea Fajitas", "missing_items": [{"name": "red onion"}, {"name": "cilantro"}]}]
+
+
+def test_a_kept_cuisine_is_not_told_to_relax_and_is_offered_the_dish_that_can_be_cooked_now() -> None:
+    from mealsight.agent.nodes.reason import _no_cookable_explanation
+
+    text = _no_cookable_explanation(
+        CLOSEST,
+        _Asked(),
+        cuisine_outcome={"asked": "Mexican", "status": "uncookable"},
+        alternative={"name": "Polskie Nalesniki"},
+    )["explanation"]
+    assert "relax" not in text and "cuisine" not in text
+    assert text.endswith(
+        "Buy those, or cook Polskie Nalesniki now, which you can already make with what you have."
+    )
+
+
+def test_a_kept_cuisine_with_no_alternative_just_says_to_buy() -> None:
+    from mealsight.agent.nodes.reason import _no_cookable_explanation
+
+    text = _no_cookable_explanation(
+        CLOSEST, _Asked(), cuisine_outcome={"asked": "Mexican", "status": "uncookable"}
+    )["explanation"]
+    assert text.endswith("it needs red onion, cilantro. Buy those.")
+
+
+def test_relaxing_is_still_offered_where_it_is_a_real_option() -> None:
+    from mealsight.agent.nodes.reason import _no_cookable_explanation
+
+    # A cuisine whose outcome was not "kept", and a stated time limit that a kept cuisine leaves relaxable.
+    plain = _no_cookable_explanation(CLOSEST, _Asked())["explanation"]
+    assert "relax your cuisine preference" in plain
+
+    class _Timed(_Asked):
+        stated_max_cook_time_minutes = 15
+
+    timed = _no_cookable_explanation(
+        CLOSEST, _Timed(), cuisine_outcome={"asked": "Mexican", "status": "uncookable"}
+    )["explanation"]
+    assert "relax your cook-time limit" in timed and "cuisine" not in timed

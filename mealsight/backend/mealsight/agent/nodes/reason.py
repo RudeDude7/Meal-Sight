@@ -610,33 +610,43 @@ def _top_cookable(candidates: list[dict[str, Any]]) -> dict[str, Any] | None:
     return None
 
 
-def _relaxable(unified: Any) -> str:
+def _relaxable(unified: Any, *, cuisine_kept: bool = False) -> str:
     """Only the constraints the user actually set, so the advice never tells them to relax something they
-    did not ask for."""
+    did not ask for. A cuisine that was deliberately kept (or that nothing could honour) is not offered:
+    relaxing it is not what the result is about."""
     named = []
     if getattr(unified, "stated_max_cook_time_minutes", None):
         named.append("cook-time limit")
-    if getattr(unified, "cuisine_preference", None):
+    if getattr(unified, "cuisine_preference", None) and not cuisine_kept:
         named.append("cuisine preference")
     return " or ".join(named)
 
 
-def _no_cookable_explanation(candidates: list[dict[str, Any]], unified: Any = None) -> dict[str, Any]:
+def _no_cookable_explanation(
+    candidates: list[dict[str, Any]],
+    unified: Any = None,
+    *,
+    cuisine_outcome: dict[str, Any] | None = None,
+    alternative: dict[str, Any] | None = None,
+) -> dict[str, Any]:
     closest = candidates[0]
     missing = closest.get("missing_items") or []
     missing_names = [str(m.get("name")) if isinstance(m, dict) else str(m) for m in missing]
     shopping_list = ", ".join(missing_names) if missing_names else "a few more ingredients"
+    # The cuisine was kept on purpose (nothing of it is cookable) or dropped because nothing could honour it:
+    # either way "relax your cuisine preference" is not advice that fits. What fits is buying, or the
+    # dish that can be cooked now.
+    cuisine_kept = bool(cuisine_outcome and cuisine_outcome.get("status") in ("uncookable", "empty"))
+    advice = "Buy those"
+    if alternative and alternative.get("name"):
+        advice += f", or cook {alternative['name']} now, which you can already make with what you have"
+    if relaxable := _relaxable(unified, cuisine_kept=cuisine_kept):
+        advice += f", or relax your {relaxable} to find something closer to what you already have"
     return {
         "available": False,
         "explanation": (
             "None of the top candidates are actually cookable with what's on hand right now. "
-            f"The closest is {closest.get('name')}, but it needs {shopping_list}. "
-            "Buy those"
-            + (
-                f", or relax your {relaxable} to find something closer to what you already have."
-                if (relaxable := _relaxable(unified))
-                else "."
-            )
+            f"The closest is {closest.get('name')}, but it needs {shopping_list}. {advice}."
         ),
     }
 
@@ -703,7 +713,12 @@ async def reason(state: MealSightState, runtime: Runtime[AgentContext]) -> dict[
         }
 
     if not any(c.get("can_cook") for c in candidates):
-        explanation = _no_cookable_explanation(candidates, unified)
+        explanation = _no_cookable_explanation(
+            candidates,
+            unified,
+            cuisine_outcome=state.get("cuisine_outcome"),
+            alternative=state.get("escape_alternative"),
+        )
         logger.info("node_finished", node=NODE_NAME, available=False, reason="no_cookable_candidate")
         _emit_recommendation(stream, recipe_id=None, summary=explanation["explanation"], available=False)
         return {

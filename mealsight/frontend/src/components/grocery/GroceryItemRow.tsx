@@ -2,6 +2,7 @@ import { useState } from 'react'
 
 import { ApiError } from '@/api/client'
 import type { GroceryItemChanges } from '@/api/grocery'
+import { DislikeMark } from '@/components/common/DislikeMark'
 import { StockInPantryForm } from '@/components/grocery/StockInPantryForm'
 import { Button } from '@/components/primitives/Button'
 import { Stamp } from '@/components/primitives/Stamp'
@@ -25,6 +26,8 @@ interface GroceryItemRowProps {
   onStock?: (item: GroceryListItem, draft: StockDraft) => Promise<void>
   /** What the pantry holds under this name now, shown in the add-to-pantry form. */
   pantryItem?: PantryItem
+  /** The user has marked this ingredient as a dislike: the line stays, and says so. */
+  disliked?: boolean
 }
 
 const FIELD =
@@ -44,6 +47,7 @@ export function GroceryItemRow({
   onRemove,
   onStock,
   pantryItem,
+  disliked = false,
 }: GroceryItemRowProps) {
   const amount = groceryAmountText(item)
   const had = item.quantities[0]
@@ -173,6 +177,7 @@ export function GroceryItemRow({
               .charAt(0)
               .toUpperCase() +
               (amount === null && item.quantity_text ? item.quantity_text : item.name).slice(1)}
+            {disliked && <DislikeMark />}
           </span>
           {amount && (
             <span className="text-body-lg text-ink-600" data-testid="line-amount">

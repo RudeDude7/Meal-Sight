@@ -1,6 +1,8 @@
 import { Link } from 'react-router-dom'
 
+import { DislikeMark } from '@/components/common/DislikeMark'
 import { shoppable, shoppableSections } from '@/lib/assumedAvailable'
+import { useDislikedNames } from '@/lib/useDislikedNames'
 import type { Importance } from '@/types/matching'
 import type { GroceryList } from '@/types/pantry'
 import type { SubstitutionResult } from '@/types/recipe'
@@ -31,6 +33,10 @@ export function MissingAndSubstitutions({
   // Water and ice are tagged by the server and never shown as something to buy (lib/assumedAvailable).
   const missing = shoppable(missingIngredients)
   const sections = shoppableSections(groceryList?.sections ?? [])
+  const disliked = useDislikedNames([
+    ...missing.map((item) => item.name),
+    ...sections.flatMap((section) => section.items.map((item) => item.name)),
+  ])
   if (missing.length === 0 && sections.length === 0) return null
   // A lookup that found nothing has no suggestions to list: never a name with an empty list under it.
   const suggested = (substitutions ?? []).filter((sub) => sub.suggestions.length > 0)
@@ -43,7 +49,10 @@ export function MissingAndSubstitutions({
           <ul className="mt-2 flex flex-col gap-1">
             {missing.map((item) => (
               <li key={item.name} className="flex items-center justify-between gap-3 py-1">
-                <span className="text-body-lg text-ink-900">{item.name}</span>
+                <span className="text-body-lg text-ink-900">
+                  {item.name}
+                  {disliked.has(item.name) && <DislikeMark />}
+                </span>
                 <span className="text-label text-steel-400">
                   {IMPORTANCE_LABEL[item.importance]}
                 </span>
@@ -91,7 +100,10 @@ export function MissingAndSubstitutions({
                   {section.items.map((item) => (
                     <li key={item.name} className="py-1">
                       <div className="flex items-center justify-between gap-3">
-                        <span className="text-body-lg text-ink-900">{item.name}</span>
+                        <span className="text-body-lg text-ink-900">
+                          {item.name}
+                          {disliked.has(item.name) && <DislikeMark />}
+                        </span>
                         <span className="text-label text-steel-400">
                           {IMPORTANCE_LABEL[item.importance]}
                         </span>

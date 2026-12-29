@@ -35,3 +35,16 @@ export async function removeProfilePreference(
     signal,
   })
 }
+
+/** POST /api/profile/dislike-check: which of these ingredient names the user has marked as a dislike. */
+export async function checkDislikes(
+  names: string[],
+  extra: string[],
+  signal?: AbortSignal,
+): Promise<{ disliked: string[]; note: string }> {
+  return apiRequest<{ disliked: string[]; note: string }>('/api/profile/dislike-check', {
+    method: 'POST',
+    body: { names, extra },
+    signal,
+  })
+}

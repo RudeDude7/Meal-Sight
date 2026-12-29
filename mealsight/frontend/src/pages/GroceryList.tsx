@@ -35,6 +35,7 @@ import { PLAN_SHARED_LINE } from '@/lib/browserProfile'
 import { stockPlanFor, toConfirmItem, type StockDraft } from '@/lib/groceryStock'
 import { groceryLineText } from '@/lib/groceryText'
 import { findStaleList, updateStaleList, type StaleList } from '@/lib/groceryStale'
+import { useDislikedNames } from '@/lib/useDislikedNames'
 import { useKept } from '@/lib/useKept'
 import { daysBetween, formatDay, todayIn } from '@/lib/planDates'
 import { clientTimezone } from '@/lib/timezone'
@@ -331,6 +332,10 @@ export function GroceryList() {
     }
   }
 
+  const disliked = useDislikedNames(
+    (list?.sections ?? []).flatMap((section) => section.items.map((item) => item.name)),
+  )
+
   if (loading && list === null && !notFound) {
     return (
       <section className="rounded-sm bg-paper-raised p-8">
@@ -589,6 +594,7 @@ export function GroceryList() {
                   onToggle={() => void toggleChecked(item.name)}
                   onEdit={handleEdit}
                   onRemove={(removed) => void handleRemove(removed)}
+                  disliked={disliked.has(item.name)}
                 />
               ))}
             </ul>
@@ -613,6 +619,7 @@ export function GroceryList() {
                     onRemove={(removed) => void handleRemove(removed)}
                     onStock={handleStock}
                     pantryItem={pantry.get(item.name)}
+                    disliked={disliked.has(item.name)}
                   />
                 ))}
               </ul>

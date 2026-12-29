@@ -213,3 +213,13 @@ def implied_dietary_tags(avoid_terms: list[str]) -> list[str]:
         if " ".join(words(term)) == "nut":
             tags.append("nut-free")
     return tags
+
+
+# What a shopping list says beside an ingredient the user has marked as a dislike. The line stays: the recipe
+# calls for it. The mark only keeps the list honest about what it is asking them to buy.
+DISLIKE_NOTE = "you have this marked as a dislike"
+
+
+def disliked_names(dislikes: list[str], names: list[str]) -> list[str]:
+    """The names, in order, that contain something on the dislike list (the same whole-word rule as avoid)."""
+    return [name for name in names if ingredient_hits(dislikes, [name])]

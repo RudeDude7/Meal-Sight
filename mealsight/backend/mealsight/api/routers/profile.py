@@ -8,10 +8,11 @@ from __future__ import annotations
 from typing import Any
 
 from fastapi import APIRouter
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from mealsight.api.dependencies import MCPManagerDep
 from mealsight.api.mcp_proxy import unwrap_mcp_result
+from mealsight.matching.avoid import DISLIKE_NOTE, disliked_names
 
 router = APIRouter(prefix="/api/profile", tags=["profile"])
 
@@ -24,6 +25,22 @@ class PreferenceUpdateRequest(BaseModel):
 class PreferenceRemoveRequest(BaseModel):
     preference_type: str
     value: str
+
+
+class DislikeCheckRequest(BaseModel):
+    names: list[str] = Field(max_length=300)
+    # The browser's own dislikes (they live in the browser, not on the server), added to the saved profile's.
+    extra: list[str] = Field(default_factory=list, max_length=60)
+
+
+@router.post("/dislike-check")
+async def dislike_check(body: DislikeCheckRequest, manager: MCPManagerDep) -> dict[str, Any]:
+    """Which of these ingredient names the user has marked as a dislike, so every shopping list can say so
+    beside the line. One matcher (mealsight.matching.avoid): the one that keeps dislikes out of ranking."""
+    profile = unwrap_mcp_result(await manager.call_tool("user_intelligence", "get_user_profile", {}))
+    saved = [str(d) for d in profile.get("disliked_ingredients") or [] if d]
+    dislikes = [*saved, *[d for d in body.extra if d and d.lower() not in {s.lower() for s in saved}]]
+    return {"disliked": disliked_names(dislikes, body.names) if dislikes else [], "note": DISLIKE_NOTE}
 
 
 @router.get("")

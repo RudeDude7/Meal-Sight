@@ -2,6 +2,7 @@ import { GroceryItemRow } from '@/components/grocery/GroceryItemRow'
 import { shoppableSections } from '@/lib/assumedAvailable'
 import { Ticket } from '@/components/primitives/Ticket'
 import { formatDay } from '@/lib/planDates'
+import { useDislikedNames } from '@/lib/useDislikedNames'
 import type { AlreadyHave } from '@/types/mealPlan'
 import type { GroceryList } from '@/types/pantry'
 
@@ -30,6 +31,7 @@ export function PlanShoppingList({
 }: PlanShoppingListProps) {
   const sections = shoppableSections(list?.sections ?? [])
   const items = sections.flatMap((section) => section.items)
+  const disliked = useDislikedNames(items.map((item) => item.name))
   const ticked = items.filter((item) => checked.includes(item.name)).length
   return (
     <div className="flex flex-col gap-4" data-testid="plan-shopping-list">
@@ -54,6 +56,7 @@ export function PlanShoppingList({
                 item={item}
                 checked={checked.includes(item.name)}
                 onToggle={() => onToggle(item.name)}
+                disliked={disliked.has(item.name)}
               />
             ))}
           </ul>

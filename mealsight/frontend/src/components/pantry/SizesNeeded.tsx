@@ -66,10 +66,17 @@ export function SizesNeeded({ onSaved }: { onSaved: () => void }) {
       await load()
       onSaved()
     } catch (err) {
+      const gone = err instanceof ApiError && err.status === 404
       setErrors((e) => ({
         ...e,
-        [n.id]: err instanceof ApiError ? err.message : 'Could not save that size.',
+        [n.id]: gone
+          ? 'That item is no longer in your pantry.'
+          : err instanceof ApiError
+            ? err.message
+            : 'Could not save that size.',
       }))
+      // Deleted while the list was open: the row is out of date, so the list is read again.
+      if (gone) void load()
     } finally {
       setSaving(null)
     }

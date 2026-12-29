@@ -417,7 +417,12 @@ async def _confirm_one(
         if unit is not None:
             changes["unit"] = unit
         if package is not None:
-            changes.update(package_amount=package[0], package_unit=package[1])
+            # Replace says what the row IS now: this many containers of this size, all full. (A size alone no
+            # longer refills a tracked row, so the full amount is stated here.)
+            assert quantity is not None
+            changes.update(
+                package_amount=package[0], package_unit=package[1], remaining_amount=quantity * package[0]
+            )
         result = await edit_pantry_item(
             int(existing["id"]),
             {**changes, **expiry},

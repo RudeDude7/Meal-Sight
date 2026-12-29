@@ -3,6 +3,7 @@ import { createRoot } from 'react-dom/client'
 import type { Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
+import { ApiError } from '@/api/client'
 import type { SizeNeed } from '@/types/pantry'
 
 ;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
@@ -134,6 +135,25 @@ describe('the sizes-needed strip and list', () => {
     await submit('Amount for butter')
     expect(editPantryItem).not.toHaveBeenCalled()
     expect(text()).toContain('Enter how much is in each one, or Skip.')
+  })
+
+  it('says so in words, and reads the list again, when the row was deleted while the list was open', async () => {
+    editPantryItem.mockRejectedValueOnce(
+      new ApiError(404, {
+        code: 'not_found',
+        message: "No pantry_item found with id '1'.",
+        trace_id: 't',
+      }),
+    )
+    await mount([BUTTER, OIL])
+    act(() => button('Set sizes').click())
+    type('Amount for butter', '250')
+    getSizesNeeded.mockResolvedValue({ items: [OIL], count: 1 })
+    await submit('Amount for butter')
+    expect(getSizesNeeded).toHaveBeenCalledTimes(2)
+    expect(text()).not.toContain('No pantry_item found')
+    expect(text()).not.toContain('butter · 1 container')
+    expect(text()).toContain('olive oil')
   })
 
   it('Skip hides a row for now, keeps counting it, and can show it again', async () => {

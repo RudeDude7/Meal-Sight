@@ -32,7 +32,13 @@ export function SetSizeInline({ item }: { item: SkippedIngredient }) {
       setStatus('saved')
     } catch (err) {
       setStatus('idle')
-      setError(err instanceof ApiError ? err.message : 'Could not save that size.')
+      setError(
+        err instanceof ApiError && err.status === 404
+          ? 'That item is no longer in your pantry.'
+          : err instanceof ApiError
+            ? err.message
+            : 'Could not save that size.',
+      )
     }
   }
 

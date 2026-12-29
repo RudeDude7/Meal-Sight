@@ -214,10 +214,16 @@ def _resolve_amounts(
 ) -> tuple[float | None, float | None, str | None, float | None]:
     """(quantity, package_amount, package_unit, remaining_amount) after this edit.
 
-    Giving an amount starts tracking (remaining defaults to a full set of containers); clearing package_amount
-    stops it. While tracked, quantity and remaining must agree (quantity = ceil(remaining / size)), so a bare
-    change to the container count moves the remaining amount with it: one more container adds a full size,
-    fewer containers cap what can be left.
+    Giving an amount to a row that had none starts tracking (remaining defaults to a full set of containers);
+    clearing package_amount stops it. While tracked, quantity and remaining must agree (quantity =
+    ceil(remaining / size)), so a bare change to the container count moves the remaining amount with it: one
+    more container adds a full size, fewer containers cap what can be left.
+
+    A SIZE SAYS WHAT A CONTAINER HOLDS, NOT HOW MUCH IS LEFT. Saying it again, or changing it, on a row that
+    is already tracked leaves the remaining amount exactly as it was (the edit is refused, with nothing
+    changed, if what is left no longer fits the new size). Only `remaining_amount` itself changes what is
+    left. It used to reset a half-used container to full, so a size saved from a stale list or receipt
+    quietly refilled the jar.
     """
     package, unit, remaining = row["package_amount"], row["package_unit"], row["remaining_amount"]
     if any(field in cleaned for field in AMOUNT_FIELDS):
@@ -230,8 +236,17 @@ def _resolve_amounts(
         containers = quantity if quantity is not None else 1.0
         if "remaining_amount" in cleaned:
             remaining = cleaned["remaining_amount"]
-        elif row["package_amount"] is None or "package_amount" in cleaned:
-            remaining = containers * package  # newly given or resized: full containers
+        elif row["package_amount"] is None:
+            remaining = containers * package  # newly given: full containers
+        elif unit != row["package_unit"]:
+            # What is left is a number of the OLD unit: there is no honest way to carry it into the new one.
+            raise PantryEditError(
+                "invalid",
+                f"This item is tracked in {row['package_unit']}. To measure it in {unit}, say how much is "
+                f"left in {unit} too.",
+                "remaining_amount",
+            )
+        # Otherwise the row is already tracked in this unit: the size changes, what is left does not.
         if remaining is None:
             remaining = containers * package
         if remaining > containers * package + EMPTY_EPSILON:

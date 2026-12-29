@@ -333,3 +333,117 @@ async def test_old_databases_gain_the_columns_without_losing_rows(tmp_path: obje
     assert row is not None
     assert row["quantity"] == 9.0
     assert (row["package_amount"], row["package_unit"], row["remaining_amount"]) == (None, None, None)
+
+
+# --- a size says what a container holds, not how much is left -------------------------------------------
+
+
+async def _half_used(db: Database) -> int:
+    """One 450 g jar with 191 g left."""
+    await _jar(db)
+    row = await _row(db, "peanut butter")
+    assert row is not None
+    await edit_pantry_item(int(row["id"]), {"remaining_amount": 191}, pantry_db=db, synonym_map={})
+    return int(row["id"])
+
+
+async def _state(db: Database) -> tuple[float, str | None, float]:
+    row = await _row(db, "peanut butter")
+    assert row is not None
+    return row["package_amount"], row["package_unit"], row["remaining_amount"]
+
+
+async def test_saying_the_same_size_again_does_not_refill_a_half_used_container(pantry_db: Database) -> None:
+    """The reset this guards: a size saved from a stale list or receipt put 191 g left back at 450 g."""
+    item_id = await _half_used(pantry_db)
+    await edit_pantry_item(
+        item_id, {"package_amount": 450, "package_unit": "g"}, pantry_db=pantry_db, synonym_map={}
+    )
+    assert await _state(pantry_db) == (450.0, "g", 191.0)
+
+
+async def test_a_different_size_changes_what_a_container_holds_and_not_what_is_left(
+    pantry_db: Database,
+) -> None:
+    item_id = await _half_used(pantry_db)
+    await edit_pantry_item(
+        item_id, {"package_amount": 1000, "package_unit": "g"}, pantry_db=pantry_db, synonym_map={}
+    )
+    assert await _state(pantry_db) == (1000.0, "g", 191.0)
+
+
+async def test_a_size_too_small_for_what_is_left_is_refused_and_nothing_changes(pantry_db: Database) -> None:
+    item_id = await _half_used(pantry_db)
+    with pytest.raises(PantryEditError) as refused:
+        await edit_pantry_item(
+            item_id, {"package_amount": 100, "package_unit": "g"}, pantry_db=pantry_db, synonym_map={}
+        )
+    assert refused.value.parameter == "remaining_amount"
+    assert await _state(pantry_db) == (450.0, "g", 191.0)
+
+
+async def test_changing_the_unit_of_a_tracked_row_needs_the_amount_left_in_the_new_unit(
+    pantry_db: Database,
+) -> None:
+    item_id = await _half_used(pantry_db)
+    with pytest.raises(PantryEditError) as refused:
+        await edit_pantry_item(
+            item_id, {"package_amount": 450, "package_unit": "ml"}, pantry_db=pantry_db, synonym_map={}
+        )
+    assert "tracked in g" in refused.value.message and refused.value.parameter == "remaining_amount"
+    assert await _state(pantry_db) == (450.0, "g", 191.0)
+
+    await edit_pantry_item(
+        item_id,
+        {"package_amount": 450, "package_unit": "ml", "remaining_amount": 200},
+        pantry_db=pantry_db,
+        synonym_map={},
+    )
+    assert await _state(pantry_db) == (450.0, "ml", 200.0)
+
+
+async def test_remaining_amount_still_sets_what_is_left(pantry_db: Database) -> None:
+    item_id = await _half_used(pantry_db)
+    await edit_pantry_item(
+        item_id,
+        {"package_amount": 450, "package_unit": "g", "remaining_amount": 400},
+        pantry_db=pantry_db,
+        synonym_map={},
+    )
+    assert await _state(pantry_db) == (450.0, "g", 400.0)
+
+
+async def test_a_row_with_no_size_still_starts_full_when_given_one(pantry_db: Database) -> None:
+    await confirm_items(
+        [ConfirmItem(name="peanut butter", quantity=2, unit="jar", category="other")],
+        pantry_db=pantry_db,
+        synonym_map={},
+    )
+    row = await _row(pantry_db, "peanut butter")
+    assert row is not None
+    await edit_pantry_item(
+        int(row["id"]), {"package_amount": 450, "package_unit": "g"}, pantry_db=pantry_db, synonym_map={}
+    )
+    assert await _state(pantry_db) == (450.0, "g", 900.0)
+
+
+async def test_replace_with_a_size_still_means_full_containers(pantry_db: Database) -> None:
+    """Replace states what the row is now, so it is full; only a bare size leaves what is left alone."""
+    await _half_used(pantry_db)
+    result = await confirm_items(
+        [
+            ConfirmItem(
+                name="peanut butter",
+                quantity=1,
+                unit="jar",
+                category="other",
+                mode="replace",
+                package_amount=450,
+                package_amount_unit="g",
+            )
+        ],
+        pantry_db=pantry_db,
+        synonym_map={},
+    )
+    assert result.failed_count == 0, result.outcomes
+    assert await _state(pantry_db) == (450.0, "g", 450.0)

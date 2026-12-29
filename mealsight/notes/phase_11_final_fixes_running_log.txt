@@ -12,7 +12,7 @@ copies: section 3 (numbers), section 4 (open items: strike or delete what is don
 section 5 (what the recorded evaluation scores describe). Keep entries short; if one
 needs a page, give it its own notes file and leave a pointer here.
 
-Last updated: 2026-12-27 (entries 1-107). Sections 1, 3, 4, 5 and 6 were rewritten on that date: they had not been kept in
+Last updated: 2026-12-27 (entries 1-108). Sections 1, 3, 4, 5 and 6 were rewritten on that date: they had not been kept in
 place since 2026-12-14 and described a system that no longer exists.
 
 
@@ -1934,6 +1934,38 @@ place since 2026-12-14 and described a system that no longer exists.
  - Browser (scratch): Mexican result marks cilantro only; Grocery page marked Mushroom and Strawberry (dislikes) and not Banana; the 15-minute
    Mexican run keeps the cook-time advice and omits the cuisine. Backend 3,095 passed, frontend 558; ruff, format, mypy --strict clean. Real
    backend on 8000 restarted with the endpoint. Eval run and baseline re-record still owed.
+
+108. PANTRY TESTER PASS, AND THE SIZE-RESET FIX (2026-12-28; uncommitted)
+ - PASS: scratch copy of the real pantry only; real databases not written. Probed container sizes, deduction (cook vs sufficiency at 1/3/5
+   servings over 63 recipes: 303 checked lines, no real disagreement), cooking twice, units, both plan balances (locked, unlocked, none), fractional
+   counts, deleting rows under a plan, container averaging, expiry (<= 3 days inclusive, 4 excluded, no-date rows estimated 90 days), the bulk control.
+   Found 11 problems; fixed one (the raw "No pantry_item found with id" in the bulk list and receipt size controls now reads "That item is no
+   longer in your pantry." and re-reads the list). REPORTED, NOT FIXED:
+   2. fractional counts creatable on every path (edit 0.5 egg, add 2.5 cloves, list item 1.5 eggs then stock); the egg rule from stage 2 is not
+      enforced at creation; the real pantry already holds egg 10.5.
+   3. the plan's shopping list can undercount eggs (3 days x 1 serving: list says 2, each cook takes a whole egg so 3 are needed); new with stage 2.
+   4. a plan line stocked into the pantry stays in plan.stocked for good, so deleting that pantry row never returns it to the list.
+   5. container averaging confirmed: 1 part-used 500 g bag + 2 x 1000 g bags = "3 bags of 833.33 g, 2468.76 g left"; a "box" of 250 g merged onto a
+      bag row with no unit check. Remaining grams stay right.
+   6. a tracked row can get quantity 0.5 containers, or its unit changed to "g" ("0.5 g", receipt "(4 g left)").
+   7. no lower bound on a size (0.0001 g, a 1 g bag of rice); the 100 kg cap works.
+   8. units_comparable misses plural and spelled-out forms: box/boxes, bunch/bunches, loaf/loaves, glass/glasses ("glas"), pack/packet,
+      g/grams, ml/millilitres, Tablespoon/tbsp.
+   9. dead end: harissa tracked in g with a tsp recipe line is "cannot convert" with no remedy (a size in ml would convert); the Pantry edit form
+      accepts any unit without warning.
+   10. minor: size on an unknown-quantity row silently makes quantity 1; float dust in remaining_amount (2715.6400000000003); freshness_status is the
+       vision condition, not date-based, and says "fresh" for an expired row (nothing reads it).
+ - FINDING 1 FIXED: a size saved on a row that already had one reset remaining_amount to full (olive oil 200 ml left of 750, size 1000 -> 1000 of
+   1000), via a stale bulk list, a receipt control on a row used in between, or the API directly (butter 191 g of 500 -> 500). Cause: pantry/edit.py
+   _resolve_amounts treated "package_amount in the edit" as "full containers" for every row. Now: a row with no size given one starts full; on an
+   already-tracked row a size changes what a container holds and NEVER what is left (refused, nothing changed, if what is left no longer fits;
+   refused if the unit changes without remaining_amount in the new unit). Fixed in the API, not the two controls, so the Pantry edit form (already
+   sends remaining explicitly) and any other caller are covered. The one caller that relied on the old rule, grocery-capture Replace, now states
+   remaining_amount = quantity x size itself. MCP tool docstring updated. Controls are NOT restricted to rows without a size.
+ - TESTS: 7 new in test_package_amounts.py (same size again, different size, too small, unit change, remaining_amount sets what is left, no-size row
+   starts full, Replace is full); four fail with the old reset restored. Browser: a, b, c, d all as intended. Backend 3,102 passed, frontend 559;
+   ruff, format, mypy --strict clean. Real backend on 8000 restarted with the fix. Rows already refilled by the old behaviour cannot be recovered.
+   Eval run and baseline re-record still owed.
 
 ---------------------------------------------------------------------
 5. WHAT THE RECORDED EVALUATION SCORES DESCRIBE

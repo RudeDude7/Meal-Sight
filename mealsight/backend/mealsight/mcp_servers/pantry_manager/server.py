@@ -715,6 +715,10 @@ async def edit_pantry_item(
     lasts, and the expiry is computed from them. {"expiry_date": null} returns the item to the shelf-life
     estimate. timezone (an IANA name; omit for UTC) decides what "today" is.
 
+    Amount: {"package_amount": n, "package_unit": "g"|"ml"} is the size of ONE container. On an item with no
+    amount it starts tracking, with full containers; on an item that already has one it changes the size and
+    leaves what is left alone (add "remaining_amount" to change that). null stops tracking.
+
     A new name is canonicalised exactly as a photo's would be (so "meat look like ham or pork" renamed to
     "pork" is pork to the matcher, the shelf-life table and the category rules), the category is re-derived
     from it unless one is given, and the shelf life re-estimated. Renaming to a name another row already has

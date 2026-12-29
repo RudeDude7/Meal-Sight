@@ -201,13 +201,15 @@ async def test_an_off_day_is_offered_with_nothing_to_replace() -> None:
     }
 
 
-async def test_a_locked_day_is_not_offered_and_asking_for_it_is_refused() -> None:
+async def test_asking_for_a_locked_day_is_refused_and_the_list_leaves_locks_to_the_page() -> None:
     manager = _manager()
     first = await _plan(manager, [OPEN] * 4)
     kept = [_locked(first, i) for i in range(4)]
 
+    # Locks change on the page without a request, so the list is the same whatever was locked when it
+    # was made: the page applies them live. Only a request that ASKS for a locked day is refused.
     offered = await _plan(manager, kept, pinned_days=[2])
-    assert [o["day_index"] for o in offered["days"][0]["leftover_options"]] == [1, 3]
+    assert [o["day_index"] for o in offered["days"][0]["leftover_options"]] == [1, 2, 3]
 
     with pytest.raises(ValueError, match="locked"):
         await _plan(manager, [kept[0], kept[1], _left(0), kept[3]], pinned_days=[2])
@@ -229,3 +231,20 @@ async def test_a_leftover_two_days_out_costs_the_source_its_doubled_amount_and_t
     assert target["state"] == "leftover" and "runs_out" not in target  # nothing charged at the target
     # without the pairing the third day would be charged its own 2 eggs, and have none
     assert [r["name"] for r in unpaired["days"][2]["runs_out"]] == ["Eggs"]
+
+
+async def test_a_leftover_day_carries_the_days_it_could_be_moved_to_and_why_when_there_are_none() -> None:
+    manager = _manager()
+    result = await _plan(manager, [OPEN, _left(0), OPEN, OPEN])
+
+    moved = result["days"][1]
+    assert moved["state"] == "leftover"
+    assert [o["day_index"] for o in moved["move_options"]] == [2, 3]
+    assert moved["move_options"][0]["replaces"] == result["days"][2]["recipe_name"]
+    assert moved["move_reason"] is None
+
+    # Nothing else is within reach of its cook: it says so.
+    cooked = PlanDaySpec(state="done", recipe_id="r5", recipe_name="r5")
+    crowded = await _plan(manager, [OPEN, _left(0), _left(0), cooked])
+    assert [o["day_index"] for o in crowded["days"][1]["move_options"]] == []
+    assert crowded["days"][1]["move_reason"] == "No other day within 3 days of its cook is free."

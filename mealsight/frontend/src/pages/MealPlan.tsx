@@ -25,7 +25,9 @@ import {
   cookableOnlySpecs,
   describeActiveList,
   hasHandAddedLines,
+  leftoverChoice,
   leftoverSpecs,
+  moveLeftoverSpecs,
   loadSeenRecipes,
   markCooked,
   planDrift,
@@ -759,6 +761,11 @@ export function MealPlan() {
     if (!plan) return
     void replan({ kind: 'regenerate' }, leftoverSpecs(plan, index, target), [])
   }
+  /** "Move these leftovers": the leftover day `index` becomes a cook day again and `target` eats them instead. */
+  const moveLeftoverDay = (index: number, target: number): void => {
+    if (!plan) return
+    void replan({ kind: 'regenerate' }, moveLeftoverSpecs(plan, index, target), [])
+  }
   const regenerate = (): void => {
     if (!plan) return
     const specs = regenerateSpecs(plan, locks)
@@ -767,6 +774,14 @@ export function MealPlan() {
   }
 
   const reroll = plan ? rerollSummary(plan, locks) : null
+  const leftoverFor = (day: MealPlanResult['days'][number]) =>
+    day.state === 'planned'
+      ? leftoverChoice(day.leftover_options, day.leftover_reason, locks)
+      : { options: [], reason: null }
+  const moveFor = (day: MealPlanResult['days'][number]) =>
+    day.state === 'leftover'
+      ? leftoverChoice(day.move_options, day.move_reason, locks)
+      : { options: [], reason: null }
   const last = plan ? addDays(plan.start_date, plan.days.length - 1) : ''
 
   return (
@@ -1000,13 +1015,13 @@ export function MealPlan() {
                   onPick={(option) => pickRecipe(day.day_index, option)}
                   onRemove={() => removeDay(day.day_index)}
                   onAddBack={() => addBackDay(day.day_index)}
-                  // The server's list, less any day locked since it was made: a lock is only known here.
-                  leftoverOptions={(day.state === 'planned'
-                    ? (day.leftover_options ?? [])
-                    : []
-                  ).filter((option) => !locks.includes(option.day_index))}
+                  // The server's lists, with the user's locks applied here and now (a lock changes without a request).
+                  leftoverOptions={leftoverFor(day).options}
                   onChooseLeftover={(target) => addLeftoverDay(day.day_index, target)}
-                  leftoverReason={day.state === 'planned' ? day.leftover_reason : null}
+                  leftoverReason={leftoverFor(day).reason}
+                  moveOptions={moveFor(day).options}
+                  moveReason={moveFor(day).reason}
+                  onMoveLeftover={(target) => moveLeftoverDay(day.day_index, target)}
                   cooked={cooked[String(day.day_index)]}
                   onCooked={(response, rating) =>
                     void handleCooked(day.day_index, response, rating)

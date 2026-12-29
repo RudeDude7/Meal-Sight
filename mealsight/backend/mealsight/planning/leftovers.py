@@ -73,6 +73,9 @@ def target_blocker(
         return f"day {target + 1} is already cooked."
     if specs[target].state == "leftover":
         return f"day {target + 1} is already leftovers."
+    if any(s.state == "leftover" and s.source_index == target for s in specs):
+        # A day that is itself cooking for leftover days cannot become leftovers: no chains.
+        return f"day {target + 1} is cooking for leftover days of its own."
     return None
 
 
@@ -83,6 +86,32 @@ def leftover_options(specs: Sequence[PlanDaySpec], source: int, pinned: Collecti
     if covered >= MAX_LEFTOVER_DAYS:
         return []
     return [t for t in range(source + 1, len(specs)) if target_blocker(specs, source, t, pinned) is None]
+
+
+def move_options(
+    specs: Sequence[PlanDaySpec], leftover_index: int, pinned: Collection[int] = ()
+) -> list[int]:
+    """The days a leftover day could be MOVED to: the days that could be leftovers of the same cook if this
+    one were free, other than this one. Moving keeps the cook's servings (one leftover day either way), so the
+    "a cook covers at most three days" limit does not apply; the day moved from is planned again."""
+    spec = specs[leftover_index]
+    if spec.state != "leftover" or spec.source_index is None:
+        return []
+    source = spec.source_index
+    return [
+        t
+        for t in range(source + 1, len(specs))
+        if t != leftover_index and target_blocker(specs, source, t, pinned) is None
+    ]
+
+
+def no_move_reason(
+    specs: Sequence[PlanDaySpec], leftover_index: int, pinned: Collection[int] = ()
+) -> str | None:
+    """In words, why a leftover day cannot be moved (None when it can)."""
+    if move_options(specs, leftover_index, pinned):
+        return None
+    return f"No other day within {MAX_GAP_DAYS} days of its cook is free."
 
 
 def no_options_reason(specs: Sequence[PlanDaySpec], source: int, pinned: Collection[int] = ()) -> str | None:

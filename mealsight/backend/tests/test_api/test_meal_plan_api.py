@@ -155,12 +155,12 @@ async def test_a_leftover_day_two_days_after_its_cook_is_accepted_and_each_cook_
     assert [o["day_index"] for o in days[1]["leftover_options"]] == [3]
 
 
-async def test_a_leftover_on_a_pinned_day_is_a_400_and_a_pinned_day_is_not_offered() -> None:
+async def test_a_leftover_on_a_pinned_day_is_a_400_and_the_list_leaves_locks_to_the_page() -> None:
     specs = [{"state": "locked", "recipe_id": f"r{i}"} for i in range(3)]
 
     status, body = await _post({"days": 3, "day_specs": specs, "pinned_days": [2]})
     assert status == 200
-    assert [o["day_index"] for o in body["days"][0]["leftover_options"]] == [1]  # type: ignore[index]
+    assert [o["day_index"] for o in body["days"][0]["leftover_options"]] == [1, 2]  # type: ignore[index]
 
     refused, _ = await _post(
         {

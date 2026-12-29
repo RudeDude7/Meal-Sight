@@ -160,6 +160,10 @@ export interface UnfilledDay extends PlanDayBase {
 
 /** Nothing to cook: this day eats the leftovers of an earlier day's cook. */
 export interface LeftoverDay extends PlanDayBase {
+  /** Where this day's leftovers could be moved to (the server's list, which leaves the user's locks to the page). */
+  move_options?: LeftoverOption[]
+  /** Why there is nowhere to move them, in words, when there is not. */
+  move_reason?: string | null
   state: 'leftover'
   locked: false
   source_index: number

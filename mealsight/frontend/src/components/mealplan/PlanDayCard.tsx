@@ -49,6 +49,11 @@ interface PlanDayCardProps {
   onChooseLeftover?: (target: number) => void
   /** Why no day is offered, when it is not. */
   leftoverReason?: string | null
+  /** A leftover day: the days its leftovers could be moved to (the user's locks already applied). */
+  moveOptions?: LeftoverOption[]
+  moveReason?: string | null
+  /** Move this leftover day's leftovers to `target`; this day is planned again. */
+  onMoveLeftover?: (target: number) => void
   /** Set once the day has been cooked: the server meal it became. */
   cooked?: CookedRecord
   /** Called when the cook was logged through the existing /api/cook, with the key that makes it once-only. */
@@ -57,6 +62,85 @@ interface PlanDayCardProps {
   affectedNote?: string
   /** The same for the same planned day, wherever and however often it is submitted. */
   idempotencyKey: string
+}
+
+interface LeftoverPickerProps {
+  testId: string
+  heading: string
+  options: LeftoverOption[]
+  /** The cook the leftovers are of, named in the question asked when a planned day would be replaced. */
+  cookName: string
+  busy: boolean
+  onChoose: (target: number) => void
+}
+
+/**
+ * Which day eats the leftovers: the days the server offered (less any the user has locked), each saying what it would
+ * replace. Choosing a day that already has a dish asks first. Used to add a leftover day and to move one.
+ */
+function LeftoverPicker({
+  testId,
+  heading,
+  options,
+  cookName,
+  busy,
+  onChoose,
+}: LeftoverPickerProps) {
+  const [replacing, setReplacing] = useState<LeftoverOption | null>(null)
+  return (
+    <div className="mt-2" data-testid={testId}>
+      <p className="text-label text-steel-400">{heading}</p>
+      {replacing ? (
+        <div role="alertdialog" aria-label="Replace this day" data-testid="leftover-confirm">
+          <p className="mt-2 text-body-lg text-ink-900">
+            {formatDay(replacing.date)} already has {replacing.replaces}. Replace it with leftovers
+            of {cookName}?
+          </p>
+          <div className="mt-2 flex items-center gap-2">
+            <Button
+              variant="secondary"
+              onClick={() => {
+                const target = replacing.day_index
+                setReplacing(null)
+                onChoose(target)
+              }}
+              disabled={busy}
+            >
+              Replace it
+            </Button>
+            <Button variant="ghost" onClick={() => setReplacing(null)} disabled={busy}>
+              Keep it
+            </Button>
+          </div>
+        </div>
+      ) : (
+        <ul className="mt-1 flex flex-col divide-y divide-ink-900/10">
+          {options.map((option) => (
+            <li
+              key={option.day_index}
+              className="flex flex-wrap items-center justify-between gap-2 py-2"
+            >
+              <div>
+                <p className="text-body-lg text-ink-900">{formatDay(option.date)}</p>
+                <p className="text-label text-steel-400">
+                  {option.replaces ? `replaces ${option.replaces}` : 'nothing planned'}
+                </p>
+              </div>
+              <Button
+                variant="secondary"
+                onClick={() =>
+                  option.replaces ? setReplacing(option) : onChoose(option.day_index)
+                }
+                disabled={busy}
+              >
+                Eat leftovers
+              </Button>
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
+  )
 }
 
 /** "Uses spinach (expires Tue Dec 16), cooked Mon Dec 15": the promise the plan is making, in dates. */
@@ -90,6 +174,9 @@ export function PlanDayCard({
   leftoverOptions,
   onChooseLeftover,
   leftoverReason,
+  moveOptions,
+  moveReason,
+  onMoveLeftover,
   settled = false,
   cooked,
   onCooked,
@@ -100,13 +187,13 @@ export function PlanDayCard({
   const [cooking, setCooking] = useState(false)
   const [picking, setPicking] = useState(false)
   const [choosingLeftover, setChoosingLeftover] = useState(false)
-  const [replacing, setReplacing] = useState<LeftoverOption | null>(null)
+  const [moving, setMoving] = useState(false)
   // Leaving edit mode closes whatever was open on the card, so the settled view is the same on every day.
   useEffect(() => {
     if (!settled) return
     setPicking(false)
     setChoosingLeftover(false)
-    setReplacing(null)
+    setMoving(false)
   }, [settled])
   const picker =
     picking && !settled ? (
@@ -205,11 +292,39 @@ export function PlanDayCard({
             A plan, not a record: nothing will know if the leftovers go uneaten.
           </p>
           {!settled && (
-            <div className="mt-3 flex items-center gap-2">
+            <div className="mt-3 flex flex-wrap items-center gap-2">
               <Button variant="ghost" onClick={onAddBack} disabled={busy}>
                 {swapping ? 'Choosing…' : 'Cook this day instead'}
               </Button>
+              {onMoveLeftover && moveOptions && moveOptions.length > 0 && (
+                <Button
+                  variant="ghost"
+                  onClick={() => setMoving((open) => !open)}
+                  disabled={busy}
+                  aria-expanded={moving}
+                >
+                  Move these leftovers
+                </Button>
+              )}
             </div>
+          )}
+          {!settled && moveReason && (
+            <p className="mt-1 text-label text-steel-400" data-testid="move-reason">
+              {moveReason}
+            </p>
+          )}
+          {moving && !settled && onMoveLeftover && (
+            <LeftoverPicker
+              testId="leftover-move-picker"
+              heading={`Which day eats these leftovers instead? ${heading} will be planned again.`}
+              options={moveOptions ?? []}
+              cookName={day.recipe_name}
+              busy={busy}
+              onChoose={(target) => {
+                setMoving(false)
+                onMoveLeftover(target)
+              }}
+            />
           )}
           {error && (
             <p role="alert" className="mt-3 text-label text-signal-negative">
@@ -417,15 +532,12 @@ export function PlanDayCard({
               {onChooseLeftover && leftoverOptions && leftoverOptions.length > 0 && (
                 <Button
                   variant="ghost"
-                  onClick={() => {
-                    setChoosingLeftover((open) => !open)
-                    setReplacing(null)
-                  }}
+                  onClick={() => setChoosingLeftover((open) => !open)}
                   disabled={busy}
                   aria-expanded={choosingLeftover}
                 >
                   {day.leftover_days && day.leftover_days.length > 0
-                    ? 'Eat it another day'
+                    ? 'Add another leftover day'
                     : 'Cook once, eat twice'}
                 </Button>
               )}
@@ -436,65 +548,21 @@ export function PlanDayCard({
           <p className="mt-1 text-label text-steel-400">{leftoverReason}</p>
         )}
         {choosingLeftover && !settled && onChooseLeftover && (
-          <div className="mt-2" data-testid="leftover-picker">
-            <p className="text-label text-steel-400">
-              Which day eats the leftovers? It cooks nothing that day.
-            </p>
-            {replacing ? (
-              <div role="alertdialog" aria-label="Replace this day" data-testid="leftover-confirm">
-                <p className="mt-2 text-body-lg text-ink-900">
-                  {formatDay(replacing.date)} already has {replacing.replaces}. Replace it with
-                  leftovers of {day.recipe_name}?
-                </p>
-                <div className="mt-2 flex items-center gap-2">
-                  <Button
-                    variant="secondary"
-                    onClick={() => {
-                      setChoosingLeftover(false)
-                      setReplacing(null)
-                      onChooseLeftover(replacing.day_index)
-                    }}
-                    disabled={busy}
-                  >
-                    Replace it
-                  </Button>
-                  <Button variant="ghost" onClick={() => setReplacing(null)} disabled={busy}>
-                    Keep it
-                  </Button>
-                </div>
-              </div>
-            ) : (
-              <ul className="mt-1 flex flex-col divide-y divide-ink-900/10">
-                {(leftoverOptions ?? []).map((option) => (
-                  <li
-                    key={option.day_index}
-                    className="flex flex-wrap items-center justify-between gap-2 py-2"
-                  >
-                    <div>
-                      <p className="text-body-lg text-ink-900">{formatDay(option.date)}</p>
-                      <p className="text-label text-steel-400">
-                        {option.replaces ? `replaces ${option.replaces}` : 'nothing planned'}
-                      </p>
-                    </div>
-                    <Button
-                      variant="secondary"
-                      onClick={() => {
-                        if (option.replaces) {
-                          setReplacing(option)
-                          return
-                        }
-                        setChoosingLeftover(false)
-                        onChooseLeftover(option.day_index)
-                      }}
-                      disabled={busy}
-                    >
-                      Eat leftovers
-                    </Button>
-                  </li>
-                ))}
-              </ul>
-            )}
-          </div>
+          <LeftoverPicker
+            testId="leftover-picker"
+            heading={
+              day.leftover_days && day.leftover_days.length > 0
+                ? 'Which other day also eats the leftovers? It cooks nothing that day.'
+                : 'Which day eats the leftovers? It cooks nothing that day.'
+            }
+            options={leftoverOptions ?? []}
+            cookName={day.recipe_name}
+            busy={busy}
+            onChoose={(target) => {
+              setChoosingLeftover(false)
+              onChooseLeftover(target)
+            }}
+          />
         )}
         {picker}
         {error && (

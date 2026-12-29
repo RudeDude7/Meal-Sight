@@ -9,7 +9,13 @@ import { MealPlan } from '@/pages/MealPlan'
 import { BrowserProfileProvider } from '@/lib/browserProfileProvider'
 import { PROFILE_STORAGE_KEY } from '@/lib/browserProfile'
 import { ACTIVE_PLAN_STORAGE_KEY, PLAN_STORAGE_KEY } from '@/lib/planState'
-import type { MealPlanRequest, MealPlanResult, PlanOption, PlannedDay } from '@/types/mealPlan'
+import type {
+  MealPlanRequest,
+  MealPlanResult,
+  PlanDaySpec,
+  PlanOption,
+  PlannedDay,
+} from '@/types/mealPlan'
 import type { GroceryList } from '@/types/pantry'
 
 ;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
@@ -2193,5 +2199,163 @@ describe('the re-roll button says why it cannot do anything', () => {
 
     expect(rerollButton().disabled).toBe(false)
     expect(hint().textContent).toContain('0 locked, 2 to re-roll, 1 held with its leftover day')
+  })
+})
+
+describe('leftovers: moving one, adding another, and saying why there is nothing to choose', () => {
+  // The fixture plan is dated Dec 15-19 2026: pin the clock so it is not "over" whenever this suite runs.
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    vi.setSystemTime(new Date('2026-12-16T12:00:00Z'))
+  })
+  afterEach(() => vi.useRealTimers())
+
+  const offer = (i: number, replaces: string | null = `Recipe r${i}`) => ({
+    day_index: i,
+    date: `2026-12-${15 + i}`,
+    replaces,
+  })
+  const leftoverDay = (i: number, source: number, move: ReturnType<typeof offer>[]) =>
+    ({
+      state: 'leftover',
+      day_index: i,
+      date: `2026-12-${15 + i}`,
+      locked: false,
+      source_index: source,
+      source_date: `2026-12-${15 + source}`,
+      recipe_id: `r${source}`,
+      recipe_name: `Recipe r${source}`,
+      cuisine: null,
+      servings: 2,
+      move_options: move,
+      move_reason: null,
+    }) as MealPlanResult['days'][number]
+  async function show(plan: MealPlanResult): Promise<HTMLElement> {
+    createMealPlan.mockResolvedValueOnce(plan)
+    const page = await mount()
+    await click(button('Generate plan', page))
+    createMealPlan.mockClear()
+    return page
+  }
+  const leftoverSpecsIn = (specs: PlanDaySpec[] | undefined): number[] =>
+    (specs ?? []).flatMap((s, i) => (s.state === 'leftover' ? [i] : []))
+
+  it('moving the leftovers leaves ONE leftover day, plans the old day again, and keeps the cook as it was', async () => {
+    await show(
+      planOf([
+        day(0, 'r0', { servings: 4, portions: 2, leftover_days: ['2026-12-17'] }),
+        day(1),
+        leftoverDay(2, 0, [offer(1), offer(3, null)]),
+        day(3),
+      ]),
+    )
+    createMealPlan.mockResolvedValueOnce(FIRST)
+
+    await click(button('Move these leftovers', dayEl(2)))
+    await click(button('Eat leftovers', dayEl(2).querySelectorAll('li')[1] as HTMLElement)) // day 3: nothing planned
+
+    const specs = lastRequest().day_specs
+    expect(specs?.[2]).toEqual({ state: 'open' })
+    expect(specs?.[3]).toEqual({ state: 'leftover', source_index: 0 })
+    expect(leftoverSpecsIn(specs)).toEqual([3]) // one, not two
+    expect(specs?.[0]).toMatchObject({ state: 'locked', recipe_id: 'r0', servings: 2 }) // its cook, unchanged
+  })
+
+  it('moving onto a day that already has a recipe asks first, and sends nothing until told to', async () => {
+    await show(
+      planOf([
+        day(0, 'r0', { servings: 4, portions: 2, leftover_days: ['2026-12-17'] }),
+        day(1),
+        leftoverDay(2, 0, [offer(1)]),
+        day(3),
+      ]),
+    )
+    createMealPlan.mockResolvedValueOnce(FIRST)
+
+    await click(button('Move these leftovers', dayEl(2)))
+    await click(button('Eat leftovers', dayEl(2)))
+
+    expect(createMealPlan).not.toHaveBeenCalled()
+    expect(dayEl(2).querySelector('[data-testid="leftover-confirm"]')?.textContent).toContain(
+      'Wed Dec 16 already has Recipe r1. Replace it with leftovers of Recipe r0?',
+    )
+    await click(button('Keep it', dayEl(2)))
+    expect(createMealPlan).not.toHaveBeenCalled()
+    await click(button('Eat leftovers', dayEl(2)))
+    await click(button('Replace it', dayEl(2)))
+    expect(leftoverSpecsIn(lastRequest().day_specs)).toEqual([1])
+  })
+
+  it('adding another leftover day is still there, under its own name, and adds', async () => {
+    await show(
+      planOf([
+        day(0, 'r0', {
+          servings: 4,
+          portions: 2,
+          leftover_days: ['2026-12-17'],
+          leftover_options: [offer(3, null)],
+        }),
+        day(1),
+        leftoverDay(2, 0, []),
+        day(3),
+      ]),
+    )
+    createMealPlan.mockResolvedValueOnce(FIRST)
+
+    await click(button('Add another leftover day', dayEl(0)))
+    await click(button('Eat leftovers', dayEl(0)))
+
+    expect(leftoverSpecsIn(lastRequest().day_specs)).toEqual([2, 3]) // both: the cook now feeds three days
+  })
+
+  const BLOCKED = (): MealPlanResult =>
+    planOf([
+      day(0, 'r0', { leftover_options: [offer(1), offer(2), offer(3)] }),
+      day(1),
+      day(2),
+      day(3),
+    ])
+
+  it('locking every day it could feed shows why the leftover button is gone, naming the days', async () => {
+    await show(BLOCKED())
+    expect(button('Cook once, eat twice', dayEl(0))).toBeDefined()
+
+    for (const i of [1, 2, 3]) await click(button('Lock', dayEl(i)))
+
+    expect(button('Cook once, eat twice', dayEl(0))).toBeUndefined()
+    expect(dayEl(0).textContent).toContain(
+      'Every day it could feed is locked (Wed Dec 16, Thu Dec 17, Fri Dec 18)',
+    )
+  })
+
+  it('the reason follows the locks as they change, with no request and no reload', async () => {
+    await show(BLOCKED())
+    for (const i of [1, 2, 3]) await click(button('Lock', dayEl(i)))
+    expect(dayEl(0).textContent).toContain('Every day it could feed is locked')
+
+    await click(button('Unlock', dayEl(2)))
+
+    expect(button('Cook once, eat twice', dayEl(0))).toBeDefined()
+    expect(dayEl(0).textContent).not.toContain('Every day it could feed is locked')
+    await click(button('Cook once, eat twice', dayEl(0)))
+    expect(dayEl(0).querySelectorAll('[data-testid="leftover-picker"] li')).toHaveLength(1) // only day 2
+    expect(createMealPlan).not.toHaveBeenCalled() // nothing was asked of the server
+  })
+
+  it('a leftover day whose possible moves are all locked says so', async () => {
+    await show(
+      planOf([
+        day(0, 'r0', { leftover_days: ['2026-12-16'] }),
+        leftoverDay(1, 0, [offer(2), offer(3)]),
+        day(2),
+        day(3),
+      ]),
+    )
+    for (const i of [2, 3]) await click(button('Lock', dayEl(i)))
+
+    expect(button('Move these leftovers', dayEl(1))).toBeUndefined()
+    expect(dayEl(1).querySelector('[data-testid="move-reason"]')?.textContent).toContain(
+      'Every day it could feed is locked',
+    )
   })
 })

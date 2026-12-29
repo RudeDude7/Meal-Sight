@@ -59,7 +59,13 @@ from mealsight.planning import (
     PlanDaySpec,
     build_schedule,
 )
-from mealsight.planning.leftovers import leftover_options, no_options_reason, resolve_leftovers
+from mealsight.planning.leftovers import (
+    leftover_options,
+    move_options,
+    no_move_reason,
+    no_options_reason,
+    resolve_leftovers,
+)
 from mealsight.planning.skip_days import skip_evidence
 from mealsight.planning.variety import Seen, Sighting, variety_scores
 from mealsight.planning.week_nutrition import EatingDay, summarize_week
@@ -1173,10 +1179,14 @@ async def generate_meal_plan(
                     )
                 )
         planned = [d for d in plan_days if d["state"] == "planned"]
-        # Which later days may become each cook day's leftovers: the same rule that refuses a bad request.
-        for plan_day in planned:
-            source = plan_day["day_index"]
-            plan_day["leftover_options"] = [
+
+        # Which later days may become each cook day's leftovers, and where each leftover day could
+        # be moved: the same rules that refuse a bad request. The user's LOCKS are deliberately not
+        # applied here: they change on the page without a request, so the page applies them live
+        # (and says why nothing is offered); the server still refuses a locked day if one is asked
+        # for.
+        def offered(targets: list[int]) -> list[dict[str, Any]]:
+            return [
                 {
                     "day_index": target,
                     "date": plan_days[target]["date"],
@@ -1184,9 +1194,17 @@ async def generate_meal_plan(
                     if plan_days[target]["state"] == "planned"
                     else None,
                 }
-                for target in leftover_options(specs, source, pinned)
+                for target in targets
             ]
-            plan_day["leftover_reason"] = no_options_reason(specs, source, pinned)
+
+        for plan_day in planned:
+            source = plan_day["day_index"]
+            plan_day["leftover_options"] = offered(leftover_options(specs, source))
+            plan_day["leftover_reason"] = no_options_reason(specs, source)
+        for plan_day in plan_days:
+            if plan_day["state"] == "leftover":
+                plan_day["move_options"] = offered(move_options(specs, plan_day["day_index"]))
+                plan_day["move_reason"] = no_move_reason(specs, plan_day["day_index"])
 
         grocery_list = None
         if missing_by_recipe:

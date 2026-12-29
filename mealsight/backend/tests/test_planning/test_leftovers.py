@@ -160,3 +160,56 @@ def test_the_request_check_and_the_offer_agree_on_every_pair() -> None:
             except ValueError:
                 accepted = False
             assert (target in offered) == accepted, (source, target)
+
+
+# ---- moving a leftover day: where it can go, and the day that is itself a cook -----------------------------
+
+
+def _with_leftovers(n: int, *pairs: tuple[int, int]) -> list[PlanDaySpec]:
+    specs = _open(n)
+    for source, target in pairs:
+        specs[target] = PlanDaySpec(state="leftover", source_index=source)
+    return specs
+
+
+def test_a_day_that_is_cooking_for_leftover_days_cannot_itself_become_leftovers() -> None:
+    specs = _with_leftovers(5, (1, 2))  # day 2 eats day 1's cook
+    assert 1 not in leftover_options(specs, 0)
+    assert target_blocker(specs, 0, 1) == "day 2 is cooking for leftover days of its own."
+    # and a request that asks for it is refused for the same reason, not for a chain it creates
+    asked = [*specs]
+    asked[1] = PlanDaySpec(state="leftover", source_index=0)
+    with pytest.raises(ValueError):
+        resolve_leftovers(asked)
+
+
+def test_a_leftover_day_can_be_moved_to_any_free_day_near_its_cook_other_than_where_it_is() -> None:
+    from mealsight.planning.leftovers import move_options, no_move_reason
+
+    specs = _with_leftovers(6, (0, 2))
+    assert move_options(specs, 2) == [1, 3]  # not day 3 (index 2) itself, not past three days out
+    assert no_move_reason(specs, 2) is None
+
+
+def test_moving_is_allowed_when_the_cook_already_covers_all_it_can() -> None:
+    from mealsight.planning.leftovers import move_options
+
+    specs = _with_leftovers(6, (0, 1), (0, 2))  # two leftover days: adding a third is refused, moving is not
+    assert leftover_options(specs, 0) == []
+    assert move_options(specs, 1) == [3]  # day 3 (index 2) is the other leftover day; day 4 is out of reach
+    assert move_options(specs, 2) == [3]
+
+
+def test_a_move_respects_what_cannot_be_leftovers_and_says_why_when_nothing_is_left() -> None:
+    from mealsight.planning.leftovers import move_options, no_move_reason
+
+    specs = [
+        PlanDaySpec(state="open"),
+        PlanDaySpec(state="leftover", source_index=0),
+        PlanDaySpec(state="done", recipe_id="r"),
+        PlanDaySpec(state="open"),
+    ]
+    assert move_options(specs, 1) == [3]
+    assert move_options(specs, 1, pinned={3}) == []
+    assert no_move_reason(specs, 1, pinned={3}) == "No other day within 3 days of its cook is free."
+    assert move_options(specs, 0) == []  # not a leftover day

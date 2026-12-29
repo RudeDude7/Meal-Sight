@@ -8,6 +8,7 @@ import type {
   MealPlanResult,
   PlanDaySpec,
   PlannedDay,
+  LeftoverOption,
   Readiness,
   RunsOut,
 } from '@/types/mealPlan'
@@ -652,6 +653,47 @@ export function leftoverSpecs(plan: MealPlanResult, source: number, target: numb
   return specsFor(plan).map((spec, i) =>
     i === target ? { state: 'leftover', source_index: source } : spec,
   )
+}
+
+/**
+ * The plan with the leftover day `from` MOVED to `target`: `target` becomes leftovers of the same cook, and `from` is
+ * planned again (open). The cook keeps one leftover day, so its servings do not change. Adding another leftover day
+ * to the same cook is `leftoverSpecs`; this is the other thing.
+ */
+export function moveLeftoverSpecs(
+  plan: MealPlanResult,
+  from: number,
+  target: number,
+): PlanDaySpec[] {
+  const day = plan.days.find((d) => d.day_index === from)
+  const source = day?.state === 'leftover' ? day.source_index : undefined
+  return specsFor(plan).map((spec, i) => {
+    if (i === from) return { state: 'open' }
+    if (i === target) return { state: 'leftover', source_index: source }
+    return spec
+  })
+}
+
+/**
+ * The days a leftover can go to, and the reason there are none. The server's list leaves the user's locks to the
+ * page, because a lock changes without a request: so it is applied here, every time, and when it is the locks that
+ * empty the list the reason says so and names the days. Otherwise the server's own reason is shown.
+ */
+export function leftoverChoice(
+  options: LeftoverOption[] | undefined,
+  serverReason: string | null | undefined,
+  locks: number[],
+): { options: LeftoverOption[]; reason: string | null } {
+  const all = options ?? []
+  const free = all.filter((option) => !locks.includes(option.day_index))
+  if (free.length > 0) return { options: free, reason: null }
+  // Nothing is free, so every day the server offered is one the user has locked.
+  if (all.length > 0)
+    return {
+      options: [],
+      reason: `Every day it could feed is locked (${all.map((o) => formatDay(o.date)).join(', ')}). Unlock one to eat the leftovers then.`,
+    }
+  return { options: [], reason: serverReason ?? null }
 }
 
 // ---- confirming a plan -----------------------------------------------------------------------------------

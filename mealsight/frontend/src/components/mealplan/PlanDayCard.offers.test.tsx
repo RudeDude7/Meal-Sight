@@ -221,7 +221,7 @@ describe('leftovers', () => {
       onChoose,
     )
 
-    click(host, 'Eat it another day')
+    click(host, 'Add another leftover day')
     const rows = [...host.querySelectorAll('[data-testid="leftover-picker"] li')]
     expect(rows.map((r) => r.textContent)).toEqual([
       expect.stringContaining('Wed Dec 16'),
@@ -239,7 +239,7 @@ describe('leftovers', () => {
       onChoose,
     )
 
-    click(host, 'Eat it another day')
+    click(host, 'Add another leftover day')
     expect(host.textContent).toContain('replaces Shakshuka')
     click(host, 'Eat leftovers')
     expect(onChoose).not.toHaveBeenCalled()
@@ -263,6 +263,143 @@ describe('leftovers', () => {
         /eat twice|another day/i.test(b.textContent ?? ''),
       ),
     ).toBe(false)
+  })
+})
+
+describe('moving a leftover day, which is not adding another', () => {
+  const LEFT = {
+    state: 'leftover',
+    day_index: 1,
+    date: '2026-12-15',
+    locked: false,
+    source_index: 0,
+    source_date: '2026-12-14',
+    recipe_id: 'r0',
+    recipe_name: 'Pierogi',
+    cuisine: null,
+    servings: 2,
+  } as MealPlanDay
+
+  function renderLeftover(
+    moveOptions: LeftoverOption[],
+    onMove = vi.fn(),
+    moveReason: string | null = null,
+  ): HTMLElement {
+    const host = document.createElement('div')
+    document.body.append(host)
+    hosts.push(host)
+    act(() =>
+      createRoot(host).render(
+        <PlanDayCard
+          day={LEFT}
+          locked={false}
+          past={false}
+          busy={false}
+          swapping={false}
+          error={null}
+          onToggleLock={vi.fn()}
+          loadOptions={vi.fn()}
+          onPick={vi.fn()}
+          onRemove={vi.fn()}
+          onAddBack={vi.fn()}
+          moveOptions={moveOptions}
+          moveReason={moveReason}
+          onMoveLeftover={onMove}
+          onCooked={vi.fn()}
+          idempotencyKey="k"
+        />,
+      ),
+    )
+    return host
+  }
+  const press = (host: HTMLElement, text: string): void =>
+    act(() => [...host.querySelectorAll('button')].find((b) => b.textContent === text)?.click())
+
+  it('offers to move the leftovers, and says the day it leaves will be planned again', () => {
+    const onMove = vi.fn()
+    const host = renderLeftover(
+      [
+        { day_index: 2, date: '2026-12-16', replaces: null },
+        { day_index: 3, date: '2026-12-17', replaces: null },
+      ],
+      onMove,
+    )
+
+    press(host, 'Move these leftovers')
+    const picker = host.querySelector('[data-testid="leftover-move-picker"]')
+    expect(picker?.textContent).toContain('will be planned again')
+    expect(picker?.querySelectorAll('li')).toHaveLength(2)
+    act(() => picker?.querySelectorAll('li')[1]?.querySelector('button')?.click())
+
+    expect(onMove).toHaveBeenCalledWith(3)
+  })
+
+  it('asks before moving onto a day that already has a recipe', () => {
+    const onMove = vi.fn()
+    const host = renderLeftover(
+      [{ day_index: 2, date: '2026-12-16', replaces: 'Shakshuka' }],
+      onMove,
+    )
+
+    press(host, 'Move these leftovers')
+    press(host, 'Eat leftovers')
+    expect(onMove).not.toHaveBeenCalled()
+    expect(host.querySelector('[data-testid="leftover-confirm"]')?.textContent).toContain(
+      'Wed Dec 16 already has Shakshuka. Replace it with leftovers of Pierogi?',
+    )
+    press(host, 'Keep it')
+    expect(onMove).not.toHaveBeenCalled()
+    press(host, 'Eat leftovers')
+    press(host, 'Replace it')
+    expect(onMove).toHaveBeenCalledTimes(1)
+    expect(onMove).toHaveBeenCalledWith(2)
+  })
+
+  it('with nowhere to move to there is no button, and the reason is shown', () => {
+    const host = renderLeftover([], vi.fn(), 'Every day it could feed is locked (Wed Dec 16).')
+
+    expect([...host.querySelectorAll('button')].map((b) => b.textContent)).not.toContain(
+      'Move these leftovers',
+    )
+    expect(host.querySelector('[data-testid="move-reason"]')?.textContent).toContain('locked')
+  })
+
+  it('the cook day calls its button what it does: add another leftover day, not move', () => {
+    const host = (() => {
+      const h = document.createElement('div')
+      document.body.append(h)
+      hosts.push(h)
+      return h
+    })()
+    act(() =>
+      createRoot(host).render(
+        <PlanDayCard
+          day={{ ...base, servings: 4, portions: 2, leftover_days: ['2026-12-17'] }}
+          locked={false}
+          past={false}
+          busy={false}
+          swapping={false}
+          error={null}
+          onToggleLock={vi.fn()}
+          loadOptions={vi.fn()}
+          onPick={vi.fn()}
+          onRemove={vi.fn()}
+          onAddBack={vi.fn()}
+          leftoverOptions={[{ day_index: 3, date: '2026-12-18', replaces: null }]}
+          onChooseLeftover={vi.fn()}
+          onCooked={vi.fn()}
+          idempotencyKey="k"
+        />,
+      ),
+    )
+
+    const labels = [...host.querySelectorAll('button')].map((b) => b.textContent)
+    expect(labels).toContain('Add another leftover day')
+    expect(labels).not.toContain('Eat it another day')
+    press(host, 'Add another leftover day')
+    expect(host.querySelector('[data-testid="leftover-picker"]')?.textContent).toContain(
+      'also eats the leftovers',
+    )
   })
 })
 

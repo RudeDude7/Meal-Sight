@@ -23,7 +23,10 @@ jobs:
   backend:
     name: Backend (ruff, mypy --strict, pytest)
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    # The suite takes about 2 minutes on a developer machine (measured 120-128 s over three runs at 3,304 tests) and a
+    # hosted runner is slower; ruff, mypy (cold, about 8 s) and the corpus seed (under a second) add little. 10 minutes
+    # left a margin of a few minutes at 3x; 15 keeps a gate from going red because it ran out of time.
+    timeout-minutes: 15
     defaults:
       run:
         working-directory: mealsight/backend
@@ -36,7 +39,10 @@ jobs:
           cache-dependency-glob: mealsight/backend/uv.lock
       - run: uv sync --frozen
       - run: uv run ruff check . ../scripts
-      - run: uv run mypy --strict mealsight eval
+      - run: uv run ruff format --check . ../scripts
+      # mealsight, eval and scripts/ are strict-clean (the few old one-off scripts excepted: see pyproject.toml). The
+      # tests are not type-checked on purpose: see docs/CI.md.
+      - run: uv run mypy --strict mealsight eval ../scripts
       # The databases are git-ignored, so a clean runner has none. Several tests guard the REAL recipe corpus
       # (coverage floors, the density table, the search mapping). Seed it from the committed snapshot, offline
       # and deterministic, exactly as the matcher gate below does, so those tests run instead of skipping.

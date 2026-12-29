@@ -216,7 +216,7 @@ npm run dev        # http://localhost:5173
 
 ```bash
 cd mealsight/backend
-uv run ruff check . ../scripts && uv run ruff format --check . ../scripts && uv run mypy --strict mealsight eval && uv run pytest
+uv run ruff check . ../scripts && uv run ruff format --check . ../scripts && uv run mypy --strict mealsight eval ../scripts && uv run pytest
 cd ../frontend && npm run typecheck && npm run lint && npm run format:check && npm test && npm run build
 ```
 

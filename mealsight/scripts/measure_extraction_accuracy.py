@@ -80,7 +80,7 @@ def field_matches(field: str, expected: Any, actual: Any, lenient: bool) -> bool
     if expected is None or actual is None:
         return expected is None and actual is None
     if isinstance(expected, int | float):
-        return expected == actual
+        return bool(expected == actual)
     left, right = _norm(expected), _norm(actual)
     if lenient:
         left, right = _stem(left), _stem(right)
@@ -201,10 +201,11 @@ async def _run(which: str) -> int:
         if kind == "text":
             perception = await analyze_text_input(row["text"])
             utterance = row["text"]
+            actual = perception.model_dump()
         else:
-            perception = await analyze_voice_memo((AUDIO_DIR / f"{case_id}.mp3").read_bytes())
-            utterance = getattr(perception, "raw_transcript", "") or row["script"]
-        actual = perception.model_dump()
+            memo = await analyze_voice_memo((AUDIO_DIR / f"{case_id}.mp3").read_bytes())
+            utterance = getattr(memo, "raw_transcript", "") or row["script"]
+            actual = memo.model_dump()
         expected = row["expected_constraints"]
         for field in FIELDS:
             strict = field_matches(field, expected.get(field), actual.get(field), lenient=False)

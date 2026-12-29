@@ -56,6 +56,7 @@ import sys
 import tempfile
 from datetime import date, timedelta
 from pathlib import Path
+from typing import Any
 
 SCRIPT = Path(__file__).resolve()
 REPO_ROOT = SCRIPT.parent.parent
@@ -63,7 +64,7 @@ FIXTURE = REPO_ROOT / "test_data" / "demo_pantry.json"
 SCENARIO_DATE = date(2026, 12, 22)
 PINNED_NOW = "2026-12-22T16:00:00"
 PLAN_DAYS = range(3, 8)
-CONSTRAINTS: dict[str, dict[str, object]] = {
+CONSTRAINTS: dict[str, dict[str, Any]] = {
     "none": {},
     "vegetarian": {"dietary_restrictions": ["vegetarian"]},
     "gluten-free": {"dietary_restrictions": ["gluten-free"]},
@@ -174,7 +175,7 @@ async def _measure_state(state: str, out: Path) -> None:
     async with MCPClientManager() as manager:
         for cname, kwargs in CONSTRAINTS.items():
             for days in PLAN_DAYS:
-                sides = {}
+                sides: dict[bool, dict[str, Any]] = {}
                 for overlap in (True, False):
                     try:
                         plan = await planner.generate_meal_plan(

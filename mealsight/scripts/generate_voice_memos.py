@@ -4,7 +4,9 @@
 Reads the scripts from test_data/text/voice_scripts.json (already authored —
 this file just narrates them), synthesizes each one to an mp3 rotating across
 several edge-tts voices, and records which voice was used back into the JSON.
-Also writes test_data/text/text_inputs.json, the typed-input counterpart.
+It does NOT write test_data/text/text_inputs.json, the typed-input counterpart (an earlier version of this
+docstring said it did). How the committed corpus came from this script, and how to regenerate it:
+test_data/audio/PROVENANCE.md.
 
 Run with: uv run --with edge-tts scripts/generate_voice_memos.py
 """
@@ -47,7 +49,8 @@ def load_voice_scripts() -> list[dict[str, Any]]:
         raise FileNotFoundError(
             f"{VOICE_SCRIPTS_PATH} is missing — it should already contain the 20 authored scripts."
         )
-    return json.loads(VOICE_SCRIPTS_PATH.read_text())
+    entries: list[dict[str, Any]] = json.loads(VOICE_SCRIPTS_PATH.read_text())
+    return entries
 
 
 def save_voice_scripts(entries: list[dict[str, Any]]) -> None:

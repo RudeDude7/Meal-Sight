@@ -295,3 +295,7 @@ provenance hash together, as above. None of the work since 2026-12-26 on contain
 a provenance hash (it is code logic, like the water change before it), so it moves no recorded score, but the scorecard no longer
 describes the code that is running. The Dimension 2, 4 and 5 figures above are the 2026-12-26 measurements; they have not been
 repeated on the current code.
+
+The run that produces the re-record ends red at its last step on purpose: the gate compares the new scorecard with the old baseline and
+the hashes differ. The scorecard is still uploaded, and `eval.compare --update` is run by hand on it. See `docs/CI.md`, "The regression
+gate".

@@ -228,10 +228,12 @@ def build_data_url(image_bytes: bytes, mime_type: str) -> str:
     return f"data:{mime_type};base64,{encoded}"
 
 
-def parse_item_lines(text: str) -> list[str]:
+def parse_item_lines(text: str | None) -> list[str]:
     """Extracts item names from a model response, handling plain one-per-line
     output as well as the '<item> | confidence: ... | location: ...' format
-    used by the conservative/grounded prompts."""
+    used by the conservative/grounded prompts. A failed call has no text: no items."""
+    if text is None:
+        return []
     if CANNOT_IDENTIFY_PHRASE in text.lower():
         return []
 
@@ -537,7 +539,7 @@ def resize_to_data_url(image: Image.Image, scale: float, mime_type: str) -> tupl
         resized = image
     else:
         new_size = (max(1, int(image.width * scale)), max(1, int(image.height * scale)))
-        resized = image.resize(new_size, Image.LANCZOS)
+        resized = image.resize(new_size, Image.Resampling.LANCZOS)
     buffer = BytesIO()
     save_format = "JPEG" if mime_type == "image/jpeg" else "PNG"
     resized.convert("RGB").save(buffer, format=save_format)
@@ -638,13 +640,13 @@ def render_report(
     for photo_id, result in check2.per_image.items():
         lines.append(f"**{photo_id}** (latency {result.latency_seconds:.2f}s, usage {result.usage}):")
         lines.append("```")
-        lines.append(result.text if result.ok else f"ERROR: {result.error}")
+        lines.append(result.text or "" if result.ok else f"ERROR: {result.error}")
         lines.append("```")
     lines.append(
         f"**no-image call** (latency {check2.no_image.latency_seconds:.2f}s, usage {check2.no_image.usage}):"
     )
     lines.append("```")
-    lines.append(check2.no_image.text if check2.no_image.ok else f"ERROR: {check2.no_image.error}")
+    lines.append(check2.no_image.text or "" if check2.no_image.ok else f"ERROR: {check2.no_image.error}")
     lines.append("```")
     lines.append("")
 
@@ -661,7 +663,7 @@ def render_report(
     for score in check3_scores:
         lines.append(f"**Prompt {score.label}** (latency {score.result.latency_seconds:.2f}s):")
         lines.append("```")
-        lines.append(score.result.text if score.result.ok else f"ERROR: {score.result.error}")
+        lines.append(score.result.text or "" if score.result.ok else f"ERROR: {score.result.error}")
         lines.append("```")
     lines.append("")
 
@@ -670,25 +672,25 @@ def render_report(
     lines.append("")
     lines.append("| rank | model | precision | recall | F1 | tokens (prompt/completion) | latency |")
     lines.append("|---|---|---|---|---|---|---|")
-    for rank, score in enumerate(check4_scores, start=1):
-        if score.result.ok:
-            usage = score.result.usage
+    for rank, mscore in enumerate(check4_scores, start=1):
+        if mscore.result.ok:
+            usage = mscore.result.usage
             tokens = f"{usage.get('prompt_tokens', '?')}/{usage.get('completion_tokens', '?')}"
-            latency = f"{score.result.latency_seconds:.2f}s"
+            latency = f"{mscore.result.latency_seconds:.2f}s"
         else:
             tokens = "n/a"
             latency = "n/a"
         lines.append(
-            f"| {rank} | {score.model} | {score.precision:.2f} | {score.recall:.2f} | {score.f1:.2f} | "
+            f"| {rank} | {mscore.model} | {mscore.precision:.2f} | {mscore.recall:.2f} | {mscore.f1:.2f} | "
             f"{tokens} | {latency} |"
         )
     lines.append("")
     lines.append("### Raw outputs")
     lines.append("")
-    for score in check4_scores:
-        lines.append(f"**{score.model}**:")
+    for mscore in check4_scores:
+        lines.append(f"**{mscore.model}**:")
         lines.append("```")
-        lines.append(score.result.text if score.result.ok else f"ERROR: {score.result.error}")
+        lines.append(mscore.result.text or "" if mscore.result.ok else f"ERROR: {mscore.result.error}")
         lines.append("```")
     lines.append("")
 
@@ -697,10 +699,10 @@ def render_report(
     lines.append("")
     lines.append("| resolution | dimensions | precision | recall | F1 |")
     lines.append("|---|---|---|---|---|")
-    for score in check5_scores:
+    for rscore in check5_scores:
         lines.append(
-            f"| {score.label} | {score.width}x{score.height} | {score.precision:.2f} | "
-            f"{score.recall:.2f} | {score.f1:.2f} |"
+            f"| {rscore.label} | {rscore.width}x{rscore.height} | {rscore.precision:.2f} | "
+            f"{rscore.recall:.2f} | {rscore.f1:.2f} |"
         )
     lines.append("")
     f1_values = [s.f1 for s in check5_scores]
@@ -717,10 +719,10 @@ def render_report(
     lines.append("")
     lines.append("### Raw outputs")
     lines.append("")
-    for score in check5_scores:
-        lines.append(f"**{score.label}**:")
+    for rscore in check5_scores:
+        lines.append(f"**{rscore.label}**:")
         lines.append("```")
-        lines.append(score.result.text if score.result.ok else f"ERROR: {score.result.error}")
+        lines.append(rscore.result.text or "" if rscore.result.ok else f"ERROR: {rscore.result.error}")
         lines.append("```")
     lines.append("")
 

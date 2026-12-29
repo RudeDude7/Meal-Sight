@@ -60,23 +60,13 @@ python_version = "3.11"
 strict = true
 warn_unused_configs = true
 
-# CI type-checks `mealsight`, `eval` and `scripts/` (mypy --strict mealsight eval ../scripts). These eight scripts are
-# one-off vision-benchmark, diagnosis and measurement tools from before strict typing was adopted (40 errors between
-# them) and are not run by anything in CI or the tests; they are the only exception, so a NEW script is checked by
-# default. The ignore applies to these modules wherever they are imported from.
-[[tool.mypy.overrides]]
-module = [
-    "benchmark_vision",
-    "demo_matcher",
-    "diagnose_vision",
-    "fetch_image_dataset",
-    "generate_voice_memos",
-    "measure_extraction_accuracy",
-    "measure_overlap_effect",
-    "measure_token_cost",
-]
-ignore_errors = true
-
 [[tool.mypy.overrides]]
 module = "tests.*"
 strict = true
+
+# CI type-checks `mealsight`, `eval` and `scripts/` (mypy --strict mealsight eval ../scripts) with no module excepted. These
+# two are third-party packages that only one script each uses and CI does not install (a dataset downloader and a
+# text-to-speech tool). The override covers their missing type stubs only: the scripts' own code is checked in full.
+[[tool.mypy.overrides]]
+module = ["roboflow", "edge_tts"]
+ignore_missing_imports = true

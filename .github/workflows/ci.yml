@@ -40,8 +40,8 @@ jobs:
       - run: uv sync --frozen
       - run: uv run ruff check . ../scripts
       - run: uv run ruff format --check . ../scripts
-      # mealsight, eval and scripts/ are strict-clean (the few old one-off scripts excepted: see pyproject.toml). The
-      # tests are not type-checked on purpose: see docs/CI.md.
+      # mealsight, eval and every script in scripts/ are strict-clean, with no module excepted. The tests are not
+      # type-checked on purpose: see docs/CI.md.
       - run: uv run mypy --strict mealsight eval ../scripts
       # The databases are git-ignored, so a clean runner has none. Several tests guard the REAL recipe corpus
       # (coverage floors, the density table, the search mapping). Seed it from the committed snapshot, offline

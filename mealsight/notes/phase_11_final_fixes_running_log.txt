@@ -2253,6 +2253,28 @@ place since 2026-12-14 and described a system that no longer exists.
    material (units.py, answers, isolation, one-active index, container sizes), and the baseline re-record.
  - Checks: backend 3,304 passed, 3 deselected, 0 failed; ruff, mypy clean.
 
+119b. DOCUMENTATION PASS 2, CI WORKFLOWS (PASS 3), SCRIPT TRIAGE (2026-12-29; uncommitted)
+ - PASS 2 (missing material added, corrections flagged not folded in): README gained four bullets (container sizes and what deduction reaches, the indivisible rule, honoured
+   cuisines with the three wordings, the answers model) and the full Tests-and-checks block; SCOPE_AND_TRADEOFFS gained container sizes (13% -> 74%, the 45 rows), indivisible items
+   (why clove/slice/stick stay out: the remainder survives as a pantry item), sourced reference weights, unit words and photo-sighting rounding, the answers model, and "a requested
+   cuisine is answered or refused" (why a cookable dish of the wrong cuisine is a non-answer, the regions); CI.md the real step lists and a plain "matcher gate RED" note; eval/README
+   the five changed provenance values (recipe_corpus, extraction_prompt, diet_groups, avoid_groups, new cuisine_regions) and what moved each; KNOWN_ISSUES #25-28; the backups README
+   row for pantry.pre_one_active_index_20261229.db; the grocery_suggest and grocery_edit headers. Not a false claim: CI.md's "tests are not mypy-clean" was true (188 errors, 52 files).
+ - PASS 3, ci.yml: backend job now runs ruff format --check; mypy covers scripts/; backend timeout 10 -> 15 min (suite ~2 min locally, 120-131 s over four runs; ruff 0.1 s, cold mypy ~8 s,
+   seed 0.5 s). CI.md states the decision: mealsight, eval and scripts/ strict-clean; the tests are deliberately not type-checked (fixtures and mocks, 188 errors not a debt to pay).
+   The frontend job's display name was left (renaming could break required-status rules). README check command now matches CI.
+ - eval-full.yml: timeouts raised to 150 (step) / 160 (job) from 120/130 (a margin of 14 min on a 106-min run costs the whole run and quota if missed; this is the run that produces the
+   re-record). A stale header line ("longer than this job's timeout") fixed. CI.md and eval/README now say the run that produces the scorecard ENDS RED at the comparison step by design,
+   the scorecard is still uploaded (if: always(), artifact eval-scorecard, 90 days), and eval.compare --update is run by hand on it. Matcher gate remains red until that re-record.
+ - SCRIPT TRIAGE: scripts/ was not mypy-clean (40 errors in 8 one-off scripts). Referenced and kept/typed: benchmark_vision and diagnose_vision (docs, eval port, test), measure_overlap_effect
+   (the 3.4% figure in README and SCOPE), fetch_image_dataset (DATASET_PROVENANCE.md), measure_extraction_accuracy (a test points to it), and generate_voice_memos (provenance of the committed
+   voice corpus). Unreferenced and DELETED: demo_matcher.py, measure_token_cost.py. Fixes were type-only except diagnose_vision.parse_item_lines accepting None (returns no items).
+   The pyproject exception block is gone; the only override left covers the missing stubs of two third-party packages CI does not install (roboflow, edge_tts).
+ - generate_voice_memos.py's docstring claimed it also wrote test_data/text/text_inputs.json; it never did (false since the first commit). Docstring corrected; text_inputs.json's own
+   provenance is unknown. New test_data/audio/PROVENANCE.md: 20 synthetic memos, edge-tts, eight voices by index mod 8 (checked against voice_used), how to regenerate (delete the mp3s first),
+   limitations (not byte-identical, clean speech).
+ - Checks: mypy --strict mealsight eval ../scripts clean from a cold cache (230 files), ruff and format clean, test_benchmark_vision 26 OK, backend suite 3,304 passed (last full run).
+
 ---------------------------------------------------------------------
 5. WHAT THE RECORDED EVALUATION SCORES DESCRIBE
 ---------------------------------------------------------------------

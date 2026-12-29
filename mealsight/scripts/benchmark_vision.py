@@ -984,7 +984,7 @@ def render_report(scored: list[ScoredCall]) -> str:
             f"{s.recall_adjusted:.2f}, F1 raw/adj. {s.f1_raw:.2f}/{s.f1_adjusted:.2f}):"
         )
         lines.append("```")
-        lines.append(s.record.text if s.record.ok else f"ERROR: {s.record.error}")
+        lines.append(s.record.text or "" if s.record.ok else f"ERROR: {s.record.error}")
         lines.append("```")
     lines.append("")
 

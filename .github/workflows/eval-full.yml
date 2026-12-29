@@ -3,8 +3,8 @@
 # WHY: the provider reduced free-tier throughput mid-project. ministral-8b-2512 went from 3.13 requests/s
 # and 625,000 tokens/min to 2 requests/minute (0.033 RPS) and 40,000 tokens/min, measured from live
 # x-ratelimit headers on 2026-11-07. The suite makes ~210 provider calls (two per pipeline run), which at 2 per
-# minute took 1 h 46 min in the recorded run (2026-12-26), longer than this job's timeout. That is a change in what the provider
-# allows, NOT a defect in the suite or the pipeline. Tokens are not the constraint (~467,000 per run
+# minute took 1 h 46 min in the recorded run (2026-12-26), which is why the timeouts below are 150 and 160 minutes. That is a
+# change in what the provider allows, NOT a defect in the suite or the pipeline. Tokens are not the constraint (~467,000 per run
 # is about 5 cents against a $10 monthly allowance, at the rate the earlier figure implied); throughput is.
 #
 # TO RE-ENABLE: when the preflight (python -m eval.preflight) shows >= 10 requests/minute again, restore
@@ -37,7 +37,7 @@ jobs:
   eval:
     name: Full evaluation + regression gate
     runs-on: ubuntu-latest
-    timeout-minutes: 130
+    timeout-minutes: 160
     defaults:
       run:
         working-directory: mealsight/backend
@@ -67,14 +67,16 @@ jobs:
           OPENWEATHER_API_KEY: ${{ secrets.OPENWEATHER_API_KEY }}
         run: uv run env PYTHONPATH=. python -m eval.preflight --min-rpm "${{ inputs.min_rpm || '10' }}"
       - name: Run all five dimensions
-        # A real run takes about 21 minutes of waiting at 10+ requests a minute and 1 h 46 min at the current key's 2 a
-        # minute (measured 2026-12-26), so the step allows 120 minutes and the job 130: a manual run with a lowered
-        # min_rpm can finish. Secrets are exposed to
+        # A real run takes about 21 minutes of waiting at 10+ requests a minute and 1 h 46 min (106) at the current key's
+        # 2 a minute (measured 2026-12-26), so the step allows 150 minutes and the job 160: a manual run with a lowered
+        # min_rpm can finish with room for retries. (It was 120 and 130, a margin of 14 minutes: this is the run that
+        # produces a baseline re-record, and a timeout costs the whole run and the quota behind it, where a generous
+        # one costs nothing.) Secrets are exposed to
         # this step (and the preflight) only. The suite exits 1 on its own overall FAIL, which is expected
         # today; the gate below decides pass/fail. Exit 3 means the run was ABORTED by the circuit breaker
         # (systemic rate limiting or provider errors): that is an infrastructure failure and fails the job
         # here, without being scored. A missing scorecard also fails the job.
-        timeout-minutes: 120
+        timeout-minutes: 150
         env:
           MISTRAL_API_KEY: ${{ secrets.MISTRAL_API_KEY }}
           GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}

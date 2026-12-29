@@ -39,6 +39,9 @@ class PlanListBody(BaseModel):
     # How many of the plan's days could not be resolved to a recipe when the client built this list. A list
     # built from days nobody could read is built from nothing, so it is refused (see put_plan_grocery_list).
     unresolved_days: int = Field(default=0, ge=0, le=14)
+    # When the plan's sections were worked out against the pantry (UTC, ISO), as the plan result says. Missing
+    # means unknown, which the list treats as older than any purchase.
+    evaluated_at: str | None = Field(default=None, max_length=64)
 
 
 @router.put("/plan")
@@ -71,6 +74,7 @@ async def put_plan_grocery_list(body: PlanListBody, manager: MCPManagerDep) -> d
             "plan": plan.model_dump(mode="json"),
             "sections": [section.model_dump(mode="json") for section in body.sections],
             "checked_names": body.checked_names,
+            "evaluated_at": body.evaluated_at,
         },
     )
     return unwrap_mcp_result(result)

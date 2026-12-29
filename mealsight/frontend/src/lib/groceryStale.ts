@@ -106,6 +106,7 @@ export async function updateStaleList(
     sections: fresh.grocery_list?.sections ?? [],
     checked_names: ticked,
     unresolved_days: fresh.days.filter((d) => d.state === 'unavailable').length,
+    evaluated_at: fresh.evaluated_at ?? null,
   })
   saveStoredPlan(
     {

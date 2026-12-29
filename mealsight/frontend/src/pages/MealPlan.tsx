@@ -506,6 +506,7 @@ export function MealPlan() {
           sections: current.grocery_list?.sections ?? [],
           checked_names: ticked,
           unresolved_days: current.days.filter((d) => d.state === 'unavailable').length,
+          evaluated_at: current.evaluated_at ?? null,
         })
         setSyncedHash(planListHash(current))
         setServerList(saved)

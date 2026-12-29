@@ -35,6 +35,7 @@ from mealsight.pantry.grocery_dismissals import record_dismissals
 from mealsight.pantry.grocery_retention import prune_replaced_lists
 from mealsight.pantry.limits import quantity_problem
 from mealsight.pantry.models import GroceryList, GroceryListItem, GroceryPlanInfo, GroceryQuantity
+from mealsight.pantry.plan_answers import forget, record
 from mealsight.pantry.quantity_display import describe_amount, describe_quantities
 from mealsight.pantry.shelf_life import ShelfLifeEntry, load_shelf_life_map
 from mealsight.utils.names import clean_name
@@ -43,6 +44,12 @@ MAX_NAME_LENGTH = 80
 MAX_UNIT_LENGTH = 20
 # One list is one shopping trip; this is a guard against a runaway client, not a limit anyone should meet.
 MAX_LIST_ITEMS = 300
+
+
+def _needed_by_plan(item: GroceryListItem, plan: GroceryPlanInfo) -> bool:
+    """Does the plan itself need this ingredient? A plan line names the plan's days (`needed_on`) and its
+    recipes (`needed_for`); a line only a kept recommendation put there names that recommendation's recipe."""
+    return bool(item.needed_on) or any(recipe in plan.recipes for recipe in item.needed_for)
 
 
 def _all_items(grocery_list: GroceryList) -> list[GroceryListItem]:
@@ -198,6 +205,7 @@ async def add_grocery_item(
                     "stocked_as": {n: v for n, v in plan.stocked_as.items() if n != canonical},
                 }
             )
+            plan = forget(plan, [canonical])
         items.append(_line(canonical, amount, unit_text, synonyms, shelf_life))
         return await _write(db, current, items, plan)
 
@@ -239,6 +247,7 @@ async def edit_grocery_item(
         plan = current.plan
         if plan is not None and new_name != found.name and found.name in plan.dismissed:
             plan = plan.model_copy(update={"dismissed": [n for n in plan.dismissed if n != found.name]})
+            plan = forget(plan, [found.name])
         return await _write(db, current, [edited if i is found else i for i in items], plan)
 
 
@@ -265,11 +274,15 @@ async def remove_grocery_items(
         gone_names = {i.name for i in gone}
         plan = current.plan
         if plan is not None:
-            # A dismissal says "the PLAN may not put this back". A line the user typed is theirs, and a line a
-            # kept recommendation put there answers that recommendation, not the plan: removing either says
-            # nothing about whether the plan needs the ingredient, so neither is written to `dismissed`.
-            generated = [i.name for i in gone if not i.manual and not i.for_kept]
+            # A dismissal says "the PLAN may not put this back". A line the user typed is theirs: removing it
+            # says nothing about the plan. A line only a kept recommendation put there answers that
+            # recommendation, not the plan, so it is not dismissed either. But a line the plan ALSO needs is
+            # one line to the user: removing it declines the need they can see, the plan's included.
+            generated = [
+                i.name for i in gone if not i.manual and (not i.for_kept or _needed_by_plan(i, plan))
+            ]
             plan = plan.model_copy(update={"dismissed": [*dict.fromkeys([*plan.dismissed, *generated])]})
+            plan = record(plan, {i.name: i.quantities for i in gone if i.name in generated}, "declined")
         saved = await _write(db, current, [i for i in items if i.name not in gone_names], plan)
         # Removing a line is saying "not now" to the pantry panel for it, so it is not offered straight back.
         await record_dismissals(db, gone_names)
@@ -297,4 +310,5 @@ async def restore_grocery_items(
         if plan is not None:
             names = {i.name for i in back}
             plan = plan.model_copy(update={"dismissed": [n for n in plan.dismissed if n not in names]})
+            plan = forget(plan, sorted(names))
         return await _write(db, current, [*items, *back], plan)

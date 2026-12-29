@@ -12,7 +12,7 @@ copies: section 3 (numbers), section 4 (open items: strike or delete what is don
 section 5 (what the recorded evaluation scores describe). Keep entries short; if one
 needs a page, give it its own notes file and leave a pointer here.
 
-Last updated: 2026-12-27 (entries 1-116). Sections 1, 3, 4, 5 and 6 were rewritten on that date: they had not been kept in
+Last updated: 2026-12-27 (entries 1-117). Sections 1, 3, 4, 5 and 6 were rewritten on that date: they had not been kept in
 place since 2026-12-14 and described a system that no longer exists.
 
 
@@ -2136,6 +2136,31 @@ place since 2026-12-14 and described a system that no longer exists.
  - Correction: entry 115 first said 11 backups had a gap near zero; it is 9 (fixed in place).
  - Checks: backend 3,269 passed; ruff, mypy --strict clean; real DB files' mtime and size unchanged across the full run.
  - Next: back to the grocery findings (5 partial purchase, 6 dismissed forever, 7 kept-line dismissal, plus 3/4 active and recommendation rows, 8, 9).
+
+117. GROCERY FINDINGS 5, 6, 7: A RECORD ANSWERS A NEED AND LAPSES WHEN THE NEED CHANGES (2026-12-29; uncommitted)
+ - One rule: a record answers a specific need and stops applying when that need materially changes. New mealsight/pantry/plan_answers.py + optional plan.answers
+   {name: PlanAnswer(kind bought|declined, need, at, evaluated_at, left_plan)}; stocked, stocked_as, dismissed unchanged so old plans read; no migration (plan is a JSON
+   blob). ONE pass (surviving_answers) in _save_plan_list decides for both kinds before reconcile_plan_list, which only receives different sets.
+ - BOUGHT (5): the pantry row must exist and the amounts are compared. If the sections' evaluated_at is newer than the purchase, the pantry is already counted: a real quantity
+   on the line means still needed and it returns with the plan's own number. If older or MISSING (old clients, tests: stale on purpose), the line is compared with what the pantry
+   holds now and returns with the shortfall (scaled, snapped to the grid, quantity_text/amount_text rewritten). Tracked rows are measured by remaining_amount (package_draw
+   for other kinds). Noise: a shortfall under 0.01 g/ml, or 1/16 for a count, never resurrects a line.
+ - DECLINED (6): lapses when the need grew (comparable unit) or the line left the plan and came back (left_plan, set when a sync finds it gone). A returning line gets the plan's own
+   number, not the number less what was declined. "Remove ticked" on a leek never stocked now returns when the plan needs 5.
+ - FALLBACKS: a line with no quantity, or one the pantry row cannot be measured against, keeps today's rule (bought: row exists; declined: lapses only on re-entry). A name with no
+   answers entry behaves exactly as before; the real active plan (stocked ["yeast"], nothing else) is untouched (checked on a backup-API scratch copy through harness_guard).
+ - Plumbing: evaluated_at on the plan result (meal_planner), the sync body (API), the MCP tool and the frontend pushList/updateStaleList. Writers record answers (stock, mark bought,
+   remove); add-back, undo and rename forget them.
+ - 7: removing a kept-recommendation line did write plan.dismissed (not manual). First fix: never dismiss a for_kept line. That broke the dual case (a line the plan ALSO needs:
+   removal silently undone at the next sync; 46% of corpus recipes share a missing ingredient with the active plan, rough name match). Final rule in remove_grocery_items: a for_kept
+   line is dismissed only when _needed_by_plan (needed_on or a needed_for recipe in plan.recipes). Kept-only lines are still not dismissed; dual lines are, and the dismissal lapses
+   by the same rule.
+ - Tests: test_plan_answers (17), test_grocery_dismissals (6), API forwarding, schema list, frontend evaluated_at. Mutation-checked (growth ignored -> 2 fail; amounts never compared ->
+   5; no grid -> 1; re-entry ignored -> 2; the finding-7 bug back -> 2; the intermediate fix -> 2). Synonym tests still pass, stocked_as included.
+ - MEASURED full run (not arithmetic): 3,292 passed, 3 deselected, 0 failed in 2m00s; real DB files mtime and size unchanged; npm run check 624 passed; ruff, mypy clean. Real backend restarted.
+ - Logged: KNOWN_ISSUES #24 (partial purchase at stock time keeps the line with the remainder: SCHEDULED after this is proven, not closed). Limit: the Grocery banner does not see a
+   declined line's growth by itself, but a plan growth changes the plan hash so it shows in practice.
+ - Still owed: eval run and baseline re-record, KNOWN_ISSUES #21, grocery findings 3/4 (active and recommendation rows), 8, 9, the per-line banner, named-dish matching.
 
 ---------------------------------------------------------------------
 5. WHAT THE RECORDED EVALUATION SCORES DESCRIBE

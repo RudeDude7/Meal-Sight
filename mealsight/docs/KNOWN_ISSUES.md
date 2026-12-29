@@ -408,3 +408,16 @@ keeps only the Grocery list that was made from it. Three consequences:
 **What a fix would involve:** store the confirmed plan on the server (one row, like the active list), and have the server re-evaluate it
 when the pantry changes or on read. That also decides whether an out-of-date list should be flagged or rewritten (today: flagged, by
 design).
+
+## 24. A partial purchase takes the whole line off the list, then it reappears at the next sync with the remainder (scheduled)
+
+**Description:** Stocking a line buys it: the line leaves the grocery list and `plan.stocked` records it, whatever the amount. Buy 100 g
+against a 500 g line and the line vanishes; at the next sync it returns saying 400 g (since 29 Dec 2026, `plan_answers` compares what the
+pantry holds with what the plan needs). That is correct but confusing: the user sees the line disappear and come back.
+
+**What a fix involves:** `stock_grocery_items` should compare the amount bought with the line's need when it is comparable (the same
+measuring as `plan_answers.shortfall`) and, when a real shortfall remains, keep the line on the list with the remainder instead of
+removing it and recording `stocked`; only a line that is fully covered, or one that cannot be compared, leaves as it does now.
+
+**Status:** deliberately NOT done with the `plan_answers` change. It changes `stock_grocery_items`, so it goes after that lands and is
+proven in use, not alongside it. Scheduled, not a closed question.

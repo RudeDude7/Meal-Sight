@@ -36,6 +36,7 @@ from mealsight.pantry.models import (
     PantryItem,
     SuggestionReason,
 )
+from mealsight.pantry.plan_answers import record
 from mealsight.pantry.query import get_pantry
 from mealsight.utils.vision_uncertainty import analyse_vision_name
 
@@ -192,6 +193,8 @@ async def stock_grocery_items(
                     "stocked_as": {**plan.stocked_as, **answered_by},
                 }
             )
+            # The need this purchase answered, so a later sync can tell when it no longer does.
+            plan = record(plan, {n: lines[n].quantities for n in written if n in lines}, "bought")
         saved = await _write(db, current, updated, plan)
     return saved, result, skipped
 
@@ -241,7 +244,7 @@ async def mark_lines_bought(
         current = await get_grocery_list(list_id=list_id, pantry_db=db)
         if current is None:
             raise PantryEditError("not_found", f"No grocery list {list_id}.", "list_id")
-        lines = {i.name for i in _all_items(current)}
+        lines = {i.name: i for i in _all_items(current)}
         bought: list[str] = []
         missing: list[str] = []
         for name in names:
@@ -254,5 +257,6 @@ async def mark_lines_bought(
         plan = current.plan
         if plan is not None and bought:
             plan = plan.model_copy(update={"stocked": [*dict.fromkeys([*plan.stocked, *sorted(bought)])]})
+            plan = record(plan, {n: lines[n].quantities for n in bought}, "bought")
         saved = await _write(db, current, updated, plan) if bought else current
     return saved, bought, missing

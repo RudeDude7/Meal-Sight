@@ -24,6 +24,8 @@ export interface PlanListRequest {
   checked_names: string[]
   /** Days of the plan that could not be resolved to a recipe. The server refuses the update when this is above 0. */
   unresolved_days?: number
+  /** When the plan's sections were worked out against the pantry (the plan result's evaluated_at). */
+  evaluated_at?: string | null
 }
 
 /** PUT /api/grocery-list/plan: makes the plan's shopping list the active list (updated in place for the same plan). */

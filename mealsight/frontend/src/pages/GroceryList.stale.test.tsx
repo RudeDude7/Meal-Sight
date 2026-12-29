@@ -44,6 +44,7 @@ const lineOf = (name: string, text: string) => ({
 })
 const planWith = (tomatoes: string, lock = false): MealPlanResult =>
   ({
+    evaluated_at: '2099-12-10T09:00:00+00:00',
     start_date: '2099-12-15',
     total_distinct_ingredients: 1,
     grocery_list: { sections: [{ section: 'produce', items: [lineOf('tomato', tomatoes)] }] },
@@ -201,6 +202,8 @@ describe('the Grocery page knows when the pantry has moved under its list', () =
       sections: { items: { quantity_text: string }[] }[]
     }
     expect(sent.plan_id).toBe('p1')
+    // when the sections were worked out travels with them, so the server can tell what a purchase already counts
+    expect((sent as { evaluated_at?: string }).evaluated_at).toBe('2099-12-10T09:00:00+00:00')
     expect(sent.sections[0]?.items[0]?.quantity_text).toBe('4 tomatoes')
     expect(page.querySelector('[data-testid="list-stale"]')).toBeNull()
     expect(page.textContent).toContain('4 tomatoes')

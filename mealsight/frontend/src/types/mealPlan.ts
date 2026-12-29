@@ -281,6 +281,8 @@ export interface MealPlanResult {
   pantry_size: number
   grocery_list: GroceryList | null
   total_distinct_ingredients: number
+  /** When this plan was worked out against the pantry (UTC, ISO). Absent on a plan saved before it existed. */
+  evaluated_at?: string
   shared_ingredient_count: number
   nutrition_summary: MealPlanNutritionSummary
   wall_clock_seconds: number

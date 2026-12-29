@@ -17,7 +17,7 @@ EXPECTED_TOOLS: dict[str, set[str]] = {
     "flag_expiring": {"days_threshold", "timezone"},
     "create_grocery_list": {"missing_by_recipe", "persist"},
     "get_grocery_list": {"list_id"},
-    "set_plan_grocery_list": {"plan", "sections", "checked_names"},
+    "set_plan_grocery_list": {"plan", "sections", "checked_names", "evaluated_at"},
     "set_grocery_item_checked": {"list_id", "item_name", "checked"},
     "add_grocery_item": {"name", "quantity", "unit"},
     "edit_grocery_item": {"list_id", "item_name", "changes"},

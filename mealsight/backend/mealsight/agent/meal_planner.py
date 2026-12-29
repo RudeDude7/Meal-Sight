@@ -35,7 +35,7 @@ import re
 import time
 import uuid
 from collections.abc import Collection
-from datetime import date, timedelta
+from datetime import UTC, date, datetime, timedelta
 from typing import Any
 
 from mealsight.agent.grocery_feed import grocery_ingredients
@@ -1237,6 +1237,9 @@ async def generate_meal_plan(
             "pantry_size": len(set(pantry_names)),
             "wall_clock_seconds": round(time.monotonic() - started_at, 2),
             "trace_id": trace_id,
+            # When this plan was worked out against the pantry (UTC). The grocery list uses it to tell whether
+            # a purchase made since is already counted in the shopping list below.
+            "evaluated_at": datetime.now(UTC).isoformat(),
         }
 
     if manager is not None:

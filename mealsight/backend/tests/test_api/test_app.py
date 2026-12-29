@@ -866,6 +866,7 @@ async def test_confirming_a_plan_sends_its_list_and_identity_to_the_grocery_tool
         "recipes": ["Pierogi"],
         "sections": [],
         "checked_names": ["leek"],
+        "evaluated_at": "2026-12-14T09:30:00+00:00",
     }
     async with running_client(manager) as (client, _manager):
         response = await client.put("/api/grocery-list/plan", json=body)
@@ -875,6 +876,7 @@ async def test_confirming_a_plan_sends_its_list_and_identity_to_the_grocery_tool
     args = next(a for _, tool, a in manager.calls if tool == "set_plan_grocery_list")
     assert args["plan"]["plan_id"] == "abc" and args["plan"]["end_date"] == "2026-12-18"
     assert args["checked_names"] == ["leek"]
+    assert args["evaluated_at"] == "2026-12-14T09:30:00+00:00"  # when the sections were worked out travels on
 
 
 async def test_a_plan_list_with_no_plan_id_is_refused() -> None:

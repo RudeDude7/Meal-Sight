@@ -315,6 +315,22 @@ class GroceryListSection(BaseModel):
     items: list[GroceryListItem]
 
 
+class PlanAnswer(BaseModel):
+    """What a user did about one plan line, and the need it answered: a line they bought ("bought") or took
+    off the list ("declined"). A record answers THAT need and stops applying when the need materially changes
+    (see mealsight.pantry.plan_answers). `need` is the line's quantities when it was answered; `at` and
+    `evaluated_at` are when, and when the sections it was read from were worked out; `left_plan` is set when a
+    later sync found the line gone from the plan, so its coming back is a new need, not the old one."""
+
+    model_config = ConfigDict(frozen=True)
+
+    kind: Literal["bought", "declined"]
+    need: list[GroceryQuantity] = Field(default_factory=list)
+    at: str
+    evaluated_at: str | None = None
+    left_plan: bool = False
+
+
 class GroceryPlanInfo(BaseModel):
     """What a plan-backed grocery list says about the meal plan it came from, so the Grocery page can say so
     and a later edit of the same plan (same plan_id) keeps the ticks."""
@@ -336,6 +352,13 @@ class GroceryPlanInfo(BaseModel):
     # "dried yeast sachets"). A stocked line stays off the list only while the pantry still holds the row that
     # answered it (see grocery.stocked_still_held); a line with no entry is answered by a row of its own name.
     stocked_as: dict[str, str] = Field(default_factory=dict)
+    # The need each `stocked` / `dismissed` name answered, by name. A name with no entry here was recorded
+    # before this existed: it behaves as it always did (a bought line stays off while the pantry holds it, a
+    # dismissed line stays off), because the need it answered is unknown.
+    answers: dict[str, PlanAnswer] = Field(default_factory=dict)
+    # When the sections this list was last synced from were worked out (UTC, ISO). A newer evaluation than an
+    # answer already counts what was bought; an older or missing one does not.
+    evaluated_at: str | None = None
 
 
 class GroceryList(BaseModel):

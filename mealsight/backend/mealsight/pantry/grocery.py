@@ -37,6 +37,7 @@ from mealsight.pantry.models import (
     RecipeMissingIngredients,
     ReconcileSummary,
 )
+from mealsight.pantry.plan_answers import surviving_answers
 from mealsight.pantry.quantity_display import describe_amount, describe_quantities
 from mealsight.pantry.shelf_life import ShelfLifeEntry, load_shelf_life_map
 from mealsight.pantry.unit_compat import is_discrete
@@ -367,8 +368,12 @@ async def save_plan_grocery_list(
     sections: Sequence[GroceryListSection],
     checked_names: Sequence[str] = (),
     pantry_db: Database | None = None,
+    evaluated_at: str | None = None,
 ) -> GroceryList:
     """Makes a confirmed meal plan's shopping list THE active grocery list.
+
+    `evaluated_at` is when the sections were worked out against the pantry (UTC, ISO), or None when unknown: a
+    newer evaluation than a purchase already counts it, an older or missing one does not (see plan_answers).
 
     Same plan (the active list already carries this plan_id): the list is updated in place, same id, and every
     item that is still on it keeps the tick it had, so editing a confirmed plan never loses what was ticked.
@@ -376,7 +381,7 @@ async def save_plan_grocery_list(
     the new list starts with `checked_names` ticked (what the user had ticked on the plan before confirming).
     """
     async with list_write_lock():
-        return await _save_plan_list(plan, sections, checked_names, pantry_db)
+        return await _save_plan_list(plan, sections, checked_names, pantry_db, evaluated_at)
 
 
 async def stocked_still_held(plan: GroceryPlanInfo, pantry_db: Database) -> list[str]:
@@ -404,24 +409,31 @@ async def _save_plan_list(
     sections: Sequence[GroceryListSection],
     checked_names: Sequence[str],
     pantry_db: Database | None,
+    evaluated_at: str | None = None,
 ) -> GroceryList:
     pantry_db = pantry_db or get_pantry_db()
     current = await get_grocery_list(pantry_db=pantry_db)
 
     if current is not None and current.plan is not None and current.plan.plan_id == plan.plan_id:
         # The same plan edited: the user's own lines, ticks and removals all carry over.
-        dismissed = current.plan.dismissed
-        plan = plan.model_copy(update={"dismissed": dismissed})
-        # A line stays "bought" only while the pantry still holds what answered it: delete the row (or cook it
-        # up) and the line is needed again, so the sync below puts it back.
-        stocked = await stocked_still_held(current.plan, pantry_db)
-        merged, summary = reconcile_plan_list(current.sections, sections, dismissed, stocked)
-        needed_now = {i.name for section in sections for i in section.items}
-        kept = [n for n in stocked if n in needed_now]
+        # What the user did about a line (bought it, took it off) answers the need as it stood. One decision,
+        # for both kinds, of which answers still apply: a bought line whose pantry row is gone or too small, a
+        # declined line whose need grew or that left the plan and came back, are needed again.
+        answered = await surviving_answers(current.plan, sections, pantry_db, evaluated_at)
+        merged, summary = reconcile_plan_list(
+            current.sections, answered.sections, answered.dismissed, answered.stocked
+        )
+        needed_now = {i.name for section in answered.sections for i in section.items}
+        kept = [n for n in answered.stocked if n in needed_now]
         plan = plan.model_copy(
             update={
+                "dismissed": answered.dismissed,
                 "stocked": kept,
                 "stocked_as": {n: a for n, a in current.plan.stocked_as.items() if n in kept},
+                "answers": {
+                    n: a for n, a in answered.answers.items() if n in kept or n in answered.dismissed
+                },
+                "evaluated_at": evaluated_at,
             }
         )
         await pantry_db.execute(
@@ -440,7 +452,15 @@ async def _save_plan_list(
         "INSERT INTO grocery_lists (status, items, plan) VALUES ('active', ?, ?)",
         (
             _items_json(merged),
-            plan.model_copy(update={"dismissed": [], "stocked": [], "stocked_as": {}}).model_dump_json(),
+            plan.model_copy(
+                update={
+                    "dismissed": [],
+                    "stocked": [],
+                    "stocked_as": {},
+                    "answers": {},
+                    "evaluated_at": evaluated_at,
+                }
+            ).model_dump_json(),
         ),
     )
     await prune_replaced_lists(pantry_db)

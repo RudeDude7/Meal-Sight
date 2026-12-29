@@ -373,7 +373,10 @@ async def get_grocery_list(list_id: int | None = None) -> dict[str, Any]:
 
 @mcp.tool
 async def set_plan_grocery_list(
-    plan: GroceryPlanInfo, sections: list[GroceryListSection], checked_names: list[str] | None = None
+    plan: GroceryPlanInfo,
+    sections: list[GroceryListSection],
+    checked_names: list[str] | None = None,
+    evaluated_at: str | None = None,
 ) -> dict[str, Any]:
     """Makes a confirmed meal plan's shopping list THE active grocery list.
 
@@ -382,11 +385,16 @@ async def set_plan_grocery_list(
     every item still on it keeps its tick. Any other active list is marked replaced (kept, not deleted); a new
     list starts with checked_names ticked.
 
+    evaluated_at is when the sections were worked out (UTC, ISO), if known: it lets the list tell a purchase
+    the sections already count from one they do not.
+
     Returns the list in the same shape as get_grocery_list, with "plan" set.
     """
     try:
         db = get_pantry_db()
-        result = await _save_plan_grocery_list(plan, sections, checked_names or [], pantry_db=db)
+        result = await _save_plan_grocery_list(
+            plan, sections, checked_names or [], pantry_db=db, evaluated_at=evaluated_at
+        )
         return grocery_list_to_dict(result)
     except Exception:
         logger.error("set_plan_grocery_list_failed", exc_info=True, plan_id=plan.plan_id)

@@ -12,6 +12,8 @@ from __future__ import annotations
 import re
 from typing import Any, Literal
 
+from mealsight.units import UNIT_ALIASES
+
 Importance = Literal["critical", "important", "optional"]
 
 # ---------------------------------------------------------------------------
@@ -39,72 +41,6 @@ _UNICODE_FRACTIONS: dict[str, str] = {
 _NON_NUMERIC_MEASURES = {"", "to taste", "as needed", "for serving", "for garnish"}
 _BARE_QUANTITY_WORDS = {"dash", "pinch", "handful", "splash"}
 
-# Longer aliases first so e.g. "tablespoons" matches before "tsp" would ever
-# get a chance to misfire on a shared prefix.
-_UNIT_ALIASES: list[tuple[str, str]] = [
-    ("tablespoons", "tbsp"),
-    ("tablespoon", "tbsp"),
-    ("tbsp", "tbsp"),
-    ("tbsps", "tbsp"),
-    # TheMealDB's own abbreviations: "3 tbs" (210 lines), "2 tblsp" (40), "1 tbls" (18). One spelling each
-    # of the same measure; before they were listed these lines parsed with no unit and read as bare counts.
-    ("tblsp", "tbsp"),
-    ("tbls", "tbsp"),
-    ("tbs", "tbsp"),
-    ("teaspoons", "tsp"),
-    ("teaspoon", "tsp"),
-    ("tsp", "tsp"),
-    ("tsps", "tsp"),
-    ("kilograms", "kg"),
-    ("kilogram", "kg"),
-    ("kg", "kg"),
-    ("grams", "g"),
-    ("gram", "g"),
-    ("g", "g"),
-    ("milliliters", "ml"),
-    ("millilitres", "ml"),
-    ("ml", "ml"),
-    ("liters", "l"),
-    ("litres", "l"),
-    ("liter", "l"),
-    ("litre", "l"),
-    ("l", "l"),
-    ("ounces", "oz"),
-    ("ounce", "oz"),
-    ("oz", "oz"),
-    ("pounds", "lb"),
-    ("pound", "lb"),
-    ("lbs", "lb"),
-    ("lb", "lb"),
-    ("cups", "cup"),
-    ("cup", "cup"),
-    ("cloves", "clove"),
-    ("clove", "clove"),
-    ("cans", "can"),
-    ("can", "can"),
-    ("slices", "slice"),
-    ("slice", "slice"),
-    ("sticks", "stick"),
-    ("stick", "stick"),
-    ("pinches", "pinch"),
-    ("pinch", "pinch"),
-    ("dashes", "dash"),
-    ("dash", "dash"),
-    ("pieces", "piece"),
-    ("piece", "piece"),
-    ("packets", "packet"),
-    ("packet", "packet"),
-    # A tin is a can by another name, and a pack a packet. They are kept as written ("1 (400g) tin" is a tin):
-    # a line that names its packaging is one whole thing, and cooking will not take a fraction of it.
-    ("tins", "tin"),
-    ("tin", "tin"),
-    ("packs", "packet"),
-    ("pack", "packet"),
-    ("bunches", "bunch"),
-    ("bunch", "bunch"),
-    ("handfuls", "handful"),
-    ("handful", "handful"),
-]
 
 _RANGE_RE = re.compile(
     # A fraction is tried first in each bound: "1/2-3/4 cup" is from a half to three quarters, and trying the
@@ -135,10 +71,10 @@ def _normalize_unicode_fractions(text: str) -> str:
 
 _UNIT_RE = re.compile(
     r"\b(?:"
-    + "|".join(re.escape(alias) for alias, _ in sorted(_UNIT_ALIASES, key=lambda a: -len(a[0])))
+    + "|".join(re.escape(alias) for alias, _ in sorted(UNIT_ALIASES, key=lambda a: -len(a[0])))
     + r")\b"
 )
-_UNIT_BY_ALIAS = dict(_UNIT_ALIASES)
+_UNIT_BY_ALIAS = dict(UNIT_ALIASES)
 _BRACKETS_RE = re.compile(r"\([^)]*\)")
 # "1-1/2 cups", "2-1/2 cups": a whole number, a hyphen, a fraction. That is two and a half, not the range
 # from 2 to 1/2. (A real range has no slash in its second number: "2-3 tbsp".)
@@ -148,7 +84,7 @@ _HYPHEN_MIXED_RE = re.compile(r"^(\s*\d+)\s*[-–—]\s*(?=\d+/\d+)")
 def _find_unit(remainder: str) -> str | None:
     """The first unit written in `remainder`, reading left to right, with anything in brackets set aside.
 
-    First by position, not by the order of _UNIT_ALIASES: "1 pound (455 grams)" is a pound (the grams are
+    First by position, not by the order of UNIT_ALIASES: "1 pound (455 grams)" is a pound (the grams are
     the same thing said again), and "1 cup (240 milliliters)" a cup. Reading by list order made the unit
     whichever alias came first in the list, so these read as 1 gram and 1 millilitre, 455 and 240 times too
     small. A unit that appears only inside brackets is not the line's unit ("1 (12 oz.)" is one item).
@@ -233,7 +169,7 @@ def parse_stated_amount(
     "1 - 14-ounce can") has one: the recipe wrote how heavy it is, so nothing is guessed. A count of anything
     else keeps its own unit and a weight in brackets there is the same quantity said twice ("1 pound
     (455 grams)"). The amount is for the WHOLE line at the recipe's own servings ("2 (460g) Chicken Legs" is
-    460 g of legs, not 920 g). Units are the ones _UNIT_ALIASES already knows (g, kg, ml, l, oz, lb); nothing
+    460 g of legs, not 920 g). Units are the ones UNIT_ALIASES already knows (g, kg, ml, l, oz, lb); nothing
     is converted here.
     """
     if quantity is None or not raw_measure or (unit is not None and unit not in PACKAGING_UNITS):

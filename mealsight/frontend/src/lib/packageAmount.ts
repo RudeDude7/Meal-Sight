@@ -1,3 +1,4 @@
+import { canonicalUnit } from '@/lib/unitWords'
 import type { PantryItem } from '@/types/pantry'
 
 /** The units a label amount can be typed in. Anything here is stored as g (mass) or ml (volume). */
@@ -25,7 +26,7 @@ export function isContainerUnit(unit: string | null | undefined): boolean {
 }
 
 function containerWord(unit: string | null | undefined): string | null {
-  const text = (unit ?? '').trim().toLowerCase().replace(/s$/, '')
+  const text = canonicalUnit(unit)
   return [...SOLID_CONTAINERS, ...LIQUID_CONTAINERS].includes(text) ? text : null
 }
 

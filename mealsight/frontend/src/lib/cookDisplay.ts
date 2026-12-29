@@ -1,4 +1,5 @@
 import { formatCount, isCountUnit } from '@/lib/countText'
+import { canonicalUnit, isIndivisibleUnit } from '@/lib/unitWords'
 import type { DeductedIngredient, SkippedIngredient } from '@/types/cook'
 
 function withUnit(quantity: number, unit: string | null | undefined): string {
@@ -32,8 +33,6 @@ export function deductedLine(item: DeductedIngredient): string {
   return `${base}${whole}${about}`
 }
 
-const PACKAGES = new Set(['can', 'cans', 'tin', 'tins', 'packet', 'packets', 'sachet', 'sachets'])
-
 /** Why a whole one came off when the recipe wanted part of it: "the recipe needed 1/2; eggs are not split". */
 export function notSplitReason(item: DeductedIngredient): string {
   return `the recipe needed ${formatCount(item.needed_exactly ?? 0)}; ${notSplitWords(item.name, item.unit)}`
@@ -41,8 +40,7 @@ export function notSplitReason(item: DeductedIngredient): string {
 
 /** "eggs are not split" / "a tin is used whole": what makes the whole one come off. */
 export function notSplitWords(name: string, unit: string | null | undefined): string {
-  const u = (unit ?? '').toLowerCase()
-  if (PACKAGES.has(u)) return `a ${u.replace(/s$/, '')} is used whole`
+  if (isIndivisibleUnit(unit)) return `a ${canonicalUnit(unit)} is used whole`
   const n = name.toLowerCase()
   return n.endsWith('s')
     ? `${n} are not split`

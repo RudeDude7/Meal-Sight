@@ -105,8 +105,8 @@ def component_versions() -> dict[str, str]:
                 "container": normalize._CONTAINER_WORDS,
                 "prep": normalize._PREP_MODIFIERS,
                 "protected": normalize.PROTECTED_TERMS,
-                "uncountable": normalize._UNCOUNTABLE_EXCEPTIONS,
-                "irregular": normalize._IRREGULAR_SINGULARS,
+                "uncountable": normalize.UNCOUNTABLE_EXCEPTIONS,
+                "irregular": normalize.IRREGULAR_SINGULARS,
                 "cut_variety": specificity.CUT_VARIETY_TERMS,
                 "generic_parent": specificity.GENERIC_PARENT,
             }

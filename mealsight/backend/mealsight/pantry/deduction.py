@@ -28,6 +28,7 @@ from mealsight.matching.normalize import normalize_ingredient
 from mealsight.pantry.amounts import convert_to_package_unit, unit_kind
 from mealsight.pantry.density import DENSITY_G_PER_ML
 from mealsight.pantry.line_weight import line_weight
+from mealsight.units import canonical_unit
 
 # Canonical names (what normalize_ingredient and the synonym table make of a name) that are used whole.
 INDIVISIBLE_INGREDIENTS = frozenset({"egg", "free range egg", "egg yolk", "egg white"})
@@ -49,17 +50,12 @@ def scaled_quantity(quantity: float, factor: float) -> float:
     return round(quantity * factor, 4)
 
 
-def _unit_word(unit: str | None) -> str:
-    text = (unit or "").strip().lower().rstrip(".")
-    return text[:-1] if text.endswith("s") and len(text) > 3 else text
-
-
 def is_indivisible(canonical: str, raw_name: str, unit: str | None) -> bool:
     """Whether this recipe line is used whole (see the module docstring). A mass or a volume is never whole:
     "1 cup of beaten egg" is a measure of egg, and goes through the density."""
     if unit_kind(unit) is not None:
         return False
-    if _unit_word(unit) in INDIVISIBLE_UNITS or canonical in INDIVISIBLE_INGREDIENTS:
+    if canonical_unit(unit) in INDIVISIBLE_UNITS or canonical in INDIVISIBLE_INGREDIENTS:
         return True
     words = set(normalize_ingredient(raw_name).split()) | set(raw_name.lower().split())
     return "cube" in words and bool(words & _CUBE_OF)
@@ -79,8 +75,8 @@ def whole_only_problem(
     if not is_indivisible(canonical, raw_name, unit):
         return None
     shown = f"{quantity:g}"
-    packaging = _unit_word(unit) in INDIVISIBLE_UNITS
-    what = f"a {_unit_word(unit)}" if packaging else (raw_name.strip().lower() or canonical)
+    packaging = canonical_unit(unit) in INDIVISIBLE_UNITS
+    what = f"a {canonical_unit(unit)}" if packaging else (raw_name.strip().lower() or canonical)
     verb = "are" if what.endswith("s") else "is"
     return (
         f"{what[:1].upper()}{what[1:]} {verb} used whole and never split, so the quantity must be a whole "
@@ -150,7 +146,7 @@ def package_draw(
     Then exactly: a mass or a volume, through the density table (mealsight.pantry.amounts). Failing that,
     for a container tracked in grams, through USDA's food portions (mealsight.pantry.line_weight): exact for a
     measure that is a property of the food, APPROXIMATE for a typical size. None when none can say."""
-    if stated is not None and (unit is None or _unit_word(unit) in INDIVISIBLE_UNITS):
+    if stated is not None and (unit is None or canonical_unit(unit) in INDIVISIBLE_UNITS):
         stated_amount, stated_unit, stated_for = stated
         drawn = convert_to_package_unit(
             quantity * stated_amount / stated_for,
@@ -170,7 +166,7 @@ def package_draw(
 
 
 # Containers that hold liquids: the size of one is more likely in ml than in g.
-LIQUID_CONTAINERS = frozenset({"bottle", "carton", "jug", "pint", "litre", "liter"})
+LIQUID_CONTAINERS = frozenset({"bottle", "carton", "jug", "pint", "l"})
 
 
 def size_units_that_would_work(
@@ -200,6 +196,6 @@ def size_units_that_would_work(
     ]
     if not works:
         return None
-    if len(works) == 2 and str(pantry_item.get("unit") or "").lower() in LIQUID_CONTAINERS:
+    if len(works) == 2 and canonical_unit(str(pantry_item.get("unit") or "")) in LIQUID_CONTAINERS:
         return "ml", works
     return works[0], works

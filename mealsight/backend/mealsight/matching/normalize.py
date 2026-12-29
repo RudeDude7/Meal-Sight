@@ -94,7 +94,7 @@ _PREP_MODIFIERS = _SPEC_PREP_MODIFIERS | _EXTRA_PREP_MODIFIERS
 # ingredient (a sweet potato is not a potato; cream cheese is not cream).
 # Each entry is stored as a tuple of its own already-singularized words, so
 # it can be matched against a word list that's already been through
-# _singularize_word. Sourced from
+# singularize_word. Sourced from
 # backend/tests/test_seed/test_synonyms_distinctness.py's DISTINCT_PAIRS
 # plus a few more of the same shape found in the real seeded ingredient
 # data (rice flour / corn flour, both genuinely gluten-free and not to be
@@ -140,7 +140,7 @@ _WHITESPACE_RE = re.compile(r"\s+")
 
 # Words a naive "strip trailing s" rule would mangle — already singular,
 # not plurals of some shorter word.
-_UNCOUNTABLE_EXCEPTIONS = frozenset(
+UNCOUNTABLE_EXCEPTIONS = frozenset(
     {
         "hummus",
         "couscous",
@@ -155,18 +155,18 @@ _UNCOUNTABLE_EXCEPTIONS = frozenset(
     }
 )
 
-_IRREGULAR_SINGULARS = {
+IRREGULAR_SINGULARS = {
     "leaves": "leaf",
     "loaves": "loaf",
     "halves": "half",
 }
 
 
-def _singularize_word(word: str) -> str:
-    if word in _UNCOUNTABLE_EXCEPTIONS:
+def singularize_word(word: str) -> str:
+    if word in UNCOUNTABLE_EXCEPTIONS:
         return word
-    if word in _IRREGULAR_SINGULARS:
-        return _IRREGULAR_SINGULARS[word]
+    if word in IRREGULAR_SINGULARS:
+        return IRREGULAR_SINGULARS[word]
     if len(word) <= 3:
         return word
     if word.endswith("ies"):
@@ -219,7 +219,7 @@ def normalize_ingredient(name: str) -> str:
     cleaned = _NON_WORD_RE.sub(" ", lowered)
     words = [w for w in _WHITESPACE_RE.split(cleaned) if w]
 
-    singularized = [_singularize_word(w) for w in words]
+    singularized = [singularize_word(w) for w in words]
     protected = _protect_multi_word_terms(singularized)
 
     kept = [w for w in protected if w not in _CONTAINER_WORDS and w not in _PREP_MODIFIERS]

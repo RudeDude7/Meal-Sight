@@ -1,26 +1,8 @@
-/** Units a pantry row or recipe line counts one by one (the backend's is_discrete): a count, or a whole piece. */
-const COUNT_UNITS = new Set([
-  '',
-  'count',
-  'each',
-  'piece',
-  'pc',
-  'whole',
-  'unit',
-  'item',
-  'ea',
-  'clove',
-  'slice',
-  'can',
-  'tin',
-  'stick',
-  'fillet',
-])
+import { isDiscreteUnit } from '@/lib/unitWords'
 
+/** Units a pantry row or recipe line counts one by one (the backend's is_discrete): a count, or a whole piece. */
 export function isCountUnit(unit: string | null | undefined): boolean {
-  const text = (unit ?? '').trim().toLowerCase().replace(/\.$/, '')
-  const singular = text.endsWith('s') && text.length > 3 ? text.slice(0, -1) : text
-  return COUNT_UNITS.has(singular)
+  return isDiscreteUnit(unit)
 }
 
 /**

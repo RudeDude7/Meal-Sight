@@ -17,14 +17,13 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass
 
-from mealsight.pantry.amounts import to_package_amount
+from mealsight.pantry.amounts import VOLUME_ML, to_package_amount
 from mealsight.pantry.density import DENSITY_G_PER_ML
 from mealsight.pantry.reference_weights import REFERENCE_WEIGHTS, ReferenceWeight
 from mealsight.pantry.volume_weights import VOLUME_WEIGHTS
+from mealsight.units import COUNT_WORDS, canonical_unit
 
-_COUNT_UNITS = frozenset({"", "count", "each", "piece", "pieces", "whole"})
 _SIZE_WORDS = re.compile(r"\b(extra large|jumbo|large|medium|small)\b")
-_ML = {"cup": 236.5882365, "tbsp": 14.78676478125, "tsp": 4.92892159375, "fl oz": 29.5735295625}
 
 
 @dataclass(frozen=True)
@@ -46,11 +45,6 @@ def _allowed(ref: ReferenceWeight, text: str) -> bool:
     return not ref.require or _has(ref.require, text)
 
 
-def _unit_word(unit: str | None) -> str:
-    text = (unit or "").strip().lower().rstrip(".")
-    return text[:-1] if text.endswith("s") and len(text) > 3 else text
-
-
 def line_weight(
     quantity: float | None, unit: str | None, canonical: str, *, text: str = ""
 ) -> LineWeight | None:
@@ -60,7 +54,7 @@ def line_weight(
     if quantity is None:
         return None
     written = text.lower()
-    word = _unit_word(unit)
+    word = canonical_unit(unit)
     in_base = to_package_amount(quantity, unit)
     if in_base is not None and in_base[1] == "g":
         return LineWeight(in_base[0], False, f"{quantity:g} {unit} as written")
@@ -77,7 +71,7 @@ def line_weight(
             and (not row.require or _has(row.require, written))
         ):
             return LineWeight(
-                in_base[0] * row.grams / (row.amount * _ML[row.unit]),
+                in_base[0] * row.grams / (row.amount * VOLUME_ML[row.unit]),
                 not row.exact,
                 f"{row.source}: {row.ref}, {row.wording}",
             )
@@ -85,7 +79,7 @@ def line_weight(
             return None
         measure = next((m for m in ref.measures if m[0] == word), ref.measures[0])
         m_unit, amount, grams, wording, exact = measure
-        ml_per_measure = _ML.get(m_unit)
+        ml_per_measure = VOLUME_ML.get(m_unit)
         if ml_per_measure is None:
             return None
         return LineWeight(in_base[0] * grams / (amount * ml_per_measure), not exact, f"USDA: {wording}")
@@ -97,8 +91,8 @@ def line_weight(
             return None
         grams, wording = ref.each["clove"]
         return LineWeight(quantity * grams, True, f"USDA: {wording}")
-    if word in _COUNT_UNITS and word in ref.each_units or (word == "stick" and "stick" in ref.each_units):
-        if word in _COUNT_UNITS and word == "" and not ref.bare_count:
+    if word in COUNT_WORDS and word in ref.each_units or (word == "stick" and "stick" in ref.each_units):
+        if word == "" and not ref.bare_count:
             return None
         size = _SIZE_WORDS.search(written)
         label = size.group(1) if size and size.group(1) in ref.each else ref.default_size

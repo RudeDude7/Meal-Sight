@@ -21,31 +21,19 @@ from __future__ import annotations
 import math
 from collections.abc import Callable
 
-# Grams per unit.
-_MASS_G = {
-    "g": 1.0,
-    "gram": 1.0,
-    "kg": 1000.0,
-    "kilogram": 1000.0,
-    "oz": 28.349523125,
-    "ounce": 28.349523125,
-    "lb": 453.59237,
-    "pound": 453.59237,
-}
+from mealsight.units import canonical_unit
+
+# What each unit WEIGHS, keyed by canonical unit name (mealsight.units says what a word IS: "grams", "Ounces"
+# and "lbs" are resolved before they reach this table).
+MASS_G = {"g": 1.0, "kg": 1000.0, "oz": 28.349523125, "lb": 453.59237}
 # Millilitres per unit (US customary measures: the recipe corpus is written in them).
-_VOLUME_ML = {
+VOLUME_ML = {
     "ml": 1.0,
-    "millilitre": 1.0,
-    "milliliter": 1.0,
     "cl": 10.0,
     "dl": 100.0,
     "l": 1000.0,
-    "litre": 1000.0,
-    "liter": 1000.0,
     "tsp": 4.92892159375,
-    "teaspoon": 4.92892159375,
     "tbsp": 14.78676478125,
-    "tablespoon": 14.78676478125,
     "cup": 236.5882365,
     "fl oz": 29.5735295625,
 }
@@ -75,30 +63,23 @@ def snap_amount(value: float) -> float:
 LOW_FULLNESS = 0.15
 
 
-def _clean(unit: str | None) -> str:
-    text = (unit or "").strip().lower().rstrip(".")
-    if text.endswith("s") and text[:-1] in {**_MASS_G, **_VOLUME_ML} and len(text) > 2:
-        text = text[:-1]
-    return text
-
-
 def unit_kind(unit: str | None) -> str | None:
     """'mass', 'volume', or None for anything else (a clove, a pinch, a can, a missing unit)."""
-    cleaned = _clean(unit)
-    if cleaned in _MASS_G:
+    cleaned = canonical_unit(unit)
+    if cleaned in MASS_G:
         return "mass"
-    if cleaned in _VOLUME_ML:
+    if cleaned in VOLUME_ML:
         return "volume"
     return None
 
 
 def to_package_amount(amount: float, unit: str | None) -> tuple[float, str] | None:
     """A typed amount in any mass or volume unit as (amount in g or ml, 'g' or 'ml'); None for other units."""
-    cleaned = _clean(unit)
-    if cleaned in _MASS_G:
-        return amount * _MASS_G[cleaned], "g"
-    if cleaned in _VOLUME_ML:
-        return amount * _VOLUME_ML[cleaned], "ml"
+    cleaned = canonical_unit(unit)
+    if cleaned in MASS_G:
+        return amount * MASS_G[cleaned], "g"
+    if cleaned in VOLUME_ML:
+        return amount * VOLUME_ML[cleaned], "ml"
     return None
 
 

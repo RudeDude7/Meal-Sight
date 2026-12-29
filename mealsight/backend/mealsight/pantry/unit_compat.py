@@ -9,27 +9,12 @@ caller leaves the pantry alone and says so.
 
 from __future__ import annotations
 
-# Units that mean "a number of the thing itself". An absent unit is the same: "3 eggs" has none.
-_COUNT_UNITS = frozenset({"", "count", "each", "piece", "pc", "whole", "unit", "item", "ea"})
+from mealsight.units import comparison_unit as _canonical
 
 # Things counted one by one: counts, plus units that are one whole piece of something. A scaled recipe can ask
 # for 0.25 tomato. The pantry is a ledger of what you have, so cooking deducts exactly that quarter (and a
 # shopping line rounds UP, because nobody can buy a quarter: see pantry/grocery.py).
-_DISCRETE_UNITS = frozenset({"clove", "slice", "can", "tin", "stick", "fillet"})
-
-_PLURAL_EXCEPTIONS = {"glasses": "glass", "dashes": "dash"}
-# A tin is a can: a recipe that says "1 tin" and a pantry row counted in cans are the same thing.
-_SYNONYMS = {"tin": "can"}
-
-
-def _canonical(unit: str | None) -> str:
-    text = (unit or "").strip().lower().rstrip(".")
-    if text in _PLURAL_EXCEPTIONS:
-        return _PLURAL_EXCEPTIONS[text]
-    if text.endswith("s") and len(text) > 3:
-        text = text[:-1]
-    text = _SYNONYMS.get(text, text)
-    return "count" if text in _COUNT_UNITS else text
+DISCRETE_UNITS = frozenset({"clove", "slice", "can", "tin", "stick", "fillet"})
 
 
 def units_comparable(recipe_unit: str | None, pantry_unit: str | None) -> bool:
@@ -47,7 +32,7 @@ def is_discrete(unit: str | None) -> bool:
     """True when a quantity in this unit is counted in whole things (eggs, cloves, slices, cans): the same
     definition the shopping list rounds up on, and the pantry shows as a count in eighths."""
     canonical = _canonical(unit)
-    return canonical == "count" or canonical in _DISCRETE_UNITS
+    return canonical == "count" or canonical in DISCRETE_UNITS
 
 
 # Rows counted one at a time (3 eggs, 6 tomatoes, 2 cloves): "how much is in each" has no answer for them.

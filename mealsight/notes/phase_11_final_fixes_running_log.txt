@@ -12,7 +12,7 @@ copies: section 3 (numbers), section 4 (open items: strike or delete what is don
 section 5 (what the recorded evaluation scores describe). Keep entries short; if one
 needs a page, give it its own notes file and leave a pointer here.
 
-Last updated: 2026-12-27 (entries 1-117). Sections 1, 3, 4, 5 and 6 were rewritten on that date: they had not been kept in
+Last updated: 2026-12-27 (entries 1-118). Sections 1, 3, 4, 5 and 6 were rewritten on that date: they had not been kept in
 place since 2026-12-14 and described a system that no longer exists.
 
 
@@ -2161,6 +2161,54 @@ place since 2026-12-14 and described a system that no longer exists.
  - Logged: KNOWN_ISSUES #24 (partial purchase at stock time keeps the line with the remainder: SCHEDULED after this is proven, not closed). Limit: the Grocery banner does not see a
    declined line's growth by itself, but a plan growth changes the plan hash so it shows in practice.
  - Still owed: eval run and baseline re-record, KNOWN_ISSUES #21, grocery findings 3/4 (active and recommendation rows), 8, 9, the per-line banner, named-dish matching.
+
+118. THIS STRETCH IN ONE PLACE, FOR THE COMMIT (2026-12-28 to 2026-12-29; uncommitted; detail is in entries 100-117)
+ - FIGURES THAT WOULD BE EXPENSIVE TO RECOVER
+     99 of the corpus's 114 quantified indivisible lines (92 recipes) are fractional at 1 serving before the cook rounds up (entry 109): a household of one was
+        undercounted (4 days of a tin read "1 tin").
+     13% of matched recipe lines deduct from the pantry today (typical recipe 12%) -> 44% (typical 50%) after the top six container sizes -> 74% (typical 75%) once all
+        45 rows that matter are sized (entries 104-105). The earlier 80% wrongly assumed all 91 rows sized in grams, loose counts included.
+     0 of 2,648 recipe lines changed by a reparse after the unit table moved to units.py (real recipes.db read-only and the committed snapshot; match hash 315eaab29be2,
+        nutrition identical) (entry 111). Earlier parser fix: 12 wrong lines in 6 recipes, 19 lines reparsed (entry 103).
+     46% of the 250 corpus recipes (116) would keep at least one line the active plan already lists (median 1, max 5; rough exact-name match against the 14 generated lines
+        of the real active plan): dual lines are common, not an edge (entries 117, this one).
+     3,292 backend tests passed, 3 deselected, 0 failed (measured, full run, 2m00s); 624 frontend; real database files unchanged across the run.
+ - THE ANSWERS MECHANISM (grocery findings 5, 6, 7; entry 117). One rule: a record answers a specific need and stops applying when that need materially changes. One optional
+   plan.answers map and ONE pass (plan_answers.surviving_answers) decide for both kinds, bought and declined, rather than a stock reconciliation plus a dismissal reconciliation:
+   the shared parts (grid, comparability, re-entry, what a returning line carries) live once, so a third kind of record cannot grow its own slightly different copy. stocked,
+   stocked_as and dismissed stay, so old plans read; no migration.
+ - evaluated_at AND WHY MISSING IS STALE. A line's quantity is the need beyond the pantry as of the sections' evaluation. If that evaluation is newer than the purchase, the
+   pantry is already counted and the plan's own number stands; if older, subtract what the pantry holds. When the time is unknown (old client, tests) it is treated as OLDER:
+   overstating a need costs a purchase, understating it costs a meal.
+ - THE DUAL-LINE CONDITION. A kept recommendation's line is dismissed on removal only when the PLAN needs the ingredient (needed_on, or a needed_for recipe in plan.recipes),
+   not merely because it is kept. Kept-only lines are not dismissed (the original bug, still fixed); dual lines are, because the user sees one line and removing it declines the
+   need they can see. "Never dismiss a for_kept line" was the first fix and silently undid removals on nearly half the corpus.
+ - TEST ISOLATION (entry 115). Nothing redirected the global databases, so a test or probe that omitted pantry_db= used data/ (a tester probe read through to the real pantry).
+   tests/conftest.py now gives every test its own databases in a temp dir (settings, environment for MCP subprocesses, process-wide connections), schemas initialised;
+   requires_seeded_corpus gets a private COPY of the corpus. Before it: 15 tests opened a live DB in-process, 10 changed live files at byte level (9 start real MCP servers),
+   no row changes. With it, 52 tests failed: 43 only needed the tables to exist; 9 needed real data and are now marked (cuisine_honoured x2, mcp_failures killed-server,
+   plan_list_agrees_with_cook x4, cook_size_prompt sizes-needed, section_coverage which now loads shelf_life.json into its own pantry). Real files' mtime and size unchanged
+   across full runs, -wal and -shm included. scripts/harness_guard.py refuses (exit 3) a harness whose three DB variables are unset or lead into data/, then blocks any open
+   of data/ through sqlite3 or aiosqlite; 8 tests.
+ - THE WAL BACKUP TRAP (entries 115-116). The databases run in WAL mode, so a copy of the .db file alone loses what is still in the -wal yet opens, passes integrity_check and
+   shows rows. 21 pantry.pre_reset_* backups were made that way by scripts/reset_demo_pantry.py (shutil.copy2 plus an MD5 of the main file only; a scratch test copied 0 of 3
+   rows and the MD5 said "match"): 9 sound-looking (gap under a minute), 9 suspect (2-33 min), 2 most suspect (2h06m, 9h41m), 1 unknown. They cannot be remade (sources reset).
+   Fixed 29 Dec: the script uses the backup API and compares every table. recipes.pre_parse_fix_20261228 and recipes.pre_retag_reparse_20261227 and
+   pantry.pre_sizes_differ_20261229 are good. data/backups/README.md lists every file with its verdict.
+ - units.py CONSOLIDATION (entries 111-112). One module owns what a unit word IS: the parser's alias table moved verbatim (plus cl, dl, fl oz, kgs, mls, ozs, fl ozs),
+   canonical_unit (alias, else the project's singulariser), comparison folds and count words as data. Four copies of a blunt trailing-"s" strip deleted (unit_compat, amounts,
+   deduction, line_weight); "glass" no longer becomes "glas", "boxes" "boxe", "bunches" "bunche". Frontend: unitWords.ts over data generated by scripts/gen_unit_data.py, shared
+   word list test_data/unit_words.json read by both sides, AST scan that fails on a second table of unit spellings (allowlist reasons required). Plurals read right too:
+   quantity_display.unit_label / quantity_label ("1 bunch", "2 bunches", "2 jars"); the server sends quantity_text so no screen has its own plural rule.
+ - THE PANTRY FINDINGS FROM YESTERDAY (tester pass, entry 108; all now handled): 1 size save reset a part-used container to full (fixed in the API); 2/3 fractional eggs and cans
+   creatable on every path and the plan list undercounting (one rule for what a cook consumes, creation guard, list per cook, photo sightings rounded; egg row set to 10); 4 a stocked
+   line never returned when its row was deleted (entry 113, then answers); 5 mixed container sizes averaged ("3 bags of 833.33 g"): nullable sizes_differ shows only what is left,
+   cleared by stating a size, Replace, or untracking (entry 114; additive migration, backup first, real pantry rows unchanged); 6/7/10 container guards, 0.1 g size floor, unknown-quantity
+   note, 0.01 grid, "fresh" filter; 8 unit comparison (units.py); 9 a size unit that cannot convert now says what would, and the edit form warns (entry 113). Rows already refilled by
+   the old size-reset cannot be recovered. Partial purchase at stock time is SCHEDULED (KNOWN_ISSUES #24), not closed.
+ - SYNONYM COVERAGE (entry 116). The grocery tests ran with no synonyms; 12 tests now run through an explicit three-entry map (never the real one) and are mutation-checked.
+ - STILL OWED: eval run and baseline corpus-hash re-record; KNOWN_ISSUES #21 (provenance reads private tables dynamically); grocery findings 3/4 (several active rows, unpruned
+   recommendation rows), 8 (double stock on a no-plan list), 9 (recommendation lines carry no amounts); the "named dish" matching change; the plan existing only in the browser (#23).
 
 ---------------------------------------------------------------------
 5. WHAT THE RECORDED EVALUATION SCORES DESCRIBE

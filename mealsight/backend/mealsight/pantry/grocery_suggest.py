@@ -12,6 +12,15 @@ STOCKING. A ticked line can be added to the pantry through the same path every o
 (mealsight.pantry.capture.confirm_items): it adds to what is there, refuses to mix units that do not match,
 and reports each item on its own. The line is then marked `stocked` so it is not offered again; two clicks
 at once cannot add it twice, because the whole thing runs under the grocery write lock.
+
+WHAT A PURCHASE RECORDS. On a plan's list the line's name goes into `plan.stocked`, the pantry row that
+answered it into `plan.stocked_as` (a line bought under another name), and the need it answered into
+`plan.answers` (pantry.plan_answers). The next plan sync then decides whether the purchase still covers the
+need: it lapses when the row is gone, or holds less than the plan needs (compared to the 0.01 grid, 1/16 for
+counts), and the line comes back with the shortfall. Marking a line bought from a photo
+(`mark_lines_bought`) records the same. A line that is already gone is a no-op, reported in `skipped`, not
+an error: on a plan's list because `plan.stocked` names it, on a list with no plan (which keeps no record)
+because the pantry already holds it.
 """
 
 from __future__ import annotations

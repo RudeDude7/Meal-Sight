@@ -56,6 +56,7 @@ demo-pantry states from before a reset, so the stakes are low, but a restore fro
 | File | Verdict |
 |---|---|
 | pantry.pre_sizes_differ_20261229.db | GOOD. Taken 28 Dec 23:44 before the `sizes_differ` migration; all 95 rows matched the live pantry afterwards. |
+| pantry.pre_one_active_index_20261229.db | GOOD. Taken 29 Dec with the backup API before the one-active-grocery-list unique index was added to the real pantry; every table was identical to the live pantry when taken, integrity ok. (Nothing was deleted or retired by that change: the real pantry had 1 active, 5 recommendation and 10 replaced lists.) |
 | recipes.pre_parse_fix_20261228.db | GOOD. Differs from the live recipes by exactly the 19 reparsed lines in 12 recipes (quantity, unit, stated_amount, stated_unit). It holds the earlier retag/reparse work too. |
 | recipes.pre_retag_reparse_20261227.db | GOOD. Holds content the live `.db` file alone lacks (so it was WAL-aware); differs from the live recipes only by what was done after it (154 recipes: ingredients, dietary_tags). |
 

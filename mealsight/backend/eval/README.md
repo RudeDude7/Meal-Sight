@@ -271,3 +271,27 @@ cookable again); the other 54 held, `d2_15` is still the only unsatisfiable case
 and expiring lists, hand-derived aligned recipes) are re-derived on every run as case-defect checks; Dimension 3's are checked every run
 against the matcher (32/32). A `CORRECTIONS` entry records it. The soft metrics re-score from the recorded scorecard's per-case data (no
 re-run): headline 1.000 over 11 attainable cases instead of 10, unexpected hits none.
+
+## Provenance has moved since the 2026-12-26 baseline; the re-record is owed (2026-12-29)
+
+The committed baseline (`eval/baseline/baseline.json`) was recorded from one scorecard, `run_1798341095`, on 2026-12-26 (commit
+`c18b625`). Code and data have changed since, and nothing has been re-run: no full evaluation has been recorded after that
+date. Rebuilding the databases from the committed snapshot on 2026-12-29 and running Dimension 3 (no model calls: 32 cases, 1.000,
+equal to the baseline score) with the gate, `python -m eval.compare <card> --only dimension3 --strict-data`, gives five provenance
+values that differ from the baseline's:
+
+| Provenance value | Baseline | Now | What moved it |
+|---|---|---|---|
+| `data_versions.recipe_corpus` | `42f091e503d0` | `3747d1926195` | the recipe data: tablespoon spellings (2026-12-27), mixed fractions and bracketed equivalents (2026-12-28), and the reparse of the committed snapshot |
+| `prompt_versions.extraction_prompt` | `5ab13971be57` | `3f0c51cdd6fd` | the extraction prompt keeps the user's own request and names what could not be met (2026-12-27) |
+| `component_versions.diet_groups` | `6a3ac3a0c04a` | `eaa3484f3cce` | the dietary lexicon: restrictions, plant milks, ambiguity suppressors (2026-12-27) |
+| `component_versions.avoid_groups` | `620a2cce3c79` | `8961cfcaf7f5` | the same lexicon change |
+| `component_versions.cuisine_regions` | none | `e3d5fee085cf` | new: the region layer over the cuisine families (2026-12-27); `cuisine_families` itself did not change |
+
+Only `data_versions.recipe_corpus` fails the gate (a data hash, under `--strict-data`); the other four are reported as notes. So the
+matcher gate is **red until the baseline is re-recorded**, and a re-record is one full scorecard (all five dimensions, about
+1 h 46 min and 467,000 tokens at the current rate limit) from a clean tree with the clock pinned, recording the scores and every
+provenance hash together, as above. None of the work since 2026-12-26 on container sizes, deduction, units or the grocery list is in
+a provenance hash (it is code logic, like the water change before it), so it moves no recorded score, but the scorecard no longer
+describes the code that is running. The Dimension 2, 4 and 5 figures above are the 2026-12-26 measurements; they have not been
+repeated on the current code.

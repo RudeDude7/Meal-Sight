@@ -201,6 +201,75 @@ cross-day depletion tracking, which fixed a real bug where plans could be genuin
 changed the demo plan's cookable count from 4 of 7 to 4 of 7. On that pantry the checkable lines in a 7-day plan are a
 handful (lime, tomatoes, olive oil, cumin, flour), so the tracking is correct and rarely visible until someone enters amounts.
 
+### Container sizes: what a row can hold and what deduction reaches
+
+A pantry row is a count of containers ("1 jar"). It can also carry the size of ONE container and what is left across all of
+them ("1 jar, 450 g, 322 g left"), always in grams or millilitres; the container count is then `ceil(left / size)` and drops
+only when a container is used up. Cooking draws grams off what is left, so the sufficiency check, the receipt and the plan's
+balance all talk about the same number.
+
+- **A size says what a container holds, never what is left.** Saving or changing a size on a row that already has one leaves the
+  amount left exactly as it was (refused, with nothing changed, if it no longer fits; a change of unit has to say what is left
+  in the new unit). An earlier version reset a part-used container to full, which is why this is stated.
+- **The size is asked for where its absence is felt.** A cook that cannot take a line off a row because the row has no size shows
+  an "Amount in each" field in the receipt, offering only the units that would let the line convert; the Pantry page has a bulk
+  "Set sizes" strip listing the rows that matter, with how many recipes each one affects. When a size exists but the line still
+  cannot convert into its unit (harissa tracked in g against a line in tsp), the receipt names the unit that would (ml), and the
+  Pantry edit form warns before a unit that cannot convert is chosen. It warns and never blocks.
+- **The number that justified it:** on the author's pantry 986 of 1,293 matched recipe lines failed with "unit mismatch, no
+  container amount", so 13% deducted. Of the 91 rows with no size, 28 are counted one by one (no size is needed) and 22 are
+  containers no recipe line would use; 41 matter by that first count and 45 once cans, tins and packs, which are containers
+  and do have a size, were counted. Sizing the top six took the share of lines that deduct to 44% and all 45
+  to 74% (measured 2026-12-28; the 80% first projected assumed every row sized in grams, loose counts included, and was wrong).
+- **Containers of different sizes are not averaged on screen.** Adding a 500 g bag beside a 1 kg one still keeps the true sum
+  left, but the row stores one size and a count worked out from it, which describe no real container. A row built that way is
+  flagged and shows only what is left; stating a size, or Replace, clears the flag. The proper model, a size per container, is
+  logged ([KNOWN_ISSUES.md](KNOWN_ISSUES.md) #22). Amounts are kept on a 0.01 grid and a size has a floor of 0.1 g or ml.
+
+### Indivisible items
+
+What one cook takes from the pantry is one definition (`amount_to_deduct`), used by the cook, by the sufficiency check and by the
+meal plan's shopping list, so the three cannot disagree. An egg is not cracked in half and the other half put back, and a tin or
+packet is opened whole: an egg (and the other egg forms), a can, tin, packet or sachet, and a stock cube are **indivisible**, and
+half an egg takes one egg. Everything else is exact: a quarter of a tomato leaves 4 3/4.
+
+- **The test is the remainder, not the unit.** The question is whether the unused part survives as something in the pantry.
+  Half a clove of garlic, half a slice of bread or a celery stick cut short is wrapped and kept, so deducting exactly that
+  fraction is true to the kitchen; half a cracked egg or half an opened tin is not. That is why **clove, slice and stick stay
+  out** of the set although they are countable (reviewed and kept as it was on 2026-12-29), and why the set is chosen by what
+  the thing is (the egg family by name, a stock cube by its written name, a can or tin by its packaging unit), not by how it is
+  counted.
+- **Why it mattered:** at one serving 99 of the corpus's 114 quantified lines of this kind are fractional (92 recipes). A list
+  that summed the fractions and rounded the total up said "1 tin" for four days of a tin, and each cook takes a whole one.
+  Leftover days still count once, at the larger number of servings on the cook.
+- **It cannot be created either.** Every path that writes a quantity (an edit, an add, "+0.25", a typed list line, stocking)
+  refuses a fractional egg or can with the reason. A **photo sighting** is different: a photo that "sees" 1.5 packets of an item
+  used whole records 2 (rounded to the nearest, half up, never below 1) and says so, rather than refusing the photo; a row with a
+  container amount ignores the count, so it claims no rounding.
+
+### Sourced reference weights
+
+A recipe line that gives a count or a volume with no weight is weighed from a source or not at all. `pantry/reference_weights.py`
+holds USDA FoodData Central SR Legacy portions (April 2018 CSV) for 36 of the 50 most common otherwise-unweighted ingredients,
+each row with its fdc id, the portion text and a note, written by `scripts/build_reference_weights.py`; `pantry/volume_weights.py`
+holds 62 rows read from the King Arthur ingredient weight chart or USDA by `scripts/build_volume_weights.py`, with the chart's own
+wording, and a test checks that every row's grams appear in its wording. Where the two sources differ by more than 10% the USDA
+figure is used, marked "typical", and the other figure is in the row's note. `pantry/line_weight.py` gives one weight for a line
+(measured, from a density, or typical), and nutrition and the cook both use it. Size words ("large", "small") choose the portion.
+What is left out is left out on purpose: herbs that are fresh or dried, salt by grain, and ingredients with no sourced record
+(harissa, garam masala, brandy and others) stay unweighed rather than guessed.
+
+### Unit words
+
+What a unit word IS is decided in one place, `mealsight/units.py`: the alias table the recipe parser reads, one singulariser
+(the same one ingredient names use), tin = can, and every plain-count word as one "count". Plurals and spelled-out forms
+("boxes", "grams", "Tablespoon") therefore compare equal to their canonical unit. It replaced four separate copies of a blunt
+"strip a trailing s" that turned "glass" into "glas", "boxes" into "boxe" and "bunches" into "bunche", and that made a pantry
+row typed "2 bunches" unable to be drawn from by a recipe line saying "bunch". What a unit WEIGHS stays in `pantry/amounts.py`,
+keyed by the canonical names. The web app reads the same data (generated from the Python tables), and a shared list of words is
+tested on both sides; a scan of the backend fails if a second table of unit spellings appears. How a quantity reads beside its
+unit ("1 bunch", "2 bunches") is made by the server, so no screen has a plural rule of its own.
+
 ### Where nutrition reaches
 
 Nutrition is computable for 192 of the 250 recipes (measured 2026-12-29: 25 with every ingredient counted and 167 with a
@@ -336,6 +405,58 @@ shrinkage the cuisine scores use, so one rating is weak evidence.
   sync compares what the pantry holds with what the plan now needs: bought 2, now need 4, and the line comes back as 2 (the
   shortfall). Where the two amounts cannot be compared (a line with no quantity, or a unit the pantry row cannot be measured
   in) the line stays answered while the pantry still holds it. A ticked line whose quantity grows is also marked.
+
+## Answers on a plan's grocery list
+
+A plan's list is rebuilt from the plan every time it is synced, and the user does things to it in between: buys a line (it
+goes into the pantry and leaves the list) or takes a line off. Each of those answers a specific need. **A record answers that
+need and lapses when the need changes**, so a line is not silenced for good by something said about a different amount.
+
+- **Records.** Stocking or marking a line bought records a "bought" answer; removing a generated line records a "declined" one.
+  Each stores what the line needed at that moment. One decision, for both kinds, says on the next sync whether it still applies.
+- **A declined line returns** when the plan's need for it grows (comparable unit, past the grid) or when it left the plan and
+  comes back. It comes back with the plan's own number, not that number less what was declined: the user declined the earlier
+  need, not part of this one.
+- **A bought line returns** when the pantry row that answered it is gone, or holds less than the plan needs: 100 g of a 500 g line
+  returns as 400 g, "bought 2, now need 4" as 2. A shortfall below 0.01 g (1/16 for a count) is noise and never brings a line back.
+- **Whether a purchase is already counted depends on when the plan was worked out.** The plan carries `evaluated_at`. If that is
+  later than the purchase, the quantity on the line is already net of it and stands. If it is earlier, or **unknown, the purchase is
+  treated as not counted**: overstating a need costs a purchase, understating it costs a meal, and old clients and tests must land
+  on the safe side.
+- **What cannot be compared falls back, never to a guess.** A line with no quantity, or one the pantry row cannot be measured
+  against, stays answered while the pantry still holds it (bought), or until it leaves the plan and returns (declined). A record
+  made before records stored a need behaves exactly as it did.
+- **A line two things want is one line.** A kept recommendation's line is dismissed on removal only when the plan also needs the
+  ingredient: removing it then declines the need the user can see, the plan's included. A line only the kept recommendation
+  wants is not dismissed for the plan.
+- Stocking the same line twice is a no-op, not an error, on a plan's list and (since the pantry holds it) on a recommendation's.
+  Stocking a line only partly (100 g against 500 g) still removes the line and brings it back at the next sync; keeping it on the
+  list with the remainder is scheduled ([KNOWN_ISSUES.md](KNOWN_ISSUES.md) #24).
+- At most one list is active, enforced by the schema; superseded lists are pruned (the newest 10 replaced, and the newest 10
+  recommendation lists).
+
+## A requested cuisine is answered or refused, not swapped
+
+"I want something Mexican" returned a Polish pancake dish. The profile left one Mexican recipe, it could not be cooked from the
+pantry, and the search then dropped the cuisine to find something cookable; Mexican's contribution to a ranking score cannot
+outweigh ingredient match. **A cookable dish of the wrong cuisine is a non-answer**: the user asked for a category, and the honest
+replies are the dish they asked for or a statement that it cannot be made, never a different dish presented as the result.
+
+- A cuisine the user TYPED OR SAID is a categorical constraint and is honoured: the closest dish of that cuisine, what is missing,
+  and the shopping list, plus one dismissible line offering the best cookable dish of any cuisine ("if you'd rather eat than
+  shop"), which is information, not the answer. Numeric limits (cook time) still stretch, with a disclosure. The meal type is the
+  system's own guess from the clock, so it is still dropped when nothing fits.
+- A profile's favourite cuisines only seed a ranking score; they are never a request.
+- "About your request" says which situation applies, in three different ways: the cuisine exists but nothing of it is cookable
+  (with how thin the pool is: "only 1 of 250 recipes is Mexican and fits your dietary profile"), the cuisine has recipes but none
+  fits the dietary profile ("8 of 250 recipes are Jamaican, but none fits your dietary profile"), or the collection has none
+  ("no Peruvian recipes"). The first two keep the cuisine; for an empty one there is nothing to honour and the page says so.
+- A **region** (North African, Mediterranean, Middle Eastern, South Asian, East Asian, Southeast Asian, Latin American, Nordic,
+  Caribbean) is satisfied by any cuisine within it, never the reverse (a request for Tunisian is not satisfied by Moroccan).
+  Regions are defined over the same keys as the cuisine families, not a second table, and some cuisines belong to none (British,
+  Canadian, Irish, Kenyan, Netherlands, Polish, Russian, United States).
+- **Not done:** a named DISH ("classic cheesecake") is not a search filter; name matching needs every word to match, so it is
+  disclosed in the audit and not enforced.
 
 ## Dietary tags: remove rather than assert
 

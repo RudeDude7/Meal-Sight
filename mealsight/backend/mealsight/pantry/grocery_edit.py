@@ -8,6 +8,15 @@ stored list and the second write would undo the first.
 A line the user adds or edits is `manual`: it is theirs, and survives a plan replacing or editing the list. A
 generated line the user removes is remembered in the plan's `dismissed` names, so editing the plan does not
 bring it back; restoring it (undo) or adding it again takes it off that list.
+
+A REMOVAL ANSWERS A NEED. Removing a generated line records a "declined" answer beside the dismissal: the
+quantities the line needed at that moment (pantry.plan_answers). On the next plan sync the dismissal stops
+applying if the plan's need for that line grew, or if the line left the plan and came back, so a line
+removed once is not shut out of the plan for good. Which lines are dismissed at all: a hand-typed line never
+is (removing it says nothing about the plan), a line only a kept recommendation put there is not (it answers
+the recommendation, not the plan), and a kept line the plan ALSO needs is (the user sees one line, and
+removing it declines the need they can see). Restoring a removal, adding the line again, or renaming it
+forgets the answer.
 """
 
 from __future__ import annotations

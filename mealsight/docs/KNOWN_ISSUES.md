@@ -432,3 +432,44 @@ removing it and recording `stocked`; only a line that is fully covered, or one t
 
 **Status:** deliberately NOT done with the `plan_answers` change. It changes `stock_grocery_items`, so it goes after that lands and is
 proven in use, not alongside it. Scheduled, not a closed question.
+
+## 25. Recommendation grocery lines carry no amounts (open)
+
+**Description:** `agent/grocery_feed.py` builds the lines a recommendation hands to the grocery list with `quantity: None` and
+`unit: None`, so a recommendation's list shows only names ("basil", "thyme"), not "2 tbsp". A plan's list does carry amounts.
+Two things follow: the user is not told how much to buy, and the answers model (bought lines compared with what the pantry holds)
+has nothing to compare, so on these lists a bought line falls back to "stays answered while the pantry still holds it".
+
+**What a fix would involve:** carry the recipe's scaled quantity and unit through `grocery_ingredients` (the plan path already
+does it from the same recipe data), and decide how a recipe line the pantry only partly covers is stated.
+
+## 26. The evaluation baseline and its provenance hashes are stale; the matcher gate is red (open)
+
+**Description:** The baseline was recorded from one scorecard on 2026-12-26 (`run_1798341095`). Since then the recipe corpus,
+the extraction prompt and the dietary lexicon changed, and a region layer was added, so five provenance values differ
+(`recipe_corpus`, `extraction_prompt`, `diet_groups`, `avoid_groups`, and the new `cuisine_regions`; table in
+`backend/eval/README.md`). `eval.compare --strict-data` fails on the corpus hash, so the matcher-gate job in `ci.yml` is red as of
+HEAD (reproduced locally; the real CI runs were not visible). No full evaluation has been recorded since 2026-12-26.
+
+**What a fix involves:** one full scorecard from a clean tree with the clock pinned, scores and hashes recorded together
+(`python -m eval.compare <scorecard> --update --reason ...`); about 1 h 46 min and 467,000 tokens at the current rate limit.
+Deliberately not done by editing the hashes.
+
+## 27. The Grocery banner does not see a plan answer lapse on its own (open)
+
+**Description:** The Grocery page flags a stale list when the plan, worked out against the pantry now, differs from the browser's
+copy (which includes any growth in a declined line's need), or when the shared list is out of step with the plan's lines. It does
+not itself apply the rule that decides whether a bought line or a dismissal still answers the need, because that needs the
+plan's quantities and the pantry, which the page does not hold. A declined line whose need grew, with nothing else changed in
+the plan, would not raise the banner; in practice a plan's growth changes its list, which does. Records written before
+the answers model stored a need (the real active plan's `stocked: ["yeast"]` is one) never lapse on quantity.
+
+**What a fix would involve:** have the server answer "would a sync change this list" for a given set of sections, and show the
+banner from that.
+
+## 28. Small grocery-list edges (open, low)
+
+- Removing a name that is not on the list reports success and does nothing.
+- Stock a line, add it back by hand, remove it by hand, then sync while the pantry holds it: the line comes back, because the
+  hand-added line was the user's own and its removal records nothing for the plan.
+- Stocking a line only partly takes it off the list until the next sync (tracked as #24).

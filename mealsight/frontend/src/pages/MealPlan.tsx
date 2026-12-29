@@ -38,6 +38,8 @@ import {
   recipesAt,
   refreshSpecs,
   regenerateSpecs,
+  rerollSummary,
+  rolledPastAfter,
   rememberPlan,
   removeSpecs,
   saveStoredPlan,
@@ -196,6 +198,11 @@ export function MealPlan() {
   const [cooked, setCooked] = useState<Record<string, CookedRecord>>(initial?.cooked ?? {})
   const [checked, setChecked] = useState<string[]>(initial?.checked ?? [])
   const [checking, setChecking] = useState(false)
+  // Recipes this plan's re-rolls have shown and moved away from: excluded from every later re-roll, so it never
+  // hands one back. Kept with the plan (a reload does not restart the cycle) and emptied by a new plan.
+  const [rolledPast, setRolledPast] = useState<string[]>(initial?.rolledPast ?? [])
+  // The last re-roll found nothing unseen and started the memory again: said until the next action.
+  const [restarted, setRestarted] = useState(false)
   // Days and the start date belong to a running plan, so their fields refuse input; "Start a new plan" opens them
   // for the NEXT plan (this is that state), and "Generate the new plan" or "Keep this plan" closes them again.
   const [creating, setCreating] = useState(false)
@@ -234,14 +241,22 @@ export function MealPlan() {
   // Keep the plan across reloads: a draft in its slot, the confirmed plan in its own.
   useEffect(() => {
     if (!plan) return
-    const stored = { savedAt: new Date().toISOString(), settings, plan, locks, cooked, checked }
+    const stored = {
+      savedAt: new Date().toISOString(),
+      settings,
+      plan,
+      locks,
+      cooked,
+      checked,
+      rolledPast,
+    }
     if (confirmed) {
       saveStoredPlan(
         { ...stored, confirmed: { ...confirmed, ...(syncedHash ? { syncedHash } : {}) } },
         'active',
       )
     } else saveStoredPlan(stored, 'draft')
-  }, [plan, settings, locks, cooked, checked, confirmed, syncedHash])
+  }, [plan, settings, locks, cooked, checked, confirmed, syncedHash, rolledPast])
 
   // On the way back from a reload: re-evaluate the stored plan against the pantry and recipes as they are now.
   const refreshed = useRef(false)
@@ -340,6 +355,8 @@ export function MealPlan() {
       }
       setReplacePrompt(null)
       setCreating(false)
+      setRolledPast([])
+      setRestarted(false)
       setPlan(result)
       rememberPlan(result, today)
       setLocks([])
@@ -387,8 +404,20 @@ export function MealPlan() {
     })
   }
 
-  /** Re-plans with some days settled. On failure the plan on screen is left exactly as it was. */
-  async function replan(next: Action, specs: PlanDaySpec[], exclude: string[]): Promise<void> {
+  /**
+   * Re-plans with some days settled. On failure the plan on screen is left exactly as it was.
+   *
+   * `rolling` is set by a re-roll: the recipes on the days being replaced. They join what earlier re-rolls moved away
+   * from, and all of it is excluded, so a re-roll never returns a plan already seen. If that leaves nothing the
+   * server can fill the days with, it tries once more excluding only what is being replaced, and says so: the
+   * cycle starts again, and some recipes may repeat. Only a re-roll that worked adds to the memory.
+   */
+  async function replan(
+    next: Action,
+    specs: PlanDaySpec[],
+    exclude: string[],
+    rolling?: string[],
+  ): Promise<void> {
     if (!plan) return
     const problem = settingsError(settings)
     if (problem) {
@@ -400,9 +429,32 @@ export function MealPlan() {
     setDayErrors({})
     setDrift(null)
     setAfterCook(null)
+    setRestarted(false)
     try {
       // A swap or re-roll that cannot be done fails and leaves the plan alone: it must not punch a hole in it.
-      const result = await request(specs, exclude, plan.days.length, false)
+      let result: MealPlanResult
+      let startedAgain = false
+      if (rolling) {
+        try {
+          result = await request(
+            specs,
+            [...new Set([...rolledPast, ...rolling])],
+            plan.days.length,
+            false,
+          )
+        } catch (err) {
+          if (!(
+            err instanceof ApiError &&
+            err.code === 'plan_unsatisfiable' &&
+            rolledPast.length > 0
+          ))
+            throw err
+          startedAgain = true
+          result = await request(specs, rolling, plan.days.length, false)
+        }
+        setRolledPast(rolledPastAfter(rolledPast, rolling, startedAgain))
+        setRestarted(startedAgain)
+      } else result = await request(specs, exclude, plan.days.length, false)
       // A recipe the user chose by hand is locked, so a later re-roll does not undo the choice.
       adopt(result, {
         released: next.kind === 'regenerate' || next.kind === 'pick' ? [] : [next.index],
@@ -490,7 +542,7 @@ export function MealPlan() {
     if (!plan || !afterCook) return
     const open = afterCook.affected.filter((d) => !d.locked).map((d) => d.index)
     if (open.length === 0) return
-    void replan({ kind: 'regenerate' }, specsFor(plan, { open }), recipesAt(plan, open))
+    void replan({ kind: 'regenerate' }, specsFor(plan, { open }), [], recipesAt(plan, open))
   }
 
   const toggleChecked = (name: string): void =>
@@ -619,6 +671,8 @@ export function MealPlan() {
     setLocks(stored.locks)
     setCooked(stored.cooked)
     setChecked(stored.checked)
+    setRolledPast(stored.rolledPast ?? [])
+    setRestarted(false)
     setConfirmed(stored.confirmed ?? null)
     setSyncedHash(stored.confirmed?.syncedHash ?? planListHash(stored.plan))
     setEditing(false)
@@ -709,10 +763,10 @@ export function MealPlan() {
     if (!plan) return
     const specs = regenerateSpecs(plan, locks)
     const open = specs.flatMap((s, i) => (s.state === 'open' ? [i] : []))
-    void replan({ kind: 'regenerate' }, specs, recipesAt(plan, open))
+    void replan({ kind: 'regenerate' }, specs, [], recipesAt(plan, open))
   }
 
-  const unlockedCount = plan ? lockableIndices(plan).filter((i) => !locks.includes(i)).length : 0
+  const reroll = plan ? rerollSummary(plan, locks) : null
   const last = plan ? addDays(plan.start_date, plan.days.length - 1) : ''
 
   return (
@@ -883,17 +937,36 @@ export function MealPlan() {
                     <Button
                       variant="secondary"
                       onClick={regenerate}
-                      disabled={busy || frozen || unlockedCount === 0}
+                      disabled={busy || frozen || (reroll?.rerollable ?? 0) === 0}
+                      aria-describedby="reroll-hint"
                     >
                       {action?.kind === 'regenerate' ? 'Re-rolling…' : 'Re-roll unlocked days'}
                     </Button>
-                    <span className="text-label text-steel-400 print:hidden">
-                      {locks.length} locked, {unlockedCount} unlocked. Locked days are never
-                      touched.
+                    <span
+                      id="reroll-hint"
+                      className="text-label text-steel-400 print:hidden"
+                      data-testid="reroll-hint"
+                    >
+                      {reroll?.locked ?? 0} locked, {reroll?.rerollable ?? 0} to re-roll
+                      {(reroll?.held ?? 0) > 0
+                        ? `, ${reroll?.held} held with ${reroll?.held === 1 ? 'its' : 'their'} leftover ${reroll?.held === 1 ? 'day' : 'days'}`
+                        : ''}
+                      . Locked days are never touched.
+                      {reroll?.reason ? ` ${reroll.reason}` : ''}
                     </span>
                   </>
                 )}
               </div>
+              {restarted && (
+                <p
+                  className="mt-2 text-label text-signal-info"
+                  role="status"
+                  data-testid="reroll-restarted"
+                >
+                  You&apos;ve now seen every recipe that fits these days. This re-roll starts again,
+                  so some may repeat.
+                </p>
+              )}
             </Ticket>
 
             <PlanExportBar plan={plan} checked={confirmed ? tickedNames(serverList) : checked} />

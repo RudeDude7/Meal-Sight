@@ -1930,3 +1930,268 @@ describe('"Plan only the days I can cook" and locked days', () => {
     ])
   })
 })
+
+describe('a re-roll never hands back what it already showed', () => {
+  // The fixture plan is dated Dec 15-19 2026: pin the clock so it is not "over" whenever this suite runs.
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    vi.setSystemTime(new Date('2026-12-16T12:00:00Z'))
+  })
+  afterEach(() => vi.useRealTimers())
+
+  const unsatisfiable = (): ApiError =>
+    new ApiError(422, {
+      code: 'plan_unsatisfiable',
+      message: 'nothing fits',
+      trace_id: null,
+      day_index: 0,
+      relaxations: [],
+    })
+  /** A five-day plan whose recipes are `<prefix>0` to `<prefix>4`. */
+  const set = (prefix: string, keep: Record<number, string> = {}): MealPlanResult =>
+    planOf([0, 1, 2, 3, 4].map((i) => day(i, keep[i] ?? `${prefix}${i}`)))
+  const excluded = (call: number): string[] =>
+    (createMealPlan.mock.calls[call]?.[0] as MealPlanRequest).exclude_recipe_ids ?? []
+  const stored = (): { rolledPast?: string[] } =>
+    JSON.parse(localStorage.getItem(PLAN_STORAGE_KEY) ?? '{}')
+
+  async function withPlan(): Promise<HTMLElement> {
+    createMealPlan.mockResolvedValueOnce(FIRST) // r0 .. r4
+    const page = await mount()
+    await click(button('Generate plan', page))
+    createMealPlan.mockClear()
+    return page
+  }
+  const reroll = (page: HTMLElement): Promise<void> => click(button('Re-roll unlocked days', page))
+
+  it('every later re-roll excludes everything the earlier ones showed, so no plan comes back', async () => {
+    const page = await withPlan()
+    createMealPlan.mockResolvedValueOnce(set('a'))
+    await reroll(page)
+    createMealPlan.mockResolvedValueOnce(set('b'))
+    await reroll(page)
+    createMealPlan.mockResolvedValueOnce(set('c'))
+    await reroll(page)
+
+    expect(new Set(excluded(0))).toEqual(new Set(['r0', 'r1', 'r2', 'r3', 'r4']))
+    expect(new Set(excluded(1))).toEqual(
+      new Set(['r0', 'r1', 'r2', 'r3', 'r4', 'a0', 'a1', 'a2', 'a3', 'a4']),
+    )
+    expect(excluded(2)).toEqual(expect.arrayContaining(['r0', 'a0', 'b0', 'b4']))
+    expect(excluded(2)).toHaveLength(15)
+  })
+
+  it('locked days are never touched and never excluded, across every re-roll', async () => {
+    const page = await withPlan()
+    await click(button('Lock', dayEl(1)))
+    createMealPlan.mockResolvedValueOnce(set('a', { 1: 'r1' }))
+    await reroll(page)
+    createMealPlan.mockResolvedValueOnce(set('b', { 1: 'r1' }))
+    await reroll(page)
+
+    for (const call of [0, 1]) {
+      const specs = (createMealPlan.mock.calls[call]?.[0] as MealPlanRequest).day_specs
+      expect(specs?.[1]).toMatchObject({ state: 'locked', recipe_id: 'r1' })
+      expect(excluded(call)).not.toContain('r1')
+    }
+    expect(dayEl(1).textContent).toContain('Recipe r1')
+    expect(dayEl(1).textContent).toContain('locked')
+  })
+
+  it('a re-roll that fails adds nothing to what is remembered', async () => {
+    const page = await withPlan()
+    createMealPlan.mockRejectedValueOnce(unsatisfiable())
+    await reroll(page)
+
+    expect(createMealPlan).toHaveBeenCalledTimes(1) // nothing was remembered, so nothing to start again
+    expect(page.textContent).toContain('No other combination fits')
+    expect(stored().rolledPast ?? []).toEqual([])
+    expect(page.querySelector('[data-testid="reroll-restarted"]')).toBeNull()
+  })
+
+  it('when every unseen recipe is gone it tries once more, starts the memory again, and says so', async () => {
+    const page = await withPlan()
+    createMealPlan.mockResolvedValueOnce(set('a'))
+    await reroll(page)
+    createMealPlan.mockClear()
+    createMealPlan.mockRejectedValueOnce(unsatisfiable())
+    createMealPlan.mockResolvedValueOnce(set('b'))
+
+    await reroll(page)
+
+    expect(createMealPlan).toHaveBeenCalledTimes(2)
+    expect(excluded(0)).toHaveLength(10) // everything seen so far
+    expect(new Set(excluded(1))).toEqual(new Set(['a0', 'a1', 'a2', 'a3', 'a4'])) // only what is replaced
+    expect(page.querySelector('[data-testid="reroll-restarted"]')?.textContent).toContain(
+      'every recipe that fits these days',
+    )
+    expect(page.querySelector('[data-testid="reroll-restarted"]')?.textContent).toContain(
+      'some may repeat',
+    )
+    expect(new Set(stored().rolledPast)).toEqual(new Set(['a0', 'a1', 'a2', 'a3', 'a4']))
+
+    createMealPlan.mockResolvedValueOnce(set('c'))
+    await reroll(page)
+    expect(page.querySelector('[data-testid="reroll-restarted"]')).toBeNull() // said once, until the next action
+  })
+
+  it('a plan that is over-tight even with nothing remembered keeps the old message and the old memory', async () => {
+    const page = await withPlan()
+    createMealPlan.mockResolvedValueOnce(set('a'))
+    await reroll(page)
+    createMealPlan.mockClear()
+    createMealPlan.mockRejectedValue(unsatisfiable()) // the retry fails too
+
+    await reroll(page)
+
+    expect(createMealPlan).toHaveBeenCalledTimes(2)
+    expect(page.textContent).toContain('No other combination fits')
+    expect(page.querySelector('[data-testid="reroll-restarted"]')).toBeNull()
+    expect(new Set(stored().rolledPast)).toEqual(new Set(['r0', 'r1', 'r2', 'r3', 'r4'])) // unchanged
+    expect(dayEl(0).textContent).toContain('Recipe a0') // and the plan is as it was
+  })
+
+  it('what is remembered survives a reload, and a new plan starts with none', async () => {
+    const page = await withPlan()
+    createMealPlan.mockResolvedValueOnce(set('a'))
+    await reroll(page)
+    expect(new Set(stored().rolledPast)).toEqual(new Set(['r0', 'r1', 'r2', 'r3', 'r4']))
+    act(() => root?.unmount())
+    host?.remove()
+    createMealPlan.mockResolvedValue(set('a')) // the check on the way back
+    const again = await mount()
+    createMealPlan.mockClear()
+    createMealPlan.mockResolvedValueOnce(set('b'))
+
+    await reroll(again)
+
+    expect(new Set(excluded(0))).toEqual(
+      new Set(['r0', 'r1', 'r2', 'r3', 'r4', 'a0', 'a1', 'a2', 'a3', 'a4']),
+    )
+
+    await click(button('Start a new plan', again))
+    createMealPlan.mockResolvedValueOnce(set('n'))
+    await click(button('Generate the new plan', again))
+    expect(stored().rolledPast).toEqual([])
+  })
+
+  it('a plan stored before the memory existed loads with none', async () => {
+    const old = JSON.parse(
+      JSON.stringify({ version: 1, savedAt: '', settings: {}, plan: FIRST, locks: [] }),
+    )
+    expect(old.rolledPast).toBeUndefined()
+    createMealPlan.mockResolvedValueOnce(FIRST)
+    const page = await mount()
+    await click(button('Generate plan', page))
+    localStorage.setItem(
+      PLAN_STORAGE_KEY,
+      JSON.stringify({
+        ...JSON.parse(localStorage.getItem(PLAN_STORAGE_KEY) as string),
+        rolledPast: undefined,
+      }),
+    )
+    act(() => root?.unmount())
+    host?.remove()
+    createMealPlan.mockResolvedValue(FIRST)
+    const again = await mount()
+    createMealPlan.mockClear()
+    createMealPlan.mockResolvedValueOnce(set('a'))
+
+    await reroll(again)
+
+    expect(new Set(excluded(0))).toEqual(new Set(['r0', 'r1', 'r2', 'r3', 'r4']))
+  })
+})
+
+describe('the re-roll button says why it cannot do anything', () => {
+  const left = (i: number, source: number): MealPlanResult['days'][number] =>
+    ({
+      state: 'leftover',
+      day_index: i,
+      date: `2026-12-${15 + i}`,
+      locked: false,
+      source_index: source,
+      source_date: `2026-12-${15 + source}`,
+      recipe_id: `r${source}`,
+      recipe_name: `Recipe r${source}`,
+      cuisine: null,
+      servings: 2,
+    }) as MealPlanResult['days'][number]
+  const off = (i: number): MealPlanResult['days'][number] => ({
+    state: 'off',
+    day_index: i,
+    date: `2026-12-${15 + i}`,
+    locked: false,
+  })
+  const rerollButton = (): HTMLButtonElement => button('Re-roll unlocked days') as HTMLButtonElement
+  const hint = (): HTMLElement =>
+    document.querySelector('[data-testid="reroll-hint"]') as HTMLElement
+
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    vi.setSystemTime(new Date('2026-12-16T12:00:00Z'))
+  })
+  afterEach(() => vi.useRealTimers())
+
+  async function show(plan: MealPlanResult): Promise<HTMLElement> {
+    createMealPlan.mockResolvedValueOnce(plan)
+    const page = await mount()
+    await click(button('Generate plan', page))
+    return page
+  }
+
+  it('says what it will do when there is something to re-roll, and is described by that line', async () => {
+    await show(FIRST)
+    await click(button('Lock', dayEl(1)))
+
+    expect(rerollButton().disabled).toBe(false)
+    expect(hint().textContent).toContain('1 locked, 4 to re-roll')
+    expect(hint().textContent).not.toContain('Nothing to re-roll')
+    expect(rerollButton().getAttribute('aria-describedby')).toBe(hint().id)
+  })
+
+  it('every day locked: disabled, with the reason', async () => {
+    await show(planOf([day(0), day(1), day(2)]))
+    for (const i of [0, 1, 2]) await click(button('Lock', dayEl(i)))
+
+    expect(rerollButton().disabled).toBe(true)
+    expect(hint().textContent).toContain('3 locked, 0 to re-roll')
+    expect(hint().textContent).toContain(
+      'Nothing to re-roll: every cooking day is locked. Unlock a day',
+    )
+    expect(rerollButton().getAttribute('aria-describedby')).toBe(hint().id)
+  })
+
+  it('the only unlocked day is held by its leftover day: disabled, and the line says so', async () => {
+    await show(planOf([day(0, 'r0', { leftover_days: ['2026-12-16'] }), left(1, 0), day(2)]))
+    await click(button('Lock', dayEl(2)))
+
+    expect(rerollButton().disabled).toBe(true)
+    expect(hint().textContent).toContain('1 locked, 0 to re-roll, 1 held with its leftover day')
+    expect(hint().textContent).toContain('locked or has leftovers')
+    expect(hint().textContent).toContain('remove its leftover day')
+  })
+
+  it('every cook day held by leftovers, none locked: its own reason', async () => {
+    await show(planOf([day(0, 'r0', { leftover_days: ['2026-12-16'] }), left(1, 0)]))
+
+    expect(rerollButton().disabled).toBe(true)
+    expect(hint().textContent).toContain('every cooking day has leftovers')
+  })
+
+  it('no cooking day at all: its own reason', async () => {
+    await show(planOf([off(0), off(1)]))
+
+    expect(rerollButton().disabled).toBe(true)
+    expect(hint().textContent).toContain('there is no cooking day left to re-roll')
+  })
+
+  it('a held day is counted apart from the days that will change, and the rest still re-roll', async () => {
+    await show(
+      planOf([day(0, 'r0', { leftover_days: ['2026-12-16'] }), left(1, 0), day(2), day(3)]),
+    )
+
+    expect(rerollButton().disabled).toBe(false)
+    expect(hint().textContent).toContain('0 locked, 2 to re-roll, 1 held with its leftover day')
+  })
+})

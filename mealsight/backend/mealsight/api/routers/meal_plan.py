@@ -34,6 +34,13 @@ from mealsight.planning import PlanConstraintsUnsatisfiable, PlanDaySpec
 router = APIRouter(prefix="/api/meal-plan", tags=["meal-plan"])
 
 MAX_PLAN_DAYS = 14
+# The most recipe ids a plan request may exclude: what the page has already shown and rolled away from (up
+# to ROLLED_PAST_LIMIT in frontend/src/lib/planState.ts) plus the days being replaced (at most
+# MAX_PLAN_DAYS). It is sized against the recipe corpus, which was 250 recipes when this was written: the
+# page can only exclude a recipe it has seen, so the limit has to be able to hold the whole corpus.
+# tests/test_api/test_exclusion_limit.py fails if the corpus outgrows it, or if the page's cap and this
+# limit stop agreeing, so it cannot go stale quietly.
+MAX_EXCLUDED_RECIPES = 400
 # How far from today a plan may start: a little back (a plan being tidied up the next morning), a
 # season ahead.
 START_DATE_DAYS_BACK = 30
@@ -77,7 +84,7 @@ class MealPlanRequest(BaseModel):
     # One entry per day when re-planning: "locked" keeps a recipe, "off" cooks nothing, "open" is re-chosen.
     day_specs: list[PlanDayBody] | None = Field(default=None, max_length=MAX_PLAN_DAYS)
     # Recipes the open days must not choose (what a swap or re-roll is replacing).
-    exclude_recipe_ids: list[str] | None = Field(default=None, max_length=80)
+    exclude_recipe_ids: list[str] | None = Field(default=None, max_length=MAX_EXCLUDED_RECIPES)
     # True (the default) for a new plan or a re-check: days no recipe fits come back "unfilled" in a
     # partial plan. False for a swap or re-roll, which must fail and leave the plan as it was rather
     # than punch a hole in it.

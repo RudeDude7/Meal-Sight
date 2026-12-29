@@ -328,7 +328,16 @@ async def _build_candidates(
     cuisine_preferences: dict[str, float],
     disliked: list[str] | None = None,
     max_candidates: int = MAX_PLANNING_CANDIDATES,
+    skip: Collection[str] = (),
 ) -> list[PlanCandidate]:
+    """The candidate pool: the `max_candidates` best matches for the pantry that are NOT in `skip`.
+
+    `skip` is applied BEFORE the cap. A re-roll that excludes what the user has already seen would
+    otherwise shrink a fixed top-40 until nothing was left (three re-rolls on a week); asking the
+    search for `max_candidates + len(skip)` and dropping the skipped ids before they are matched
+    gives every re-roll the best forty that remain, and spends no matcher call on a recipe that
+    cannot be chosen.
+    """
     # cuisine is deliberately NOT passed as a hard filter here — see
     # this module's own report to the user: hard-filtering to one
     # cuisine would make "avoid the same cuisine on consecutive days"
@@ -349,13 +358,19 @@ async def _build_candidates(
             "max_cook_time": max_cook_time_minutes,
             "cuisine": None,
             "meal_type": None,
-            "max_results": max_candidates,
+            "max_results": max_candidates + len(skip),
             "pantry_ingredients": pantry_names,
         },
     )
     if not (search_result.success and isinstance(search_result.data, dict)):
         raise PlanConstraintsUnsatisfiable(0, "recipe search itself failed — no candidates to plan from.")
-    results = search_result.data.get("results", [])
+    found = search_result.data.get("results", [])
+    results = [r for r in found if str(r.get("recipe_id") or r.get("id")) not in skip][:max_candidates]
+    if found and not results:
+        # Everything the search found was skipped (a re-roll that has seen it all): not a failed
+        # search. No pool, so the scheduler names the first day it cannot fill, as it always has,
+        # and the page says what to do.
+        return []
     if not results:
         raise PlanConstraintsUnsatisfiable(
             0,
@@ -917,6 +932,7 @@ async def generate_meal_plan(
                 expiring_days,
                 cuisine_preferences,
                 disliked,
+                skip={*(exclude_recipe_ids or ()), *(c.recipe_id for c in fixed.values())},
             )
             return _with_signals(built, recipe_ratings, seen)
 

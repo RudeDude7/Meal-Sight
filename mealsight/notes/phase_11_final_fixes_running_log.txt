@@ -2309,6 +2309,26 @@ place since 2026-12-14 and described a system that no longer exists.
  - Not done: the Days field's "accepts input while a plan is being made, ignored by a re-roll of the old plan" (labelled, not removed); findings 1, 4-8 above.
  - Backend 3311 (7 new), frontend 651 (27 new), ruff, ruff format, mypy --strict clean. Not committed.
 
+119e. RE-ROLL NO LONGER CYCLES, AND SAYS WHEN IT CAN DO NOTHING (2026-12-29; uncommitted)
+ - FINDING 1 (re-roll alternated between two plans) AND ITS REAL CAUSE: the planner only ever considered the 40 best matches, and a re-roll excluded recipes AFTER that cut, so remembering what
+   had been shown would only have shrunk a fixed 40: measured 3 distinct re-rolls on a 7-day plan (12 on 3 days, 6 on 5, 1 on 14). So "you have seen everything" would have been false.
+   Built as B: the exclusion is applied BEFORE the cap (search asked for 40 + |skipped|, skipped ids dropped before they are matched, then cut to 40; locked recipes skipped from the pool
+   too), so every re-roll draws from the best forty that remain. A 7-day plan now gives 34 re-rolls in a row disjoint from every earlier plan before it runs out.
+ - THE PAGE keeps `rolledPast` (the recipes re-rolls replaced) with the plan in storage: it survives a reload and "back to the confirmed plan", is emptied by a new plan, and a plan stored
+   without it loads with none. A failed re-roll adds nothing. When the server cannot fill the days with it all excluded, it retries ONCE excluding only what is being replaced, restarts the
+   memory, and says so ("every recipe that fits these days... some may repeat"); if the retry fails too the old "No other combination fits" message stands and the memory is unchanged.
+ - THE LIMIT: exclude_recipe_ids was max_length 80; now MAX_EXCLUDED_RECIPES = 400, commented as sized against the 250-recipe corpus, with tests/test_api/test_exclusion_limit.py failing if the
+   corpus outgrows the page's cap (ROLLED_PAST_LIMIT = 300), or the cap plus 14 days stops fitting the limit. No bare number left to go stale.
+ - FINDING 4 (re-roll did nothing, silently): the button is disabled when no day would change, with the reason beside it and tied by aria-describedby; the line now reads "1 locked, 0 to
+   re-roll, 1 held with its leftover day" (a held cook day is no longer counted as unlocked), with a reason for all locked, held, both, and no cooking day. This is also why the original
+   "checklist unchanged after a re-roll" was seen: roll 3 returned roll 1.
+ - MY OWN REGRESSION, CAUGHT BY THE SUITE: with everything the search found skipped, the pool builder raised a generic day-0 error and lost the day the swap/re-roll errors name (3 tests).
+   Now it returns an empty pool and the scheduler names the first day it cannot fill.
+ - VERIFIED in the browser: four re-rolls, five pairwise-disjoint plans (cookable days 7,6,6,6,6; later plans lean on desserts: the quality decline is real and visible); exhaustion notice at
+   roll 35; over-tight plans keep the old message (also after rolls, when the form is tightened); reload keeps the 21 remembered; locked day unchanged across four re-rolls. 22 behaviour
+   removals each fail a test (the pool-cut one first survived: a test was added).
+ - Backend 3320 (9 new), frontend 670 (19 new), ruff, ruff format, mypy --strict clean. Not committed. Open from the tester pass: findings 5-8.
+
 ---------------------------------------------------------------------
 5. WHAT THE RECORDED EVALUATION SCORES DESCRIBE
 ---------------------------------------------------------------------

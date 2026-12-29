@@ -36,6 +36,21 @@ export interface ConfirmedInfo {
 }
 
 /**
+ * The most recipes a plan remembers having re-rolled away from. It has to hold the whole recipe corpus (250 recipes
+ * when this was written), because the page can only exclude a recipe it remembers: past the cap the oldest are
+ * forgotten and the re-roll cycles again. The server's request limit (MAX_EXCLUDED_RECIPES in the meal plan
+ * router) must take this many plus the days being replaced; tests/test_api/test_exclusion_limit.py fails if the
+ * corpus outgrows this or the two stop agreeing.
+ */
+export const ROLLED_PAST_LIMIT = 300
+
+/** The remembered recipes, each once, the most recently rolled away from kept when there are too many. */
+export function capRolledPast(recipeIds: string[]): string[] {
+  const unique = [...new Set([...recipeIds].reverse())].reverse()
+  return unique.slice(-ROLLED_PAST_LIMIT)
+}
+
+/**
  * What a reload gets back. Kept in the browser (localStorage), like the profile: a plan belongs to the person
  * who made it, and the server's pantry and history are shared by every visitor, so a server-held plan would be
  * everyone's. `locks` are the days the user pinned (by index); the server is told about them on each re-plan.
@@ -52,6 +67,12 @@ export interface StoredPlan {
   checked: string[]
   /** Present once the plan is confirmed (and stored in the active slot). */
   confirmed?: ConfirmedInfo
+  /**
+   * Recipes this plan's re-rolls have already shown and moved away from, so another re-roll does not hand one back
+   * (see rolledPastAfter). Kept with the plan: a reload does not restart the cycle. A new plan starts empty; a plan
+   * stored before this existed has none.
+   */
+  rolledPast?: string[]
 }
 
 /** What the plan remembers about a cooked day: which server meal it is, and when. */
@@ -133,6 +154,9 @@ export function sanitizeStoredPlan(value: unknown): StoredPlan | null {
     } as unknown as MealPlanResult,
     locks: Array.isArray(locks) ? locks.filter((n): n is number => Number.isInteger(n)) : [],
     cooked: sanitizeCooked(value.cooked),
+    rolledPast: Array.isArray(value.rolledPast)
+      ? capRolledPast(value.rolledPast.filter((r): r is string => typeof r === 'string'))
+      : [],
     checked: Array.isArray(value.checked)
       ? value.checked.filter((c): c is string => typeof c === 'string')
       : [],
@@ -247,17 +271,73 @@ export const refreshSpecs = (plan: MealPlanResult): PlanDaySpec[] => specsFor(pl
  * a dish nobody chose, so a pairing is held as it is. To re-roll it, the user removes the leftover day first.
  */
 export function regenerateSpecs(plan: MealPlanResult, locks: number[]): PlanDaySpec[] {
+  return specsFor(plan, { open: rerollDays(plan, locks).open })
+}
+
+/**
+ * What a re-roll would touch, and why the rest stays. `open` are the cooking days it re-chooses; `held` are
+ * unlocked cook days that stay because a leftover day eats from them; `locked` are the cooking days the user
+ * pinned. Days no recipe could fill are retried by a re-roll too, so they count as something to re-roll.
+ */
+export function rerollDays(
+  plan: MealPlanResult,
+  locks: number[],
+): { open: number[]; held: number[]; locked: number[]; unfilled: number[] } {
   const pinned = new Set(locks)
   const cooksForLeftovers = new Set(
     plan.days.flatMap((d) => (d.state === 'leftover' ? [d.source_index] : [])),
   )
-  const open = plan.days
-    .filter(
-      (d) =>
-        d.state === 'planned' && !pinned.has(d.day_index) && !cooksForLeftovers.has(d.day_index),
-    )
-    .map((d) => d.day_index)
-  return specsFor(plan, { open })
+  const planned = plan.days.filter((d) => d.state === 'planned')
+  return {
+    open: planned
+      .filter((d) => !pinned.has(d.day_index) && !cooksForLeftovers.has(d.day_index))
+      .map((d) => d.day_index),
+    held: planned
+      .filter((d) => !pinned.has(d.day_index) && cooksForLeftovers.has(d.day_index))
+      .map((d) => d.day_index),
+    locked: planned.filter((d) => pinned.has(d.day_index)).map((d) => d.day_index),
+    unfilled: plan.days.filter((d) => d.state === 'unfilled').map((d) => d.day_index),
+  }
+}
+
+export interface RerollSummary {
+  locked: number
+  /** Days a re-roll would re-choose (or retry, for a day nothing could fill). */
+  rerollable: number
+  held: number
+  /** Why the button is disabled, in a sentence, or null when there is something to re-roll. */
+  reason: string | null
+}
+
+/** What the re-roll button says about itself: the counts, and the reason when it cannot do anything. */
+export function rerollSummary(plan: MealPlanResult, locks: number[]): RerollSummary {
+  const { open, held, locked, unfilled } = rerollDays(plan, locks)
+  const rerollable = open.length + unfilled.length
+  let reason: string | null = null
+  if (rerollable === 0) {
+    if (locked.length > 0 && held.length > 0)
+      reason =
+        'Nothing to re-roll: every cooking day is locked or has leftovers. Unlock a day, or remove its leftover day to free the cook.'
+    else if (locked.length > 0)
+      reason = 'Nothing to re-roll: every cooking day is locked. Unlock a day to re-roll it.'
+    else if (held.length > 0)
+      reason =
+        'Nothing to re-roll: every cooking day has leftovers. Remove a leftover day to free its cook.'
+    else reason = 'Nothing to re-roll: there is no cooking day left to re-roll.'
+  }
+  return { locked: locked.length, rerollable, held: held.length, reason }
+}
+
+/**
+ * The recipes remembered after a re-roll that replaced `replaced`. When the server could not fill the days with
+ * everything remembered excluded, the memory is started again (`restarted`), holding only what was just replaced.
+ */
+export function rolledPastAfter(
+  remembered: string[],
+  replaced: string[],
+  restarted: boolean,
+): string[] {
+  return capRolledPast(restarted ? replaced : [...remembered, ...replaced])
 }
 
 /** The recipes currently in `indices`, so a re-roll does not hand the same ones back. */

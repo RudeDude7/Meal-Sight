@@ -167,6 +167,20 @@ describe('the Grocery page knows when the pantry has moved under its list', () =
     expect(putPlanGroceryList).not.toHaveBeenCalled() // never automatic
   })
 
+  it('names the right cause when only the shared list is out of step with the plan', async () => {
+    // The browser's plan and the pantry agree (same list both times), but the server list lacks a line the plan needs.
+    holdPlan(planWith('2 tomatoes'))
+    getGroceryList.mockResolvedValue({ ...LIST('2 tomatoes'), sections: [] })
+    createMealPlan.mockResolvedValue(planWith('2 tomatoes'))
+
+    const page = await mount()
+
+    const text = page.querySelector('[data-testid="list-stale"]')?.textContent ?? ''
+    expect(text).toContain('no longer matches your plan')
+    expect(text).not.toContain('Your pantry has changed')
+    expect(putPlanGroceryList).not.toHaveBeenCalled()
+  })
+
   it('one click sends the new list, and the banner goes', async () => {
     holdPlan(planWith('2 tomatoes'))
     getGroceryList.mockResolvedValue(LIST('2 tomatoes'))

@@ -20,6 +20,9 @@ import type { GroceryList } from '@/types/pantry'
 export interface StaleList {
   stored: StoredPlan
   fresh: MealPlanResult
+  /** 'pantry': the plan worked out against the pantry now differs from the browser's copy. 'list': only the shared
+   * list is out of step with the plan (a plan change not yet sent, or something bought has left the pantry). */
+  cause: 'pantry' | 'list'
 }
 
 /**
@@ -77,7 +80,8 @@ export async function findStaleList(list: GroceryList): Promise<StaleList | null
       timezone: clientTimezone(),
     })
     const planMoved = planListHash(fresh) !== planListHash(stored.plan)
-    return planMoved || serverListDiffers(list, fresh) ? { stored, fresh } : null
+    if (planMoved) return { stored, fresh, cause: 'pantry' }
+    return serverListDiffers(list, fresh) ? { stored, fresh, cause: 'list' } : null
   } catch {
     return null
   }
@@ -88,7 +92,7 @@ export async function findStaleList(list: GroceryList): Promise<StaleList | null
  * added lines and ticks are kept by the server) and keeps the plan in this browser in step with it.
  */
 export async function updateStaleList(
-  { stored, fresh }: StaleList,
+  { stored, fresh }: Pick<StaleList, 'stored' | 'fresh'>,
   ticked: string[],
 ): Promise<GroceryList> {
   const confirmed = stored.confirmed

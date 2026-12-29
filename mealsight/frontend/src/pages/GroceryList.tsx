@@ -473,8 +473,9 @@ export function GroceryList() {
           <Ticket padding="compact" className="border-signal-info">
             <div className="flex flex-wrap items-center justify-between gap-3">
               <p className="text-body-lg text-ink-900">
-                Your pantry has changed since this list was made from your plan, so what to buy
-                below may be out of date.
+                {stale.cause === 'pantry'
+                  ? 'Your pantry has changed since this list was made from your plan, so what to buy below may be out of date.'
+                  : 'This list no longer matches your plan as it stands (a change to the plan has not been sent, or something you bought has left your pantry), so what to buy below may be out of date.'}
               </p>
               <Button onClick={() => void handleUpdateStale()} disabled={updatingStale}>
                 {updatingStale ? 'Updating…' : 'Update the list'}

@@ -12,7 +12,7 @@ copies: section 3 (numbers), section 4 (open items: strike or delete what is don
 section 5 (what the recorded evaluation scores describe). Keep entries short; if one
 needs a page, give it its own notes file and leave a pointer here.
 
-Last updated: 2026-12-27 (entries 1-106). Sections 1, 3, 4, 5 and 6 were rewritten on that date: they had not been kept in
+Last updated: 2026-12-27 (entries 1-107). Sections 1, 3, 4, 5 and 6 were rewritten on that date: they had not been kept in
 place since 2026-12-14 and described a system that no longer exists.
 
 
@@ -1915,6 +1915,25 @@ place since 2026-12-14 and described a system that no longer exists.
    --strict clean. Real backend on 8000 restarted with the change. Eval run and baseline re-record still owed.
  - NEXT (logged, not started): a NAMED DISH (wanted_foods) is not a search filter (audit-only; the model chooses among the 20 pantry-overlap
    candidates). Doing it needs name matching fixed first: "every word must match" is why "classic cheesecake" misses New York Cheesecake.
+
+107. CLOSEST-MATCH POLISH: DISLIKE MARK ON SHOPPING LISTS, ADVICE THAT FITS A KEPT CUISINE (2026-12-28; uncommitted)
+ - DISLIKE MARK: the Mexican buy list asked for cilantro, which the profile marks as a dislike. The line stays (the recipe calls for it) and now
+   reads "cilantro (you have this marked as a dislike)". Applied to every shopping list: the closest-match list, the Missing list and list on a
+   cookable result, the Grocery page, and the meal plan's list. One matcher: POST /api/profile/dislike-check uses the same whole-word rule that
+   keeps dislikes out of ranking ("egg" never matches "eggplant"), over the saved profile's dislikes plus the browser's (sent as `extra`);
+   frontend hook useDislikedNames + DislikeMark; GroceryItemRow takes `disliked`. If the check cannot be reached nothing is marked and the
+   lists are unchanged. It uses the dislikes as they are now, so an older saved list shows the mark once the dislike is added.
+ - ADVICE: the no-cookable explanation no longer ends "or relax your cuisine preference" when the cuisine was kept (or dropped because nothing
+   could honour it); it ends "Buy those, or cook <alternative> now, which you can already make with what you have." (just "Buy those." with no
+   alternative). A stated cook-time limit is still offered ("... or relax your cook-time limit ..."), and every other path keeps its wording
+   (the existing "relax your cook-time limit or cuisine preference" test is unchanged).
+ - TEST FIX: the unreachable-check test had been dropped because the runner "failed on the mocked error". Cause was ours: a beforeEach that
+   returned the mock (`() => mock.mockReset()`) made vitest call it as a cleanup, which threw. Braces fix it (commented in both files).
+   New useDislikedNames.test.tsx (4) and a failure test in DislikeMark.test.tsx; the swallow test records unhandled rejections itself, and was
+   confirmed to FAIL with the hook's try/catch removed.
+ - Browser (scratch): Mexican result marks cilantro only; Grocery page marked Mushroom and Strawberry (dislikes) and not Banana; the 15-minute
+   Mexican run keeps the cook-time advice and omits the cuisine. Backend 3,095 passed, frontend 558; ruff, format, mypy --strict clean. Real
+   backend on 8000 restarted with the endpoint. Eval run and baseline re-record still owed.
 
 ---------------------------------------------------------------------
 5. WHAT THE RECORDED EVALUATION SCORES DESCRIBE

@@ -18,7 +18,10 @@ const { GroceryItemRow } = await import('@/components/grocery/GroceryItemRow')
 
 let root: Root | undefined
 let container: HTMLElement | undefined
-beforeEach(() => checkDislikes.mockReset())
+beforeEach(() => {
+  // Braces matter: returning the mock from a beforeEach makes vitest CALL it afterwards, as a cleanup.
+  checkDislikes.mockReset()
+})
 afterEach(() => {
   if (root) act(() => root?.unmount())
   container?.remove()
@@ -73,6 +76,21 @@ describe('the dislike mark on a shopping list', () => {
     const el = await mount(<NoCookableResult result={result} />)
     expect(el.querySelector('[data-testid="dislike-mark"]')).toBeNull()
     expect(el.textContent).toContain('cilantro')
+  })
+
+  it('marks nothing, and still shows every line, when the check cannot be reached', async () => {
+    checkDislikes.mockImplementation(() => Promise.reject(new Error('down')))
+    const result = {
+      top_recommendation: { available: false, explanation: 'x' },
+      grocery_list: {
+        sections: [{ section: 'produce', items: [line('cilantro'), line('red onion')] }],
+      },
+    } as unknown as RecommendationResult
+    const el = await mount(<NoCookableResult result={result} />)
+    expect(checkDislikes).toHaveBeenCalled()
+    expect(el.querySelector('[data-testid="dislike-mark"]')).toBeNull()
+    expect(el.textContent).toContain('cilantro')
+    expect(el.textContent).toContain('red onion')
   })
 
   it('a Grocery-page row says so too', async () => {

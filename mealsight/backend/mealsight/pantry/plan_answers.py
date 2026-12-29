@@ -140,6 +140,8 @@ class Surviving:
     answers: dict[str, PlanAnswer]
     sections: list[GroceryListSection]
     lapsed: list[str] = field(default_factory=list)
+    # The lapsed bought lines that come back with only what is still short: the rest of a purchase.
+    remainder: list[str] = field(default_factory=list)
 
 
 async def _pantry_rows(pantry_db: Database, synonyms: Mapping[str, str]) -> dict[str, dict[str, Any]]:
@@ -240,7 +242,14 @@ async def surviving_answers(
 
     for name in lapsed:
         answers.pop(name, None)
-    return Surviving(stocked, dismissed, answers, _with_quantities(sections, comes_back, synonyms), lapsed)
+    return Surviving(
+        stocked,
+        dismissed,
+        answers,
+        _with_quantities(sections, comes_back, synonyms),
+        lapsed,
+        sorted(comes_back),
+    )
 
 
 def _with_quantities(

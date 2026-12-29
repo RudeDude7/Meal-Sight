@@ -425,7 +425,11 @@ async def _save_plan_list(
         # declined line whose need grew or that left the plan and came back, are needed again.
         answered = await surviving_answers(current.plan, sections, pantry_db, evaluated_at)
         merged, summary = reconcile_plan_list(
-            current.sections, answered.sections, answered.dismissed, answered.stocked
+            current.sections,
+            answered.sections,
+            answered.dismissed,
+            answered.stocked,
+            answered.remainder,
         )
         needed_now = {i.name for section in answered.sections for i in section.items}
         kept = [n for n in answered.stocked if n in needed_now]
@@ -544,6 +548,7 @@ def reconcile_plan_list(
     new: Sequence[GroceryListSection],
     dismissed: Collection[str] = (),
     stocked: Collection[str] = (),
+    remainder: Collection[str] = (),
 ) -> tuple[list[GroceryListSection], ReconcileSummary]:
     """A confirmed plan's list after it changed: what the plan needs, and what the user did to the old one.
 
@@ -552,7 +557,9 @@ def reconcile_plan_list(
     mind" without the system having to tell them apart:
 
       still needed             the new line, with its tick and its `stocked` mark carried over. One not on
-                               the old list is `new_since_confirm`. The caller has already decided which
+                               the old list is `new_since_confirm`, unless it is in `remainder`: bought in
+                               part and back with what is still short, which is the rest of a purchase and
+                               is marked `remainder`, not new. The caller has already decided which
                                `stocked` and `dismissed` names still answer the need (pantry.plan_answers): a
                                purchase that no longer covers it, or a dismissal whose need grew, is not
                                passed in.
@@ -567,6 +574,7 @@ def reconcile_plan_list(
     kept_bought: list[str] = []
     in_pantry: list[str] = []
     added: list[str] = []
+    rest: list[str] = []
     increased: list[str] = []
     items: list[GroceryListItem] = []
     needed: set[str] = set()
@@ -576,7 +584,11 @@ def reconcile_plan_list(
                 continue  # taken off by the user, or bought and in the pantry: not put back as if new
             needed.add(item.name)
             before = old_items.get(item.name)
-            if before is None:
+            if before is None and item.name in remainder:
+                # Bought in part and back with what is still short: the rest of a purchase, not a new need.
+                items.append(item.model_copy(update={"remainder": True}))
+                rest.append(item.name)
+            elif before is None:
                 items.append(item.model_copy(update={"new_since_confirm": True}))
                 added.append(item.name)
             elif before.manual or before.for_kept:
@@ -601,6 +613,7 @@ def reconcile_plan_list(
                             "checked": before.checked,
                             "stocked": before.stocked,
                             "new_since_confirm": before.new_since_confirm,
+                            "remainder": before.remainder,
                             "quantity_increased": more,
                         }
                     )
@@ -628,6 +641,7 @@ def reconcile_plan_list(
         kept_bought=kept_bought,
         in_pantry=in_pantry,
         added=added,
+        remainder=rest,
         increased=increased,
     )
     return sort_sections(items), summary

@@ -2329,6 +2329,24 @@ place since 2026-12-14 and described a system that no longer exists.
    removals each fail a test (the pool-cut one first survived: a test was added).
  - Backend 3320 (9 new), frontend 670 (19 new), ruff, ruff format, mypy --strict clean. Not committed. Open from the tester pass: findings 5-8.
 
+119f. LEFTOVERS MOVE, A REMAINDER IS A REMAINDER, A REPLAYED COOK SAYS SO, TWO TABS ARE GUARDED (2026-12-29; uncommitted)
+ - FINDINGS 5, 6, 9 (leftovers). "Eat it another day" ADDED a second leftover day (the server allows two per cook, so adding is a real capability). Now two actions: the cook day's
+   button is "Add another leftover day"; each leftover day has "Move these leftovers" (the new day eats the same cook, the old day is planned again, one leftover day, servings
+   unchanged), with its own server list (move_options), which stays valid when the cook already feeds two days. The server no longer applies the user's LOCKS to the lists (they change
+   without a request); the page applies them live and says so ("Every day it could feed is locked (...)"), right after a lock change with no request and after a reload. FINDING 9, found on
+   the way: a day that cooks for leftover days was offered as a leftover day and then refused with a 400; now never offered. 16 removals each fail a test (two were dead code, removed).
+ - FINDING 8 (partial purchase). The returning line was labelled "new" / "newly needed". It is the rest of a purchase: line flag `remainder`, summary "1 item you had bought only part of is
+   back with what is still needed". Shown only when the list is updated from a plan worked out BEFORE the purchase (a plan re-evaluated after it counts the line as covered: existing behaviour).
+ - FINDING 7(a) (replayed receipt). A second "Cook This" inside the idempotency window replayed the first receipt ("Butter 500 -> 475 g") as if it had just happened. Now "You already cooked
+   this ... nothing was logged again and nothing more was taken off your pantry", plus what the pantry holds NOW (read live); the plan day card says the same and keeps a `replayed` mark through
+   a reload; a rating chosen on the repeat is said not to have been recorded. A genuine cook after the window still logs and deducts (checked by emptying the in-memory store).
+ - FINDING 7(b) (stale tab). Each tab remembers what it last read/wrote per slot; a write is refused if the slot is no longer that (content compared, savedAt ignored, so the Grocery page's
+   un-versioned rewrite is caught too); the `storage` event announces another tab's change at once; a banner says what showing the other plan would discard ("the 1 lock you set here") or that
+   nothing would be lost, disables edits, and never adopts on its own. The mount write was incidental but persisted two real things (syncedHash for older confirmed plans, the past-date fix):
+   writes that change nothing are skipped instead of deleted. rolledPast, locks, ticks and cooked marks are protected by the same guard. Limits recorded in KNOWN_ISSUES #23 (no compare-and-swap;
+   not across browsers/devices; two Confirms make two plan ids). Verified with two real tabs; the missed-event case simulated by writing from inside the page (no event is raised in the writer).
+ - Backend 3332, frontend 726, ruff, ruff format, mypy --strict clean. Not committed. The tester pass's findings 1-8 are now all closed.
+
 ---------------------------------------------------------------------
 5. WHAT THE RECORDED EVALUATION SCORES DESCRIBE
 ---------------------------------------------------------------------

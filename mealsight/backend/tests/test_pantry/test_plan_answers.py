@@ -287,3 +287,65 @@ async def test_the_real_plans_shape_a_single_old_stocked_name_with_its_row_prese
     await pantry_db.execute("UPDATE grocery_lists SET plan = ? WHERE id = ?", (json.dumps(old), first.id))
     again = await _sync(pantry_db, _line("yeast", 1, "count"), _line("leek", 1, "count"))
     assert again.plan is not None and again.plan.stocked == ["yeast"] and _line_named(again, "yeast") is None
+
+
+# ---- 5b: what a returning line IS ----------------------------------------------------------------------
+
+
+async def test_the_remainder_of_a_partial_purchase_is_marked_so_and_the_summary_says_so(
+    pantry_db: Database,
+) -> None:
+    first = await _sync(pantry_db, _line("flour", 500))
+    await _buy(pantry_db, first.id, "flour", 100, "g")
+
+    back = await _sync(pantry_db, _line("flour", 500))
+
+    line = _line_named(back, "flour")
+    assert line is not None and _amount(back, "flour") == (400, "g")
+    assert line.remainder and not line.new_since_confirm
+    assert back.reconcile is not None
+    assert back.reconcile.remainder == ["flour"] and back.reconcile.added == []
+
+
+async def test_a_plan_that_now_needs_more_than_was_bought_is_also_the_rest_of_that_purchase(
+    pantry_db: Database,
+) -> None:
+    first = await _sync(pantry_db, _line("flour", 500))
+    await _buy(pantry_db, first.id, "flour", 500, "g")
+
+    back = await _sync(pantry_db, _line("flour", 800))
+
+    line = _line_named(back, "flour")
+    assert line is not None and line.remainder and not line.new_since_confirm
+    assert back.reconcile is not None and back.reconcile.remainder == ["flour"]
+
+
+async def test_a_line_that_is_really_new_is_still_new_and_a_remainder_is_not_listed_as_added(
+    pantry_db: Database,
+) -> None:
+    first = await _sync(pantry_db, _line("flour", 500))
+    await _buy(pantry_db, first.id, "flour", 100, "g")
+
+    back = await _sync(pantry_db, _line("flour", 500), _line("saffron", 1, None))
+
+    saffron, flour = _line_named(back, "saffron"), _line_named(back, "flour")
+    assert saffron is not None and saffron.new_since_confirm and not saffron.remainder
+    assert flour is not None and flour.remainder and not flour.new_since_confirm
+    assert back.reconcile is not None
+    assert back.reconcile.added == ["saffron"] and back.reconcile.remainder == ["flour"]
+
+
+async def test_the_remainder_mark_stays_through_later_syncs_until_the_line_is_bought(
+    pantry_db: Database,
+) -> None:
+    first = await _sync(pantry_db, _line("flour", 500))
+    await _buy(pantry_db, first.id, "flour", 100, "g")
+    back = await _sync(pantry_db, _line("flour", 500))
+
+    again = await _sync(pantry_db, _line("flour", 500))
+
+    line = _line_named(again, "flour")
+    assert line is not None and line.remainder
+    assert again.reconcile is not None and again.reconcile.remainder == []  # said once, when it came back
+    await _buy(pantry_db, back.id, "flour", 400, "g")
+    assert _line_named(await _sync(pantry_db, _line("flour", 500)), "flour") is None

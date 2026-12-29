@@ -152,6 +152,8 @@ export interface GroceryListItem {
   quantity_increased?: boolean
   /** Added by a change to the confirmed plan after it was confirmed. */
   new_since_confirm?: boolean
+  /** Bought in part: this is what is still needed of it, the rest of a purchase and not a new need. */
+  remainder?: boolean
   checked: boolean
 }
 
@@ -186,6 +188,8 @@ export interface ReconcileSummary {
   added: string[]
   /** Ticked as bought and now needed in a larger quantity: kept ticked, marked. */
   increased?: string[]
+  /** Bought in part and back with what is still needed: the rest of a purchase, not a new need. */
+  remainder?: string[]
 }
 
 export interface GroceryList {

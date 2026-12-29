@@ -476,6 +476,23 @@ describe('describeReconcile', () => {
     )
   })
 
+  it('says a line bought in part is back with what is still needed, not that it is new', () => {
+    const text = describeReconcile({ ...none, remainder: ['flour'] })
+
+    expect(text).toContain(
+      '1 item you had bought only part of is back with what is still needed (flour)',
+    )
+    expect(text).not.toContain('newly needed')
+    expect(text).not.toContain('marked new')
+  })
+
+  it('keeps a remainder apart from a genuinely new line when both come back together', () => {
+    const text = describeReconcile({ ...none, remainder: ['flour'], added: ['saffron'] })
+
+    expect(text).toContain('only part of is back with what is still needed (flour)')
+    expect(text).toContain('1 item newly needed was added and marked new (saffron)')
+  })
+
   it('says a bought line the plan now needs more of is marked to check', () => {
     expect(describeReconcile({ ...none, increased: ['flour'] })).toContain(
       '1 item you had ticked as bought is now needed in a larger quantity, so it is marked to check (flour)',

@@ -217,6 +217,11 @@ export function GroceryItemRow({
             Quantity increased since you bought this: check you have enough.
           </p>
         )}
+        {item.remainder && (
+          <p className="text-label text-signal-info" data-testid="remainder">
+            You bought some of this. What is left to buy is the rest.
+          </p>
+        )}
         {item.new_since_confirm && (
           <div className="mt-1" data-testid="new-since-confirm">
             <Stamp signal="info">new since you confirmed</Stamp>

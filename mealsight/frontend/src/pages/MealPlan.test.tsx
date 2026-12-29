@@ -23,6 +23,11 @@ import type { GroceryList } from '@/types/pantry'
 const createMealPlan = vi.fn()
 const postCook = vi.fn()
 vi.mock('@/api/cook', () => ({ postCook: (...a: unknown[]) => postCook(...a) }))
+const getPantry = vi.fn()
+vi.mock('@/api/pantry', async (importOriginal) => ({
+  ...(await importOriginal<Record<string, unknown>>()),
+  getPantry: (...a: unknown[]) => getPantry(...a) as unknown,
+}))
 const getPlanOptions = vi.fn()
 vi.mock('@/api/mealPlan', () => ({
   createMealPlan: (...a: unknown[]) => createMealPlan(...a),
@@ -195,6 +200,8 @@ beforeEach(() => {
   )
   postCook.mockReset()
   postCook.mockResolvedValue(COOKED)
+  getPantry.mockReset()
+  getPantry.mockResolvedValue({ items: [], count: 0 })
 })
 afterEach(() => {
   if (root) act(() => root?.unmount())
@@ -2357,5 +2364,375 @@ describe('leftovers: moving one, adding another, and saying why there is nothing
     expect(dayEl(1).querySelector('[data-testid="move-reason"]')?.textContent).toContain(
       'Every day it could feed is locked',
     )
+  })
+})
+
+describe('a cook that only replays an earlier one', () => {
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    vi.setSystemTime(new Date('2026-12-16T12:00:00Z'))
+  })
+  afterEach(() => vi.useRealTimers())
+
+  async function cookDay1(): Promise<HTMLElement> {
+    createMealPlan.mockResolvedValueOnce(FIRST)
+    const page = await mount()
+    await click(button('Generate plan', page))
+    createMealPlan.mockResolvedValueOnce(afterCook({}))
+    await click(button('Cook', dayEl(1)))
+    await click(button('Cook This', dayEl(1)))
+    return page
+  }
+
+  it('reads as already cooked: no receipt, no claim that ingredients came off, and the rating history holds', async () => {
+    getPantry.mockResolvedValue({
+      items: [
+        {
+          id: 1,
+          name: 'butter',
+          display_name: 'Butter',
+          quantity: 1,
+          unit: 'container',
+          category: 'dairy',
+          package_amount: 500,
+          package_unit: 'g',
+          remaining_amount: 440,
+          fullness: 0.88,
+        },
+      ],
+      count: 1,
+    })
+    postCook.mockResolvedValue({
+      ...COOKED,
+      meal: { ...COOKED.meal, rating: 4 },
+      deducted: [
+        {
+          name: 'Butter',
+          before: 500,
+          after: 475,
+          quantity_removed: 25,
+          quantity_requested: 25,
+          short_by: 0,
+          unit: 'g',
+        },
+      ],
+      idempotent_replay: true,
+    })
+
+    await cookDay1()
+
+    const card = dayEl(1)
+    expect(card.querySelector('[data-testid="cooked-line"]')?.textContent).toContain(
+      'Already cooked and logged earlier, rated 4/5. Nothing more was taken off your pantry',
+    )
+    expect(card.textContent).not.toContain('Its ingredients came off your pantry')
+    expect(card.querySelector('[data-testid="plan-cook-receipt"]')).toBeNull()
+    expect(card.textContent).not.toContain('Butter: 500')
+    // What it shows instead is the pantry as it is now.
+    expect(card.querySelector('[data-testid="pantry-now"]')?.textContent).toContain(
+      'Butter: 440 g left of 500 g',
+    )
+    const stored = JSON.parse(localStorage.getItem(PLAN_STORAGE_KEY) ?? '{}')
+    expect(stored.cooked['1']).toMatchObject({ meal_id: 42, rating: 4, replayed: true })
+  })
+
+  it('is still read as already cooked after a reload', async () => {
+    postCook.mockResolvedValue({ ...COOKED, idempotent_replay: true })
+    await cookDay1()
+    act(() => root?.unmount())
+    host?.remove()
+    createMealPlan.mockResolvedValue(afterCook({}))
+
+    await mount()
+
+    expect(dayEl(1).querySelector('[data-testid="cooked-line"]')?.textContent).toContain(
+      'Already cooked and logged earlier',
+    )
+    expect(dayEl(1).textContent).not.toContain('Its ingredients came off your pantry')
+  })
+
+  it('a genuine cook still shows its receipt and says the ingredients came off', async () => {
+    postCook.mockResolvedValue({
+      ...COOKED,
+      deducted: [
+        {
+          name: 'Butter',
+          before: 500,
+          after: 475,
+          quantity_removed: 25,
+          quantity_requested: 25,
+          short_by: 0,
+          unit: 'g',
+        },
+      ],
+    })
+
+    await cookDay1()
+
+    const card = dayEl(1)
+    expect(card.querySelector('[data-testid="cooked-line"]')?.textContent).toContain(
+      'Its ingredients came off your pantry',
+    )
+    expect(card.querySelector('[data-testid="plan-cook-receipt"]')?.textContent).toContain('Butter')
+    const stored = JSON.parse(localStorage.getItem(PLAN_STORAGE_KEY) ?? '{}')
+    expect(stored.cooked['1'].replayed).toBeUndefined()
+    expect(stored.cooked['1'].receipt).toBeDefined()
+  })
+})
+
+describe('a second tab', () => {
+  // The fixture plan is dated Dec 15-19 2026: pin the clock so it is not "over" whenever this suite runs.
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    vi.setSystemTime(new Date('2026-12-16T12:00:00Z'))
+  })
+  afterEach(() => vi.useRealTimers())
+
+  const stored = (): Record<string, unknown> =>
+    JSON.parse(localStorage.getItem(PLAN_STORAGE_KEY) ?? 'null') as Record<string, unknown>
+  const planKeyWrites = (spy: ReturnType<typeof vi.spyOn>): number =>
+    spy.mock.calls.filter((c: unknown[]) => c[0] === PLAN_STORAGE_KEY).length
+
+  /** What another tab does: rewrites the stored plan, and (unless `quiet`) the browser tells this tab. */
+  async function otherTab(
+    change: (s: Record<string, unknown>) => Record<string, unknown> | null,
+    { quiet = false, key = PLAN_STORAGE_KEY } = {},
+  ): Promise<void> {
+    const current = JSON.parse(localStorage.getItem(key) ?? 'null') as Record<string, unknown>
+    const next = change(current)
+    if (next === null) localStorage.removeItem(key)
+    else localStorage.setItem(key, JSON.stringify({ ...next, savedAt: `other-${Math.random()}` }))
+    if (!quiet)
+      await act(async () => {
+        window.dispatchEvent(new StorageEvent('storage', { key, storageArea: localStorage }))
+      })
+  }
+  const cookedElsewhere = (s: Record<string, unknown>): Record<string, unknown> => {
+    const p = s.plan as MealPlanResult
+    return {
+      ...s,
+      plan: { ...p, days: p.days.map((d) => (d.day_index === 0 ? { ...d, state: 'done' } : d)) },
+      cooked: { '0': { meal_id: 9, cooked_at: '2026-12-16T09:00:00Z', rating: null } },
+    }
+  }
+  async function withPlan(): Promise<HTMLElement> {
+    createMealPlan.mockResolvedValueOnce(FIRST)
+    const page = await mount()
+    await click(button('Generate plan', page))
+    return page
+  }
+  const conflictBox = (): HTMLElement | null =>
+    document.querySelector('[data-testid="plan-conflict"]')
+
+  it('opening it with nothing changed raises no banner and writes nothing', async () => {
+    const page = await withPlan()
+    const spy = vi.spyOn(Storage.prototype, 'setItem')
+
+    await otherTab((s) => s) // what a second tab's mount does: the same plan, saved again
+    act(() => root?.unmount())
+    host?.remove()
+    createMealPlan.mockResolvedValue(FIRST)
+    spy.mockClear()
+    await mount() // and this is the second tab's own mount
+
+    expect(conflictBox()).toBeNull()
+    expect(planKeyWrites(spy)).toBe(0) // opened, changed nothing: nothing written
+    void page
+  })
+
+  it('a change by the other tab is announced at once, and says nothing here would be lost', async () => {
+    await withPlan()
+
+    await otherTab(cookedElsewhere)
+
+    expect(conflictBox()?.textContent).toContain('This plan was changed in another tab')
+    expect(document.querySelector('[data-testid="plan-conflict-loss"]')?.textContent).toBe(
+      'Nothing from this tab would be lost: you have not changed anything here since.',
+    )
+    expect(button('Lock', dayEl(1))?.disabled).toBe(true) // nothing can be done on the stale picture
+    expect(button('Re-roll unlocked days')?.disabled).toBe(true)
+  })
+
+  it('a stale tab that edits anyway is refused, told what it would lose, and leaves the other tab’s plan alone', async () => {
+    await withPlan()
+    await otherTab(cookedElsewhere, { quiet: true }) // the event has not arrived yet
+    const theirs = localStorage.getItem(PLAN_STORAGE_KEY)
+
+    await click(button('Lock', dayEl(2)))
+    await click(button('Lock', dayEl(3)))
+
+    expect(localStorage.getItem(PLAN_STORAGE_KEY)).toBe(theirs) // refused: the other tab's plan stands
+    expect((stored().plan as MealPlanResult).days[0]?.state).toBe('done')
+    expect(conflictBox()).not.toBeNull()
+    expect(document.querySelector('[data-testid="plan-conflict-loss"]')?.textContent).toContain(
+      'Showing the current plan will discard the 1 lock you set here',
+    )
+  })
+
+  it('"Show the current plan" takes the other tab’s plan, cooked day and all, and editing works again', async () => {
+    await withPlan()
+    await otherTab(cookedElsewhere, { quiet: true })
+    await click(button('Lock', dayEl(2)))
+    expect(conflictBox()).not.toBeNull()
+
+    await click(button('Show the current plan'))
+
+    expect(conflictBox()).toBeNull()
+    expect(dayEl(0).textContent).toContain('cooked') // the cook the other tab logged is not lost
+    expect(dayEl(2).textContent).not.toContain('locked') // what this tab did was dropped, as the banner said
+    await click(button('Lock', dayEl(3)))
+    await click(button('Lock', dayEl(4))) // two edits in a row: this tab agrees with what it just saved
+    expect(conflictBox()).toBeNull()
+    expect(stored().locks).toEqual([3, 4]) // and it saves again from here
+    expect((stored().plan as MealPlanResult).days[0]?.state).toBe('done')
+  })
+
+  it('while the banner is up a tick on the shopping list is refused too, not saved over the other tab', async () => {
+    const withList = planOf([day(0), day(1)], {
+      grocery_list: {
+        id: 1,
+        status: 'active',
+        created_at: 'x',
+        sections: [
+          {
+            section: 'produce',
+            items: [
+              {
+                name: 'onion',
+                quantities: [{ quantity: 2, unit: null }],
+                needed_for: ['A'],
+                importance: 'important',
+                section: 'produce',
+                is_staple: false,
+                verify_note: null,
+                checked: false,
+              },
+            ],
+          },
+        ],
+      } as unknown as GroceryList,
+    })
+    createMealPlan.mockResolvedValueOnce(withList)
+    const page = await mount()
+    await click(button('Generate plan', page))
+    await otherTab(cookedElsewhere)
+    const tick = page.querySelector('input[aria-label="Checked off: onion"]') as HTMLInputElement
+
+    await click(tick)
+
+    expect(stored().checked).toEqual([])
+    expect(
+      (page.querySelector('input[aria-label="Checked off: onion"]') as HTMLInputElement).checked,
+    ).toBe(false) // and the tick is not shown either: the picture is stale and nothing can be done on it
+  })
+
+  it('confirming and then starting another plan raises no banner of its own', async () => {
+    const page = await withPlan()
+    await click(button('Confirm this plan', page))
+    createMealPlan.mockResolvedValueOnce(planOf([day(0, 'n0'), day(1, 'n1')]))
+    await click(button('Start a new plan', page))
+    await click(button('Generate the new plan', page))
+
+    expect(conflictBox()).toBeNull()
+    expect((stored().plan as MealPlanResult).days).toHaveLength(2) // the new draft was saved
+  })
+
+  it('never takes the other tab’s plan without being asked', async () => {
+    await withPlan()
+    await otherTab(cookedElsewhere)
+
+    expect(dayEl(0).textContent).not.toContain('cooked') // still this tab's picture, until the button is pressed
+    expect(conflictBox()).not.toBeNull()
+  })
+
+  it('a rewrite that only changes when it was saved is not a change', async () => {
+    await withPlan()
+
+    await otherTab((s) => s)
+
+    expect(conflictBox()).toBeNull()
+    await click(button('Lock', dayEl(1)))
+    expect(stored().locks).toEqual([1])
+  })
+
+  it('what re-rolls had shown survives: a refused re-roll leaves the other tab’s memory, and showing it takes that', async () => {
+    const page = await withPlan()
+    createMealPlan.mockResolvedValueOnce(planOf([0, 1, 2, 3, 4].map((i) => day(i, `a${i}`))))
+    await click(button('Re-roll unlocked days', page))
+    const remembered = stored().rolledPast as string[]
+    expect(remembered).toHaveLength(5)
+    await otherTab(
+      (s) => ({ ...cookedElsewhere(s), rolledPast: [...remembered, 'seen-elsewhere'] }),
+      {
+        quiet: true,
+      },
+    )
+    const theirs = localStorage.getItem(PLAN_STORAGE_KEY)
+
+    createMealPlan.mockResolvedValueOnce(planOf([0, 1, 2, 3, 4].map((i) => day(i, `b${i}`))))
+    await click(button('Re-roll unlocked days', page))
+
+    expect(localStorage.getItem(PLAN_STORAGE_KEY)).toBe(theirs) // this tab's re-roll was not written over it
+    expect(stored().rolledPast).toContain('seen-elsewhere')
+    await click(button('Show the current plan'))
+    createMealPlan.mockClear()
+    createMealPlan.mockResolvedValueOnce(planOf([0, 1, 2, 3, 4].map((i) => day(i, `c${i}`))))
+    await click(button('Re-roll unlocked days', page))
+    expect(lastRequest().exclude_recipe_ids).toContain('seen-elsewhere') // the memory is the other tab's now
+  })
+
+  it('the plan being confirmed or removed in another tab is said as that', async () => {
+    await withPlan()
+
+    await otherTab(() => null)
+
+    expect(conflictBox()?.textContent).toContain('confirmed, replaced or removed in another tab')
+  })
+
+  it('a change to the slot this tab is not showing does not raise a banner', async () => {
+    await withPlan() // this tab shows the draft
+    localStorage.setItem(
+      ACTIVE_PLAN_STORAGE_KEY,
+      JSON.stringify({
+        version: 1,
+        savedAt: 'other',
+        settings: stored().settings,
+        plan: FIRST,
+        locks: [],
+        cooked: {},
+        checked: [],
+        confirmed: { planId: 'p-elsewhere', confirmedAt: '2026-12-16T09:00:00Z' },
+      }),
+    )
+    await act(async () => {
+      window.dispatchEvent(
+        new StorageEvent('storage', { key: ACTIVE_PLAN_STORAGE_KEY, storageArea: localStorage }),
+      )
+    })
+
+    expect(conflictBox()).toBeNull()
+    await click(button('Lock', dayEl(1)))
+    expect(stored().locks).toEqual([1]) // and this tab can still edit
+  })
+
+  it('a plan saved before syncing existed is brought up to date once, and not again', async () => {
+    createMealPlan.mockResolvedValueOnce(FIRST)
+    const page = await mount()
+    await click(button('Generate plan', page))
+    await click(button('Confirm this plan', page))
+    const raw = JSON.parse(localStorage.getItem(ACTIVE_PLAN_STORAGE_KEY) as string)
+    delete raw.confirmed.syncedHash // a plan confirmed before the Grocery list's fingerprint was kept
+    localStorage.setItem(ACTIVE_PLAN_STORAGE_KEY, JSON.stringify(raw))
+    act(() => root?.unmount())
+    host?.remove()
+    createMealPlan.mockResolvedValue(FIRST)
+    const spy = vi.spyOn(Storage.prototype, 'setItem')
+
+    await mount()
+
+    expect(spy.mock.calls.filter((c) => c[0] === ACTIVE_PLAN_STORAGE_KEY)).toHaveLength(1)
+    expect(
+      JSON.parse(localStorage.getItem(ACTIVE_PLAN_STORAGE_KEY) as string).confirmed.syncedHash,
+    ).toBeTruthy()
   })
 })

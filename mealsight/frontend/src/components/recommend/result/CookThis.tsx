@@ -6,6 +6,7 @@ import { Button } from '@/components/primitives/Button'
 import { Stamp } from '@/components/primitives/Stamp'
 import { Well } from '@/components/primitives/Well'
 import { CookReceipt } from '@/components/recommend/result/CookReceipt'
+import { PantryNow } from '@/components/recommend/result/PantryNow'
 import type { CookResponse } from '@/types/cook'
 
 interface CookThisProps {
@@ -37,6 +38,34 @@ function preferenceChangeText(
   if (afterScore === beforeScore) return null
   const direction = afterScore > beforeScore ? 'up' : 'down'
   return `${cuisine} preference moved ${direction}: ${beforeScore.toFixed(2)} → ${afterScore.toFixed(2)}`
+}
+
+/**
+ * A second "cook this" for the same cooking event: the server replayed the first answer and recorded nothing, so
+ * this says so, and shows what the pantry holds now. It never shows the first cook's receipt as if it had just
+ * happened ("Butter 500 g → 475 g" would claim a deduction that did not take place).
+ */
+function AlreadyCooked({ response, rating }: { response: CookResponse; rating: number | null }) {
+  return (
+    <div data-testid="already-cooked">
+      <Well className="flex flex-col gap-3 p-4">
+        <div className="flex items-center gap-3">
+          <Stamp signal="positive">already cooked</Stamp>
+        </div>
+        <p className="text-body-lg text-ink-900">
+          You already cooked this: {response.meal.recipe_name}, {response.meal.servings_made}{' '}
+          serving(s) on {response.meal.date}. Nothing was logged again and nothing more was taken
+          off your pantry.
+        </p>
+        {rating !== null && rating !== response.meal.rating && (
+          <p className="text-label text-signal-info">
+            The rating you just chose was not recorded. You can rate this meal on the History page.
+          </p>
+        )}
+        <PantryNow deducted={response.deducted} />
+      </Well>
+    </div>
+  )
 }
 
 /**
@@ -82,6 +111,10 @@ export function CookThis({
     }
   }
 
+  if (status === 'success' && response?.idempotent_replay) {
+    return <AlreadyCooked response={response} rating={rating} />
+  }
+
   if (status === 'success' && response) {
     const changeText = preferenceChangeText(
       cuisine,
@@ -92,9 +125,6 @@ export function CookThis({
       <Well className="flex flex-col gap-3 p-4">
         <div className="flex items-center gap-3">
           <Stamp signal="positive">cooked</Stamp>
-          {response.idempotent_replay && (
-            <span className="text-label text-steel-400">(already logged earlier)</span>
-          )}
         </div>
         <p className="text-body-lg text-ink-900">
           Logged {response.meal.recipe_name} — {response.meal.servings_made} serving(s) on{' '}

@@ -420,6 +420,16 @@ keeps only the Grocery list that was made from it. Three consequences:
 when the pantry changes or on read. That also decides whether an out-of-date list should be flagged or rewritten (today: flagged, by
 design).
 
+**Two tabs of one browser (guarded since 2026-12-29, with limits).** The plan is held in each tab's page as well as in storage, so a tab
+left open used to write its old picture over what another tab did (a cook logged in one tab read as "planned" again in the other). A tab
+now remembers what it last read or wrote, refuses a write if the stored plan is no longer that, is told through the `storage` event when
+another tab (or the Grocery page) changes it, and then shows a banner saying what showing the other tab's plan would discard. It never
+adopts the other plan on its own. A write that would change nothing is not made, so opening a second tab is not an edit. The limits, which
+are accepted and not chased here:
+- localStorage has no compare-and-swap, so two tabs writing in the same instant can still interleave;
+- nothing reaches another browser or device: that is this issue (#23) and needs a server-held plan;
+- two tabs that both press Confirm still make two plan ids, and the Grocery list keeps whichever was sent last.
+
 ## 24. A partial purchase takes the whole line off the list, then it reappears at the next sync with the remainder (scheduled)
 
 **Description:** Stocking a line buys it: the line leaves the grocery list and `plan.stocked` records it, whatever the amount. Buy 100 g

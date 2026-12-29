@@ -33,6 +33,7 @@ import {
   planDrift,
   planEndDate,
   planIsPast,
+  planSlotKey,
   planListHash,
   planRecipeNames,
   loadStoredPlan,
@@ -44,13 +45,13 @@ import {
   rolledPastAfter,
   rememberPlan,
   removeSpecs,
-  saveStoredPlan,
   specsFor,
   swapSpecs,
   type AffectedDay,
   type ConfirmedInfo,
   type CookedRecord,
   type PlanDrift,
+  type PlanSlot,
 } from '@/lib/planState'
 import {
   applyRelaxation,
@@ -60,6 +61,7 @@ import {
   toRequest,
   type PlanSettings,
 } from '@/lib/planSettings'
+import { describeLoss, lossSentence, readSlot, saveGuarded, type Known } from '@/lib/planSync'
 import { clientTimezone } from '@/lib/timezone'
 import { isObject, readJson, writeJson } from '@/lib/persist'
 import type { CookResponse } from '@/types/cook'
@@ -145,6 +147,13 @@ export function MealPlan() {
   // Two slots: a draft being worked on, and the one confirmed plan. The draft is shown when there is one.
   const [initialDraft] = useState(() => loadStoredPlan('draft'))
   const [initialActive] = useState(() => loadStoredPlan('active'))
+  // What each slot held when this tab last read or wrote it: a write is refused if the slot has since changed, so a
+  // tab left open cannot write its old picture of the plan over what another tab did (lib/planSync).
+  const [initialKnown] = useState<Record<PlanSlot, Known>>(() => ({
+    draft: readSlot('draft'),
+    active: readSlot('active'),
+  }))
+  const known = useRef(initialKnown)
   const initial = initialDraft ?? initialActive
   const [confirmed, setConfirmed] = useState<ConfirmedInfo | null>(() =>
     initialDraft ? null : (initialActive?.confirmed ?? null),
@@ -200,6 +209,8 @@ export function MealPlan() {
   const [cooked, setCooked] = useState<Record<string, CookedRecord>>(initial?.cooked ?? {})
   const [checked, setChecked] = useState<string[]>(initial?.checked ?? [])
   const [checking, setChecking] = useState(false)
+  // Another tab changed, replaced or removed the plan on screen: edits wait until this tab is told, and asks, what to show.
+  const [conflict, setConflict] = useState<{ slot: PlanSlot; theirs: Known } | null>(null)
   // Recipes this plan's re-rolls have shown and moved away from: excluded from every later re-roll, so it never
   // hands one back. Kept with the plan (a reload does not restart the cycle) and emptied by a new plan.
   const [rolledPast, setRolledPast] = useState<string[]>(initial?.rolledPast ?? [])
@@ -226,7 +237,7 @@ export function MealPlan() {
   // The stored plan could not be re-checked because a service was unreachable: said, never silently skipped.
   const [recheckProblem, setRecheckProblem] = useState<string | null>(null)
 
-  const busy = loading || action !== null || checking
+  const busy = loading || action !== null || checking || conflict !== null
   const isPast = plan !== null && planIsPast(plan, today)
   // Days and the start date are the plan's while it is running; once it is over, or while a new one is being made,
   // they are the next plan's.
@@ -242,7 +253,7 @@ export function MealPlan() {
 
   // Keep the plan across reloads: a draft in its slot, the confirmed plan in its own.
   useEffect(() => {
-    if (!plan) return
+    if (!plan || conflict) return
     const stored = {
       savedAt: new Date().toISOString(),
       settings,
@@ -252,13 +263,41 @@ export function MealPlan() {
       checked,
       rolledPast,
     }
-    if (confirmed) {
-      saveStoredPlan(
-        { ...stored, confirmed: { ...confirmed, ...(syncedHash ? { syncedHash } : {}) } },
-        'active',
-      )
-    } else saveStoredPlan(stored, 'draft')
-  }, [plan, settings, locks, cooked, checked, confirmed, syncedHash, rolledPast])
+    const slot: PlanSlot = confirmed ? 'active' : 'draft'
+    const next = confirmed
+      ? { ...stored, confirmed: { ...confirmed, ...(syncedHash ? { syncedHash } : {}) } }
+      : stored
+    // A write that would change nothing is not made (opening a second tab is not an edit), and one that would
+    // overwrite what another tab did is refused: the banner says so and asks.
+    const result = saveGuarded(slot, next, known.current[slot])
+    if (result.kind === 'conflict') setConflict({ slot, theirs: result.current })
+    else known.current[slot] = result.known
+  }, [plan, settings, locks, cooked, checked, confirmed, syncedHash, rolledPast, conflict])
+
+  // Another tab (or the Grocery page) changed the plan this tab shows: say so now, before anything is done on a
+  // stale picture. The slot this tab is not showing is only kept up with.
+  const shownSlot: PlanSlot = confirmed ? 'active' : 'draft'
+  const shown = useRef({ slot: shownSlot, hasPlan: plan !== null })
+  shown.current = { slot: shownSlot, hasPlan: plan !== null }
+  useEffect(() => {
+    function onStorage(event: StorageEvent): void {
+      const slots: PlanSlot[] =
+        event.key === null
+          ? ['draft', 'active']
+          : event.key === planSlotKey('draft')
+            ? ['draft']
+            : event.key === planSlotKey('active')
+              ? ['active']
+              : []
+      for (const slot of slots) {
+        const now = readSlot(slot)
+        if (slot !== shown.current.slot || !shown.current.hasPlan) known.current[slot] = now
+        else if (now.content !== known.current[slot].content) setConflict({ slot, theirs: now })
+      }
+    }
+    window.addEventListener('storage', onStorage)
+    return () => window.removeEventListener('storage', onStorage)
+  }, [])
 
   // On the way back from a reload: re-evaluate the stored plan against the pantry and recipes as they are now.
   const refreshed = useRef(false)
@@ -502,8 +541,12 @@ export function MealPlan() {
       [String(index)]: {
         meal_id: response.meal.id,
         cooked_at: new Date().toISOString(),
-        rating,
+        // A repeat of a cook already logged: the rating and receipt it carries are the first cook's, not this one's.
+        rating: response.idempotent_replay ? response.meal.rating : rating,
+        // The first cook's lines are kept on a replay only to name what to look up in the pantry; the card never
+        // shows them as a change that just happened.
         receipt: { deducted: response.deducted, skipped: response.skipped },
+        ...(response.idempotent_replay ? { replayed: true } : {}),
       },
     }))
     setAfterCook(null)
@@ -547,10 +590,12 @@ export function MealPlan() {
     void replan({ kind: 'regenerate' }, specsFor(plan, { open }), [], recipesAt(plan, open))
   }
 
-  const toggleChecked = (name: string): void =>
+  const toggleChecked = (name: string): void => {
+    if (conflict !== null) return // a tick made on a stale picture would only be thrown away
     setChecked((current) =>
       current.includes(name) ? current.filter((n) => n !== name) : [...current, name],
     )
+  }
 
   const toggleLock = (index: number): void =>
     setLocks((current) =>
@@ -624,6 +669,7 @@ export function MealPlan() {
     if (!ok) return
     setConfirmed({ planId, confirmedAt: new Date().toISOString() })
     clearStoredPlan('draft')
+    known.current.draft = readSlot('draft')
     setOtherActive(null)
     setChecked([])
   }
@@ -663,11 +709,45 @@ export function MealPlan() {
     await doConfirm()
   }
 
+  /**
+   * The user asked to see what another tab did: the page takes what storage holds now (the draft when there is one,
+   * as on a reload), and everything this tab had done since it last agreed with storage is dropped, as the banner said.
+   */
+  const showCurrentPlan = (): void => {
+    const draft = loadStoredPlan('draft')
+    const active = loadStoredPlan('active')
+    const next = draft ?? active
+    known.current = { draft: readSlot('draft'), active: readSlot('active') }
+    setConflict(null)
+    setRestarted(false)
+    setDrift(null)
+    setAfterCook(null)
+    setAffectedNotes({})
+    setDayErrors({})
+    setError(null)
+    setEditing(false)
+    setReplacePrompt(null)
+    setConfirmed(draft ? null : (active?.confirmed ?? null))
+    setOtherActive(draft ? summaryOf(active) : null)
+    setSyncedHash(
+      next && !draft && active?.confirmed
+        ? (active.confirmed.syncedHash ?? planListHash(next.plan))
+        : null,
+    )
+    setPlan(next?.plan ?? null)
+    if (next) setSettings(next.settings)
+    setLocks(next?.locks ?? [])
+    setCooked(next?.cooked ?? {})
+    setChecked(next?.checked ?? [])
+    setRolledPast(next?.rolledPast ?? [])
+  }
+
   /** Back from a draft to the confirmed plan beside it (the draft is dropped). */
   const backToActive = (): void => {
     const stored = loadStoredPlan('active')
     if (!stored) return
     clearStoredPlan('draft')
+    known.current.draft = readSlot('draft')
     setSettings(stored.settings)
     setPlan(stored.plan)
     setLocks(stored.locks)
@@ -825,6 +905,34 @@ export function MealPlan() {
 
         {!loading && plan && (
           <div className="flex flex-col gap-6">
+            {conflict && (
+              <Ticket padding="compact">
+                <div className="flex flex-wrap items-center gap-3" data-testid="plan-conflict">
+                  <Stamp signal="info">changed in another tab</Stamp>
+                  <div className="flex flex-col gap-1">
+                    <p className="text-body-lg text-ink-900">
+                      {conflict.theirs.stored === null
+                        ? 'This plan was confirmed, replaced or removed in another tab.'
+                        : 'This plan was changed in another tab.'}{' '}
+                      Nothing is saved from here until you look.
+                    </p>
+                    <p className="text-label text-ink-600" data-testid="plan-conflict-loss">
+                      {lossSentence(
+                        describeLoss(known.current[conflict.slot].stored, {
+                          plan: plan,
+                          locks,
+                          checked,
+                          cooked,
+                        }),
+                      )}
+                    </p>
+                  </div>
+                  <Button variant="secondary" onClick={showCurrentPlan}>
+                    Show the current plan
+                  </Button>
+                </div>
+              </Ticket>
+            )}
             {recheckProblem && (
               <Ticket padding="compact">
                 <div className="flex flex-wrap items-center gap-3" data-testid="plan-unreachable">

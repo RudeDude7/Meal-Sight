@@ -24,6 +24,9 @@ export type PlanSlot = 'draft' | 'active'
 const slotKey = (slot: PlanSlot): string =>
   slot === 'active' ? ACTIVE_PLAN_STORAGE_KEY : PLAN_STORAGE_KEY
 
+/** The storage key a slot lives under (the page listens for other tabs changing it: see lib/planSync). */
+export const planSlotKey = slotKey
+
 /** Set on a confirmed plan: the id its grocery list carries, and when it was confirmed. */
 export interface ConfirmedInfo {
   planId: string
@@ -83,6 +86,11 @@ export interface CookedRecord {
   rating: number | null
   /** What cooking did to the pantry, as the cook returned it: the same receipt every other surface shows. */
   receipt?: { deducted: DeductedIngredient[]; skipped: SkippedIngredient[] }
+  /**
+   * The cook was a repeat of one already logged: nothing was recorded or taken off the pantry this time, so there is
+   * no receipt, and the day says so rather than describing a deduction that did not happen.
+   */
+  replayed?: boolean
 }
 
 function storage(): Storage | null {
@@ -124,6 +132,7 @@ function sanitizeCooked(value: unknown): Record<string, CookedRecord> {
       meal_id: record.meal_id,
       cooked_at: record.cooked_at,
       rating: typeof record.rating === 'number' ? record.rating : null,
+      ...(record.replayed === true ? { replayed: true } : {}),
       ...(isObject(record.receipt) &&
       Array.isArray(record.receipt.deducted) &&
       Array.isArray(record.receipt.skipped)
@@ -754,6 +763,11 @@ export function describeReconcile(summary: ReconcileSummary): string {
   if (summary.in_pantry.length > 0)
     parts.push(
       `${items(summary.in_pantry.length)} already in your pantry stay${summary.in_pantry.length === 1 ? 's' : ''} there (${summary.in_pantry.join(', ')})`,
+    )
+  const rest = summary.remainder ?? []
+  if (rest.length > 0)
+    parts.push(
+      `${items(rest.length)} you had bought only part of ${rest.length === 1 ? 'is' : 'are'} back with what is still needed (${rest.join(', ')})`,
     )
   if (summary.added.length > 0)
     parts.push(

@@ -281,6 +281,9 @@ class GroceryListItem(BaseModel):
     quantity_increased: bool = False
     # Put on the list by a change to the confirmed plan, after it was confirmed.
     new_since_confirm: bool = False
+    # What is still needed of something the user already bought some of: the line came back with the shortfall
+    # (a partial purchase, or a plan that now needs more than was bought). Not new, and not newly needed.
+    remainder: bool = False
 
     @computed_field  # type: ignore[prop-decorator]
     @property
@@ -304,6 +307,8 @@ class ReconcileSummary(BaseModel):
     in_pantry: list[str] = Field(default_factory=list)
     # Newly needed: added, marked as new since the plan was confirmed.
     added: list[str] = Field(default_factory=list)
+    # Bought in part: back on the list with what is still needed. The rest of a purchase, not a new need.
+    remainder: list[str] = Field(default_factory=list)
     # Ticked as bought and now needed in a larger quantity: kept ticked, marked.
     increased: list[str] = Field(default_factory=list)
 

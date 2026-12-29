@@ -206,6 +206,20 @@ describe('Grocery page for a confirmed plan', () => {
     )
   })
 
+  it('marks the rest of a partial purchase as that, and not as new', async () => {
+    getGroceryList.mockResolvedValue({
+      ...LIST,
+      sections: [{ section: 'produce', items: [{ ...line('pear'), remainder: true }] }],
+    })
+
+    const page = await mount()
+
+    expect(page.querySelector('[data-testid="remainder"]')?.textContent).toContain(
+      'You bought some of this',
+    )
+    expect(page.querySelector('[data-testid="new-since-confirm"]')).toBeNull()
+  })
+
   it('shows the ticks the server holds, and saves a new tick with the list', async () => {
     const page = await mount()
     expect(box(page, 'pear').checked).toBe(true)

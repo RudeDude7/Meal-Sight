@@ -62,6 +62,10 @@ export interface PantryItem {
   package_unit?: 'g' | 'ml' | null
   remaining_amount?: number | null
   fullness?: number | null
+  /** The containers were not all one size, so the size and the count are averages: show only what is left. */
+  sizes_differ?: boolean
+  /** The quantity as a person says it ("1 bunch", "2 bunches", "4 3/4 tomatoes"), made by the server. */
+  quantity_text?: string | null
 }
 
 export interface PantryChangeDetail {
@@ -165,6 +169,8 @@ export interface GroceryPlanInfo {
   recipes: string[]
   /** Plan lines the user removed; they stay off the list when the plan is edited. */
   dismissed?: string[]
+  /** Plan lines that were bought into the pantry: off the list while the pantry still holds them. */
+  stocked?: string[]
 }
 
 /** A full grocery list, as returned by GET /api/grocery-list. */
@@ -191,6 +197,8 @@ export interface GroceryList {
   plan?: GroceryPlanInfo | null
   /** Only on the answer to updating a confirmed plan's list: what that update did. */
   reconcile?: ReconcileSummary | null
+  /** The plan's stocked lines the pantry no longer holds (worked out when the list is read): needed again. */
+  stocked_released?: string[]
 }
 
 export type WasteReason = 'expired' | 'spoiled' | 'didn_t_like' | 'too_much'
@@ -400,6 +408,8 @@ export interface SizeNeed {
   name: string
   quantity: number
   unit: string | null
+  /** The quantity as a person says it ("1 bunch"), made by the server. */
+  quantity_text?: string | null
   /** How many recipes have a line that a size would let come off this row. */
   recipes_affected: number
   /** The unit to start the size field in, and every unit that would convert. */

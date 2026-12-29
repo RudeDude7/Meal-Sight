@@ -276,12 +276,18 @@ async def get_grocery_list(
         return None
 
     sections = [GroceryListSection.model_validate(raw) for raw in json.loads(row["items"])]
+    plan = GroceryPlanInfo.model_validate_json(row["plan"]) if row["plan"] else None
+    released: list[str] = []
+    if plan is not None and plan.stocked:
+        held = set(await stocked_still_held(plan, pantry_db))
+        released = [n for n in plan.stocked if n not in held]
     return GroceryList(
         id=row["id"],
         status=row["status"],
         created_at=parse_sqlite_timestamp(row["created_at"]),
         sections=sections,
-        plan=GroceryPlanInfo.model_validate_json(row["plan"]) if row["plan"] else None,
+        plan=plan,
+        stocked_released=released,
     )
 
 

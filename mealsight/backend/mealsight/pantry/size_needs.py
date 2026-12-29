@@ -19,6 +19,7 @@ from typing import Any
 
 from mealsight.matching.specificity import find_full_specificity_match
 from mealsight.pantry.deduction import package_draw, size_units_that_would_work, stated_of
+from mealsight.pantry.quantity_display import quantity_label
 from mealsight.pantry.unit_compat import is_counted, units_comparable
 
 
@@ -28,6 +29,8 @@ class SizeNeed:
     name: str
     quantity: float
     unit: str | None
+    # The quantity as a person says it ("1 bunch"); the page shows this, never its own plural rule.
+    quantity_text: str | None
     recipes_affected: int
     # The unit to start the size field in (a bottle in ml, a bag in g), and every unit that would convert.
     size_unit: str
@@ -75,6 +78,7 @@ def sizes_needed(
             name=str(rows[key]["name"]),
             quantity=float(rows[key]["quantity"]),
             unit=rows[key].get("unit"),
+            quantity_text=quantity_label(float(rows[key]["quantity"]), rows[key].get("unit")),
             recipes_affected=count,
             size_unit=suggested[key] if suggested[key] in units[key] else units[key][0],
             size_units=units[key],

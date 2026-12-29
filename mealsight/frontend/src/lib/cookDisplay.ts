@@ -20,7 +20,7 @@ export function deductedLine(item: DeductedIngredient): string {
   const say = (n: number): string => (counted ? formatCount(n) : String(n))
   const base =
     item.unit && !counted
-      ? `${item.name}: ${item.before} ${item.unit} → ${item.approximate ? 'about ' : ''}${item.after} ${item.unit}${containersLeft(item)}`
+      ? `${item.name}: ${item.before_text ?? `${item.before} ${item.unit}`} → ${item.approximate ? 'about ' : ''}${item.after_text ?? `${item.after} ${item.unit}`}${containersLeft(item)}`
       : `${item.name}: ${say(item.before)} → ${item.used_up ? 'none left' : say(item.after)}`
   const whole = item.needed_exactly != null ? ` (${notSplitReason(item)})` : ''
   // A draw from a tracked container by a typical size: "about", with the way to correct it.

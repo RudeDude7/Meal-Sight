@@ -55,6 +55,7 @@ _ADDED_COLUMNS: dict[str, dict[str, str]] = {
         "package_amount": "REAL",
         "package_unit": "TEXT",
         "remaining_amount": "REAL",
+        "sizes_differ": "INTEGER",
         "display_name": "TEXT",
     },
     "consumption_log": {"unit": "TEXT"},

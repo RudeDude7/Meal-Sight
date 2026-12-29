@@ -394,6 +394,10 @@ async def edit_pantry_item(
     quantity_after, package_amount, package_unit, remaining_amount = _resolve_amounts(
         row, cleaned, quantity_before
     )
+    # Stating a size (or ending the tracking) says what a container IS, so "the sizes differ" stops applying.
+    sizes_differ = (
+        row["sizes_differ"] if "package_amount" not in cleaned and package_amount is not None else None
+    )
     notes: list[str] = []
     if quantity_before is None and quantity_after is not None and package_amount is not None:
         # An amount per container needs a number of containers; "unknown" is not one, so it is one, and said.
@@ -522,16 +526,16 @@ async def edit_pantry_item(
         and unit == row["unit"]
         and category == row["category"]
         and new_display == row["display_name"]
-        and (package_amount, package_unit, remaining_amount)
-        == (row["package_amount"], row["package_unit"], row["remaining_amount"])
+        and (package_amount, package_unit, remaining_amount, sizes_differ or None)
+        == (row["package_amount"], row["package_unit"], row["remaining_amount"], row["sizes_differ"] or None)
         and own_expiry == {key: row[key] for key in ESTIMATED_COLUMNS}
     )
     if not unchanged:
         await pantry_db.execute(
             "UPDATE pantry SET name = ?, quantity = ?, unit = ?, category = ?, estimated_shelf_days = ?, "
             "expiry_date = ?, expiry_source = ?, manufactured_date = ?, duration_value = ?, "
-            "duration_unit = ?, package_amount = ?, package_unit = ?, remaining_amount = ?, display_name = ? "
-            "WHERE id = ?",
+            "duration_unit = ?, package_amount = ?, package_unit = ?, remaining_amount = ?, "
+            "display_name = ?, sizes_differ = ? WHERE id = ?",
             (
                 new_name,
                 quantity,
@@ -547,6 +551,7 @@ async def edit_pantry_item(
                 package_unit,
                 remaining_amount,
                 new_display,
+                sizes_differ,
                 item_id,
             ),
         )

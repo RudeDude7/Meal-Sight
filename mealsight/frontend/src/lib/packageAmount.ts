@@ -106,6 +106,14 @@ export interface FullnessView {
 export function fullnessView(item: PantryItem): FullnessView | null {
   const { remaining_amount: remaining, package_amount: size, package_unit: unit } = item
   if (remaining == null || size == null || !unit || item.fullness == null) return null
+  // Containers of different sizes: the size and the count are averages, so neither is claimed. What is left is true.
+  if (item.sizes_differ) {
+    return {
+      fraction: item.fullness,
+      text: `${formatAmount(remaining, unit)} left`,
+      color: fullnessColor(item.fullness),
+    }
+  }
   const containers = item.quantity ?? 1
   const total =
     containers > 1 ? `${trim(containers)} × ${formatAmount(size, unit)}` : formatAmount(size, unit)

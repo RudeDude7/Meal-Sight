@@ -375,3 +375,36 @@ when provenance runs, not a silently wrong hash, but it is first visible then, a
 expose the hashed tables under public names or through one `lexicons()` function per module that the provenance reads, so a rename is a
 type error in the module that owns the table. Deliberately not changed now: it is eval plumbing whose output the baseline records, and
 the change should be made and verified together with the eval run and corpus-hash re-record that are already owed.
+
+## 22. Containers of different sizes are averaged into one size (open: shown honestly, proper fix deferred)
+
+**Description:** A row stores ONE `package_amount` (the size of a container) and a `quantity` (how many). Adding a container of a different
+size to a tracked row (a 500 g bag beside a 1 kg one) replaces the size with the average weighted by container count, and the count
+becomes `ceil(remaining / average)`. `remaining_amount` stays exactly right (it is the true sum), but "3 bags of 833.33 g" would be false: no
+such bag exists. Cooking is unaffected, because it draws from `remaining_amount`.
+
+**What is done (2026-12-29):** a nullable `pantry.sizes_differ` column is set when a container of a different size is added. A flagged row
+shows only what is left ("1.5 kg left"), with no size and no container count, in the pantry row and in the cook receipt. It clears when the
+user states a size (the edit form, or Replace) or the row stops being tracked or is used up; cooking from it, editing what is left or adding
+a bag of the average size do not clear it, because none of those say what the containers are. Rows built from mixed sizes BEFORE the column
+existed read as "sizes do not differ" and cannot be told apart; the real pantry had none (every tracked row held one container).
+
+**What the proper fix involves:** a size per container (a child table or a list on the row), so the count, the size and "how many bags are
+left" are all true. Deferred: a schema change for a case no demo reaches.
+
+## 23. A confirmed plan exists only in the browser (open; for part 2 of the design session)
+
+**Description:** The plan (its days, locks and the shopping list worked out from it) is held in the browser's local storage. The server
+keeps only the Grocery list that was made from it. Three consequences:
+
+1. The expectation "delete 2 tomatoes and the list updates to 4" cannot be met server-side: nothing on the server can re-work the plan when
+   the pantry changes. Today the list updates when the user accepts an update (the plan page's button, the Grocery page's banner), and the
+   Grocery page's banner now also compares the shared list with the plan as it works out now, so a stale list is flagged even when the
+   browser's own copy of the plan has not changed.
+2. Plans do not survive a device change or cleared browser data: the Grocery list remains, the plan behind it is gone.
+3. The demo script cannot seed a plan cleanly: a plan has to be created and confirmed through the page (or by writing the browser's storage),
+   it cannot be loaded from the backend's seed data.
+
+**What a fix would involve:** store the confirmed plan on the server (one row, like the active list), and have the server re-evaluate it
+when the pantry changes or on read. That also decides whether an out-of-date list should be flagged or rewritten (today: flagged, by
+design).

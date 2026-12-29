@@ -29,6 +29,9 @@ export interface DeductedIngredient {
   unit: string | null
   /** A draw from a packaged item's amount: how many containers are still in play, and what they are called. */
   containers_left?: number | null
+  /** The row's amounts before and after, as they read beside its unit ("2 bunches" to "1 bunch"), from the server. */
+  before_text?: string | null
+  after_text?: string | null
   container_unit?: string | null
 }
 

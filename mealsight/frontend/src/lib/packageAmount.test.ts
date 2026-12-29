@@ -77,6 +77,21 @@ describe('fullnessView', () => {
     expect(view?.color).toBe(fullnessColor(322 / 450))
   })
 
+  it('claims no size and no count for containers of different sizes: only what is left', () => {
+    const view = fullnessView({
+      ...base,
+      quantity: 3,
+      package_amount: 833.33,
+      package_unit: 'g',
+      remaining_amount: 2468.76,
+      fullness: 0.99,
+      sizes_differ: true,
+    })
+    expect(view?.text).toBe('2.5 kg left')
+    expect(view?.text).not.toContain('×')
+    expect(view?.text).not.toContain('833')
+  })
+
   it('names the containers when there is more than one', () => {
     const view = fullnessView({
       ...base,

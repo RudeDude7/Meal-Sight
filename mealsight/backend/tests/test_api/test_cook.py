@@ -129,6 +129,8 @@ async def test_cook_logs_meal_and_deducts_pantry() -> None:
         "quantity_requested": 200.0,
         "short_by": 0.0,
         "unit": "g",
+        "before_text": "500 g",
+        "after_text": "300 g",
         "used_up": False,
         "needed_exactly": None,
         "approximate": False,

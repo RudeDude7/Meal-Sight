@@ -85,6 +85,50 @@ function type(el: HTMLElement, label: string, value: string): void {
 }
 
 describe('PantryItemRow', () => {
+  it('shows what is left and no container count for containers of different sizes, and says how to fix it', () => {
+    const mixed = {
+      ...ITEM,
+      quantity: 3,
+      unit: 'bag',
+      quantity_text: null,
+      package_amount: 833.33,
+      package_unit: 'g' as const,
+      remaining_amount: 2468.76,
+      fullness: 0.99,
+      sizes_differ: true,
+    }
+    const el = mount(row(mixed))
+    expect(el.textContent).toContain('left')
+    expect(el.textContent).not.toContain('3 bag')
+    expect(el.textContent).not.toContain('×')
+    act(() => button(el, 'Edit').click())
+    expect(el.textContent).toContain('different sizes')
+    expect(el.textContent).toContain('Enter the real size')
+  })
+
+  it('sends the size again when the user types it, even if it is the same number, to clear the flag', () => {
+    const onEdit = vi.fn(() => Promise.resolve())
+    const mixed = {
+      ...ITEM,
+      quantity: 2,
+      unit: 'bag',
+      package_amount: 750,
+      package_unit: 'g' as const,
+      remaining_amount: 1500,
+      fullness: 1,
+      sizes_differ: true,
+    }
+    const el = mount(row(mixed, { onEdit }))
+    act(() => button(el, 'Edit').click())
+    type(el, `Amount for ${mixed.name}`, '700') // retyped, as a keyboard would, ending on the same number
+    type(el, `Amount for ${mixed.name}`, '750')
+    act(() => button(el, 'Save').click())
+    expect(onEdit).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({ package_amount: 750, package_amount_unit: 'g' }),
+    )
+  })
+
   it('says "quantity unknown" for a row vision could not count, instead of a blank', () => {
     const el = mount(row({ ...ITEM, quantity: null, unit: null }))
     expect(el.textContent).toContain('quantity unknown')

@@ -81,6 +81,12 @@ class PantryItem(BaseModel):
     remaining_amount: float | None = None
     # remaining as a fraction of the containers on hand (0 to 1); None when no amount is tracked.
     fullness: float | None = None
+    # True when the containers were not all one size, so the size and the container count are averages, not
+    # facts: show only what is left. See the sizes_differ column in db/schema/pantry.sql.
+    sizes_differ: bool = False
+    # How the quantity reads to a person ("1 bunch", "2 bunches", "4 3/4 tomatoes"), made by
+    # pantry.quantity_display.quantity_label so no screen needs its own plural rule. None when unknown.
+    quantity_text: str | None = None
 
 
 class PantryChangeDetail(BaseModel):
@@ -348,6 +354,9 @@ class GroceryList(BaseModel):
     plan: GroceryPlanInfo | None = None
     # Present only on the answer to updating a confirmed plan's list: what that update changed.
     reconcile: ReconcileSummary | None = None
+    # Computed when the list is read, never stored: the plan's stocked lines the pantry no longer holds. They
+    # are needed again, so a plan that still needs one makes this list stale (the Grocery page's banner).
+    stocked_released: list[str] = Field(default_factory=list)
 
 
 WasteReason = Literal["expired", "spoiled", "didn_t_like", "too_much"]

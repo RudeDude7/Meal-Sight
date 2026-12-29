@@ -326,18 +326,21 @@ async def _add_package(
     old_size = float(existing["package_amount"])
     new_containers = old_containers + containers
     # A second jar of a different size: the count follows the average size, so it stays right overall.
-    size_after = (
-        old_size
-        if abs(old_size - size) < 1e-9
-        else (old_size * old_containers + size * containers) / new_containers
-    )
+    differs = abs(old_size - size) >= 1e-9
+    size_after = old_size if not differs else (old_size * old_containers + size * containers) / new_containers
     if problem := total_problem(existing["remaining_amount"], containers * size, "amount"):
         raise PantryEditError("conflict", problem)
     remaining = snap_amount(float(existing["remaining_amount"]) + containers * size)
     await pantry_db.execute(
-        "UPDATE pantry SET quantity = ?, package_amount = ?, remaining_amount = ?, "
+        "UPDATE pantry SET quantity = ?, package_amount = ?, remaining_amount = ?, sizes_differ = ?, "
         "last_seen_date = CURRENT_TIMESTAMP WHERE id = ?",
-        (float(container_count(remaining, size_after)), size_after, remaining, existing["id"]),
+        (
+            float(container_count(remaining, size_after)),
+            size_after,
+            remaining,
+            1 if differs or existing["sizes_differ"] else None,
+            existing["id"],
+        ),
     )
 
 

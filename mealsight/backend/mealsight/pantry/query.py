@@ -18,6 +18,7 @@ from mealsight.pantry._datetime_utils import parse_sqlite_timestamp
 from mealsight.pantry.amounts import fullness
 from mealsight.pantry.expiry import days_until, estimated_expiry, resolve_timezone, today_in
 from mealsight.pantry.models import FreshnessFilter, PantryItem
+from mealsight.pantry.quantity_display import quantity_label
 
 
 def _row_to_item(row: Any, today: date, tz: ZoneInfo) -> PantryItem:
@@ -56,6 +57,9 @@ def _row_to_item(row: Any, today: date, tz: ZoneInfo) -> PantryItem:
         package_unit=row["package_unit"],
         remaining_amount=row["remaining_amount"],
         fullness=fullness(row["remaining_amount"], row["package_amount"], row["quantity"]),
+        sizes_differ=bool(row["sizes_differ"]),
+        # No container count is claimed for containers of different sizes: only what is left is known.
+        quantity_text=None if row["sizes_differ"] else quantity_label(row["quantity"], row["unit"]),
     )
 
 

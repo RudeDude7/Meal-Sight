@@ -23,6 +23,37 @@ export interface StaleList {
 }
 
 /**
+ * Whether the shared list is out of step with the plan as it works out now, whatever the browser's stored copy says.
+ * The case it exists for: a line was stocked (off the list), then its pantry row was deleted. The plan needs it again
+ * and the browser's copy of the plan never changed (it was worked out without that row too), but the server list
+ * still lacks the line. Lines the user took off (dismissed) or bought and still holds are not missing; lines the
+ * user added, kept, ticked or marked stocked are not extra. Only the server's list is read; nothing is sent.
+ */
+export function serverListDiffers(list: GroceryList, fresh: MealPlanResult): boolean {
+  if (!list.plan) return false
+  const wanted = new Set(
+    (fresh.grocery_list?.sections ?? []).flatMap((s) => s.items.map((i) => i.name)),
+  )
+  const items = list.sections.flatMap((s) => s.items)
+  const onList = new Set(items.map((i) => i.name))
+  const released = new Set(list.stocked_released ?? [])
+  const off = new Set([
+    ...(list.plan.dismissed ?? []),
+    ...(list.plan.stocked ?? []).filter((n) => !released.has(n)),
+  ])
+  for (const name of wanted) if (!onList.has(name) && !off.has(name)) return true
+  return items.some(
+    (i) =>
+      !wanted.has(i.name) &&
+      !i.manual &&
+      !i.for_kept &&
+      !i.checked &&
+      !i.stocked &&
+      !i.dropped_from_plan,
+  )
+}
+
+/**
  * Whether the pantry has moved since this list was derived from the plan. The plan this browser holds is evaluated
  * against the pantry now (every day kept as it is: locked days included, since a lock decides which days are
  * re-planned, not whether the arithmetic runs), and its shopping list is compared with the list the plan carried.
@@ -45,7 +76,8 @@ export async function findStaleList(list: GroceryList): Promise<StaleList | null
       }),
       timezone: clientTimezone(),
     })
-    return planListHash(fresh) === planListHash(stored.plan) ? null : { stored, fresh }
+    const planMoved = planListHash(fresh) !== planListHash(stored.plan)
+    return planMoved || serverListDiffers(list, fresh) ? { stored, fresh } : null
   } catch {
     return null
   }

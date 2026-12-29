@@ -63,11 +63,14 @@ function amountChanges(
   item: PantryItem,
   draft: AmountDraft,
   left: number | null,
+  restated = false,
 ): PantryEditChanges {
   const before = amountDraftFrom(item)
   const sizeBlank = draft.size.trim() === ''
   if (sizeBlank) return item.package_amount != null ? { package_amount: null } : {}
+  // Containers of different sizes hold an average: typing the size, even the same number, states what they are.
   const unchanged =
+    !restated &&
     before.size === draft.size &&
     before.unit === draft.unit &&
     leftDraftFrom(item) === (left === null ? '' : String(left))
@@ -81,6 +84,10 @@ function amountChanges(
 
 function formatQuantity(item: PantryItem): string | null {
   if (item.quantity === null) return null
+  // Containers of different sizes have no true count: only what is left (the fullness line) is shown.
+  if (item.sizes_differ) return null
+  // The server says how it reads ("1 bunch", "2 bunches"); the rest is only for a payload that lacks it.
+  if (item.quantity_text) return item.quantity_text
   // A count reads in eighths, like a recipe: cooking a quarter of a tomato leaves "4 3/4", not "4.75".
   if (isCountUnit(item.unit))
     return `${formatCount(item.quantity)}${item.unit ? ` ${item.unit}` : ''}`
@@ -124,6 +131,7 @@ export function PantryItemRow({
   const [expiryDraft, setExpiryDraft] = useState<ExpiryDraft>(() => expiryDraftFrom(item))
   const [amountDraft, setAmountDraft] = useState<AmountDraft>(() => amountDraftFrom(item))
   const [leftDraft, setLeftDraft] = useState(() => leftDraftFrom(item))
+  const [sizeTouched, setSizeTouched] = useState(false)
   // Which of g and ml the recipes can be drawn from this row in, asked once a size is being typed.
   const [fit, setFit] = useState<SizeUnitFit | null>(null)
   const sizing = editing && amountDraft.size.trim() !== ''
@@ -170,6 +178,7 @@ export function PantryItemRow({
     setExpiryDraft(expiryDraftFrom(item))
     setAmountDraft(amountDraftFrom(item))
     setLeftDraft(leftDraftFrom(item))
+    setSizeTouched(false)
     setEditError(null)
     setEditing(true)
   }
@@ -204,7 +213,10 @@ export function PantryItemRow({
       setEditError('What is left must be more than 0. Remove the item if it is all gone.')
       return
     }
-    Object.assign(changes, amountChanges(item, amountDraft, left))
+    Object.assign(
+      changes,
+      amountChanges(item, amountDraft, left, sizeTouched && !!item.sizes_differ),
+    )
 
     if (Object.keys(changes).length === 0) {
       setEditing(false)
@@ -350,7 +362,10 @@ export function PantryItemRow({
           <div className="flex flex-wrap items-end gap-3">
             <AmountFields
               draft={amountDraft}
-              onChange={setAmountDraft}
+              onChange={(next) => {
+                setAmountDraft(next)
+                setSizeTouched(true)
+              }}
               disabled={saving}
               label={label}
               heading="Amount in each"
@@ -372,6 +387,12 @@ export function PantryItemRow({
               </label>
             )}
           </div>
+          {item.sizes_differ && (
+            <p className="text-label text-ink-600">
+              These containers were different sizes, so the size shown is an average. Enter the real
+              size to replace it.
+            </p>
+          )}
           {sizeWarning && (
             <p role="status" className="text-label text-ink-600">
               {sizeWarning}
@@ -464,7 +485,7 @@ export function PantryItemRow({
         <div className="flex flex-wrap items-center gap-2">
           {quantityText !== null ? (
             <span className="font-mono text-body-lg tabular-nums text-ink-900">{quantityText}</span>
-          ) : (
+          ) : item.sizes_differ ? null : (
             <span className="font-mono text-label text-steel-400">quantity unknown</span>
           )}
 

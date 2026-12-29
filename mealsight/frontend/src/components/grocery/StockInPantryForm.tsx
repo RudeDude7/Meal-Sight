@@ -70,7 +70,8 @@ export function StockInPantryForm({ item, pantry, onSubmit, onCancel }: StockInP
           <p className="text-label text-ink-600" data-testid="stock-existing">
             Your pantry has{' '}
             {pantry.quantity !== null
-              ? `${pantry.quantity}${pantry.unit ? ` ${pantry.unit}` : ''}`
+              ? (pantry.quantity_text ??
+                `${pantry.quantity}${pantry.unit ? ` ${pantry.unit}` : ''}`)
               : 'some (quantity unknown)'}{' '}
             of {item.name}.
           </p>

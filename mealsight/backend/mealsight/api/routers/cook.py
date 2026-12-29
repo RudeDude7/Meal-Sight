@@ -89,6 +89,7 @@ from mealsight.pantry.deduction import (
 )
 from mealsight.pantry.deduction import scale_factor as servings_scale
 from mealsight.pantry.limits import MAX_SERVINGS_MADE
+from mealsight.pantry.quantity_display import quantity_label
 from mealsight.pantry.unit_compat import units_comparable
 from mealsight.utils.logging import get_logger
 
@@ -365,7 +366,10 @@ async def _apply_deduction(
                             "quantity_requested": detail.get("amount_requested", taken),
                             "short_by": round(detail.get("discrepancy", 0.0), 2),
                             "unit": detail["amount_unit"],
-                            "containers_left": detail.get("quantity_remaining"),
+                            # No count for containers of different sizes: only what is left is known.
+                            "containers_left": None
+                            if pantry_by_name.get(detail_key, {}).get("sizes_differ")
+                            else detail.get("quantity_remaining"),
                             "approximate": detail_key in plan.approximate,
                             "container_unit": pantry_by_name.get(detail_key, {}).get("unit"),
                         }
@@ -388,6 +392,13 @@ async def _apply_deduction(
                         "quantity_requested": detail.get("quantity_requested", quantity_removed),
                         "short_by": detail.get("discrepancy", 0.0),
                         "unit": pantry_unit_by_name.get(canonical(detail.get("name") or "")),
+                        # How the row's amounts read beside its unit ("2 bunches" to "1 bunch").
+                        "before_text": quantity_label(
+                            before, pantry_unit_by_name.get(canonical(detail.get("name") or ""))
+                        ),
+                        "after_text": quantity_label(
+                            quantity_remaining, pantry_unit_by_name.get(canonical(detail.get("name") or ""))
+                        ),
                         # The row was used up (nothing left, or under the floor for a countable item).
                         "used_up": bool(detail.get("deleted")),
                         # Set when the recipe wanted part of something that is not divided (half an egg): the

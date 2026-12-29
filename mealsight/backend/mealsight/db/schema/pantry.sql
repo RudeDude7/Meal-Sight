@@ -43,6 +43,14 @@ CREATE TABLE IF NOT EXISTS pantry (
     package_amount REAL,
     package_unit TEXT,
     remaining_amount REAL,
+    -- 1 when the containers on this row were NOT all the same size (a 500 g bag added beside a 1 kg one): package_amount
+    -- is then an average and quantity a count worked out from it, neither of which names a real container, so the
+    -- page shows only what is left. NULL or 0 means the sizes do not differ. Set when a container of a different
+    -- size is added (pantry.capture._add_package); cleared when the user states a size (edit or Replace) or the
+    -- row stops being tracked or is used up. MIGRATION NOTE: a row built from mixed sizes BEFORE this column existed
+    -- reads as "sizes do not differ" and cannot be told apart from a true one; that is accepted (every real row at
+    -- the time held one container).
+    sizes_differ INTEGER,
     -- The name exactly as the user typed it, shown instead of `name` when set. `name` is the MATCH KEY (the
     -- normalised, canonical form every lookup uses: "Sweet Potatoes" is stored as "sweet potato"). NULL means the
     -- typed name is the key itself, or the row came from a photo.

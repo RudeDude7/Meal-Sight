@@ -49,7 +49,9 @@ function describeEdit(result: PantryEditResult): string | null {
   const { previous_name: previous, name, typed_name: typed, item } = result
   if (result.action === 'merged') {
     const amount =
-      item.quantity === null ? '' : `, now ${item.quantity}${item.unit ? ` ${item.unit}` : ''}`
+      item.quantity === null
+        ? ''
+        : `, now ${item.quantity_text ?? `${item.quantity}${item.unit ? ` ${item.unit}` : ''}`}`
     return `“${previous}” was merged into the existing “${name}”${amount}. Its category and shelf life follow “${name}”.`
   }
   if (previous !== name) {

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from mealsight.db.connection import Database
 from mealsight.pantry.capture import ConfirmItem
-from mealsight.pantry.grocery import GroceryList, save_plan_grocery_list
+from mealsight.pantry.grocery import GroceryList, get_grocery_list, save_plan_grocery_list
 from mealsight.pantry.grocery_edit import add_grocery_item
 from mealsight.pantry.grocery_suggest import mark_lines_bought, stock_grocery_items
 from mealsight.pantry.models import GroceryListItem, GroceryListSection, GroceryPlanInfo, GroceryQuantity
@@ -136,3 +136,14 @@ async def _stocked_plan_again(db: Database) -> None:
     await stock_grocery_items(
         first.id, [ConfirmItem(name="leek", grocery_line="sour cream", quantity=1, category="auto")], db, _SYN
     )
+
+
+async def test_a_list_read_names_the_stocked_lines_the_pantry_no_longer_holds(pantry_db: Database) -> None:
+    await _stocked_plan(pantry_db, ConfirmItem(name="sour cream", quantity=1, unit="tub", category="auto"))
+    held = await get_grocery_list(pantry_db=pantry_db)
+    assert held is not None and held.stocked_released == []
+
+    await _delete_row(pantry_db, "sour cream")
+    gone = await get_grocery_list(pantry_db=pantry_db)
+    assert gone is not None and gone.stocked_released == ["sour cream"]
+    assert gone.plan is not None and gone.plan.stocked == ["sour cream"]  # reading never rewrites the plan

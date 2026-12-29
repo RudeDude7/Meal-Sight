@@ -13,6 +13,7 @@ from mealsight.agent.nodes.match_rank import match_rank
 from mealsight.agent.nodes.search_recipes import search_recipes
 from mealsight.agent.request_audit import request_notes
 from mealsight.agent.state import MealSightState
+from tests.corpus import requires_seeded_corpus
 from tests.test_agent.test_nodes import _recipe, _unified
 
 FAJITAS = _recipe("fajitas", name="Chickpea Fajitas", cuisine="Mexican", cook_time_minutes=22)
@@ -191,6 +192,7 @@ def _audit_state(status: str, asked: str, filters: list[str], **extra: Any) -> M
     }  # type: ignore[typeddict-item]
 
 
+@requires_seeded_corpus
 async def test_the_about_your_request_block_names_the_cuisine_and_how_thin_the_pool_is() -> None:
     notes = await request_notes(_audit_state("uncookable", "Mexican", ["vegetarian", "nut_free"]))
     assert notes[0] == (
@@ -200,6 +202,7 @@ async def test_the_about_your_request_block_names_the_cuisine_and_how_thin_the_p
     )
 
 
+@requires_seeded_corpus
 async def test_a_cuisine_that_exists_but_none_fits_reads_differently_from_one_the_collection_lacks() -> None:
     exists = await request_notes(_audit_state("empty", "Jamaican", ["vegetarian", "nut_free"]))
     lacks = await request_notes(_audit_state("empty", "Peruvian", ["vegetarian", "nut_free"]))

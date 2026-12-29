@@ -6,6 +6,7 @@ from __future__ import annotations
 from typing import Any
 
 from mealsight.db.connection import Database
+from tests.corpus import requires_seeded_corpus
 from tests.test_api.test_app import running_client
 from tests.test_api.test_cook_quantities import RECIPE, RealRemovalManager, pantry  # noqa: F401
 
@@ -111,6 +112,7 @@ async def test_a_tin_that_states_its_weight_comes_off_a_row_tracked_in_grams(
     assert draw["containers_left"] == 2.0  # half the servings, but a tin is opened whole
 
 
+@requires_seeded_corpus
 async def test_the_sizes_needed_endpoint_lists_the_rows_a_size_would_help_most_used_first() -> None:
     from mealsight.agent.mcp_client import ToolCallResult
     from tests.test_api.test_app import FakeManager

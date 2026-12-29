@@ -7,7 +7,9 @@ output for the demo photos plus two hand-written parts (staples, kitchen_basics)
 Procedure (the one adopted after the Phase 8.5 data loss):
   1. refuses to run while uvicorn or any mealsight MCP subprocess is alive
      (a live process can flush stale WAL state over the file),
-  2. copies data/pantry.db to data/backups/ and checks the MD5 of the copy,
+  2. backs data/pantry.db up to data/backups/ with SQLite's backup API (the file runs in WAL mode, so a plain
+     file copy would silently leave out whatever is still in the -wal file) and checks that every table of the
+     copy holds the same rows as the original,
   3. empties the pantry table, runs a WAL checkpoint (TRUNCATE) so no stale
      -wal/-shm content survives, then loads the fixture through the real
      update_pantry merge,
@@ -32,8 +34,7 @@ Run from the backend directory:
 from __future__ import annotations
 
 import asyncio
-import hashlib
-import shutil
+import sqlite3
 import subprocess
 import sys
 from datetime import datetime
@@ -44,8 +45,34 @@ FIXTURE = REPO_ROOT / "test_data" / "demo_pantry.json"
 BACKUP_DIR = REPO_ROOT / "data" / "backups"
 
 
-def _md5(path: Path) -> str:
-    return hashlib.md5(path.read_bytes()).hexdigest()  # noqa: S324 - integrity check, not security
+def _table_rows(path: Path) -> dict[str, list[tuple[object, ...]]]:
+    connection = sqlite3.connect(f"file:{path}?mode=ro", uri=True)
+    try:
+        names = [
+            row[0]
+            for row in connection.execute(
+                "SELECT name FROM sqlite_master "
+                "WHERE type = 'table' AND name NOT LIKE 'sqlite_%' ORDER BY name"
+            )
+        ]
+        return {
+            name: connection.execute(f"SELECT * FROM {name} ORDER BY 1").fetchall()  # noqa: S608
+            for name in names
+        }
+    finally:
+        connection.close()
+
+
+def _backup(source: Path, target: Path) -> bool:
+    """Backs `source` up to `target` through SQLite (reads the -wal too) and checks the copy row for row."""
+    original = sqlite3.connect(f"file:{source}?mode=ro", uri=True)
+    copy = sqlite3.connect(target)
+    try:
+        original.backup(copy)
+    finally:
+        copy.close()
+        original.close()
+    return _table_rows(source) == _table_rows(target)
 
 
 def _live_processes() -> list[str]:
@@ -79,9 +106,8 @@ async def _reset() -> int:
     if db_path.exists():
         BACKUP_DIR.mkdir(parents=True, exist_ok=True)
         backup = BACKUP_DIR / f"pantry.pre_reset_{datetime.now():%Y%m%d_%H%M%S}.db"
-        shutil.copy2(db_path, backup)
-        if _md5(db_path) != _md5(backup):
-            print("Backup checksum mismatch; aborting without changes.")
+        if not _backup(db_path, backup):
+            print("The backup does not hold the same rows as the pantry; aborting without changes.")
             return 1
         print(f"Backed up to {backup}")
 

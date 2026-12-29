@@ -19,6 +19,7 @@ from mealsight.pantry.deduction import is_indivisible
 from mealsight.pantry.grocery import create_grocery_list
 from mealsight.pantry.models import MissingIngredientInput, RecipeMissingIngredients
 from mealsight.recipe_engine.search import get_recipe
+from tests.corpus import requires_seeded_corpus
 
 
 class _Manager:
@@ -123,6 +124,7 @@ async def test_a_line_with_no_amount_stays_without_one() -> None:
     assert await _quantities(_recipe(("Salt", None, None)), 1, "Salt") == {"Salt": None}
 
 
+@requires_seeded_corpus
 @pytest.mark.parametrize("servings", [1, 2, 3, 5])
 async def test_the_list_and_the_cook_agree_line_by_line_across_the_corpus(servings: int) -> None:
     """Every quantified line of a sample of real recipes, indivisible or not: what the list asks for for ONE

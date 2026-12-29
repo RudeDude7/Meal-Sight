@@ -29,6 +29,7 @@ from mealsight.agent.mcp_client import (
     raise_if_unavailable,
     record_failures,
 )
+from tests.corpus import requires_seeded_corpus
 
 
 def _kill(server: ServerName) -> int:
@@ -48,6 +49,7 @@ async def _settle() -> None:
     await asyncio.sleep(0.5)
 
 
+@requires_seeded_corpus
 async def test_a_killed_server_is_respawned_once_and_the_call_succeeds() -> None:
     async with MCPClientManager() as manager:
         old_pid = _kill("recipe_engine")

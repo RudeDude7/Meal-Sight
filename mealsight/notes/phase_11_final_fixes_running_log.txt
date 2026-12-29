@@ -12,7 +12,7 @@ copies: section 3 (numbers), section 4 (open items: strike or delete what is don
 section 5 (what the recorded evaluation scores describe). Keep entries short; if one
 needs a page, give it its own notes file and leave a pointer here.
 
-Last updated: 2026-12-27 (entries 1-114). Sections 1, 3, 4, 5 and 6 were rewritten on that date: they had not been kept in
+Last updated: 2026-12-27 (entries 1-115). Sections 1, 3, 4, 5 and 6 were rewritten on that date: they had not been kept in
 place since 2026-12-14 and described a system that no longer exists.
 
 
@@ -2097,6 +2097,30 @@ place since 2026-12-14 and described a system that no longer exists.
    consequences) added.
  - Checks: backend 3,244 passed, frontend 623 passed, npm run check, ruff, mypy --strict clean. Still owed: eval run and baseline re-record, KNOWN_ISSUES #21
    (provenance dynamic lookup), named-dish matching.
+
+115. GROCERY TESTER PASS; TEST ISOLATION; BACKUP AUDIT; HARNESS GUARD (2026-12-29; uncommitted)
+ - Grocery tester pass (temp DBs). Fixed: the stale banner blamed the pantry when only the shared list was out of step (a plan edit not yet sent); StaleList now
+   carries cause 'pantry' | 'list' and the banner words each. REPORTED, not fixed (they touch stored list state): more than one 'active' row (confirms #17: each
+   recommendation with no plan adds one, old ones stay active until a plan retires them); 'recommendation' rows never pruned (real DB has 5); a partial purchase
+   takes the whole line off and a later bigger need never returns; a dismissed line stays dismissed even if the plan needs it again, and "Remove ticked" dismisses
+   bought lines never stocked; removing a kept line dismisses it for the plan; a double stock on a no-plan list errors instead of skipping; recommendation lines carry
+   no amounts (grocery_feed quantity None). Verified correct: reconcile (changed/replaced/twice), hand lines through every operation, prune at 0/9/10/11/25, capture.
+ - TEST ISOLATION. Nothing redirected the global databases, so a test or probe that omitted pantry_db= used data/. An autouse fixture in tests/conftest.py now gives every
+   test its own pantry/recipes/user_intelligence in a temp dir (settings, environment for MCP subprocesses, process-wide connections), schemas initialised. A test asking
+   with requires_seeded_corpus gets a private COPY of the corpus (SQLite backup API). tests/test_isolation.py plants a write to the default path (lands in tmp) and
+   checks the subprocess environment. Before: 15 tests opened a live DB in-process, 10 changed live files at byte level (9 start real MCP servers), zero row changes.
+   With the fixture 52 failed: 43 only needed tables (synonym/shelf-life schema), 9 needed real data (cuisine_honoured x2, mcp_failures killed-server, plan_list_agrees x4,
+   cook_size_prompt sizes-needed, section_coverage); the 9 are now marked, section_coverage loads shelf_life.json into its own pantry. Full run: 9 real files'
+   mtime_ns and size unchanged (-wal/-shm included). 3,257 passed.
+ - WAL TRAP. These DBs are WAL-mode: a file copy of the .db alone loses what is in the -wal (data/recipes.db main file is dated Dec 12; the reparse lives in its -wal).
+   Backup audit: recipes.pre_parse_fix_20261228 differs from live by exactly the 19 reparsed lines (good); recipes.pre_retag_reparse_20261227 good; pantry.pre_sizes_differ
+   good; the 21 pantry.pre_reset_* were made by shutil.copy2 + MD5 of the main file only and cannot be remade (sources reset): 11 gap ~0, 9 gap 2-33 min suspect, 2 over an
+   hour (20261106_160931, 20261228_102455) most suspect, 1 undated. scripts/reset_demo_pantry.py now backs up with the backup API and compares every table's rows.
+ - Harness guard: scripts/harness_guard.py refuses (exit 3) when the three DB env vars are unset or resolve under data/ (symlinks followed, settings checked), then blocks any
+   sqlite3/aiosqlite open of data/; scratch_copies() makes backup-API copies. 8 tests. My one-off scripts are not retrofitted yet.
+ - Synonyms (report only): the 43 pass with an empty synonym map; none tests synonym behaviour (41 call resolve_canonical as identity, 2 never, 1 would differ). Proposal: a
+   small explicit synonym fixture and a few stock/merge tests.
+ - Still owed: eval run and baseline re-record, KNOWN_ISSUES #21, finding decisions 5 and 6 above, named-dish matching.
 
 ---------------------------------------------------------------------
 5. WHAT THE RECORDED EVALUATION SCORES DESCRIBE

@@ -12,10 +12,11 @@ distinct, real recipe-corpus ingredients resolve to a section other than
 edit) drops that below 90%, this test fails loudly instead of a real
 grocery list quietly filling up with OTHER again.
 
-Deliberately checks the real, already-seeded recipes.db and pantry.db —
-the same reasoning test_seed/test_nutrition_coverage.py already uses for
-checking real data rather than a synthetic fixture. Skips cleanly on a
-machine where recipes.db hasn't been seeded yet.
+Deliberately checks the real, already-seeded recipe corpus (a private copy of it, which is what
+`requires_seeded_corpus` gives a test) and the shipped shelf_life.json, loaded here explicitly into the
+test's own pantry database rather than reached for in the real one — the same reasoning
+test_seed/test_nutrition_coverage.py already uses for checking real data rather than a synthetic
+fixture. Skips cleanly on a machine where recipes.db hasn't been seeded yet.
 """
 
 from __future__ import annotations
@@ -27,6 +28,7 @@ from mealsight.matching.normalize import normalize_ingredient
 from mealsight.matching.synonyms import load_synonym_map, resolve_canonical
 from mealsight.pantry.category import resolve_category
 from mealsight.pantry.shelf_life import load_shelf_life_map
+from mealsight.seed.load_shelf_life import load_shelf_life
 from tests.corpus import requires_seeded_corpus
 
 MIN_SECTION_COVERAGE_PCT = 90.0
@@ -39,6 +41,7 @@ async def test_recipe_corpus_section_coverage_stays_above_90_percent() -> None:
     pantry_db = get_pantry_db()
     try:
         synonym_map = await load_synonym_map(recipe_db)
+        await load_shelf_life(pantry_db)  # the shipped shelf_life.json, loaded into this test's own pantry
         shelf_life_map = await load_shelf_life_map(pantry_db)
 
         rows = await recipe_db.fetch_all("SELECT ingredients FROM recipes")

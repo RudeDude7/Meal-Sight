@@ -265,7 +265,10 @@ async def remove_grocery_items(
         gone_names = {i.name for i in gone}
         plan = current.plan
         if plan is not None:
-            generated = [i.name for i in gone if not i.manual]
+            # A dismissal says "the PLAN may not put this back". A line the user typed is theirs, and a line a
+            # kept recommendation put there answers that recommendation, not the plan: removing either says
+            # nothing about whether the plan needs the ingredient, so neither is written to `dismissed`.
+            generated = [i.name for i in gone if not i.manual and not i.for_kept]
             plan = plan.model_copy(update={"dismissed": [*dict.fromkeys([*plan.dismissed, *generated])]})
         saved = await _write(db, current, [i for i in items if i.name not in gone_names], plan)
         # Removing a line is saying "not now" to the pantry panel for it, so it is not offered straight back.

@@ -282,7 +282,7 @@ async def _calculate_nutrition(
     return None
 
 
-async def match_rank(state: MealSightState, runtime: Runtime[AgentContext]) -> dict[str, Any]:
+async def _rank_pool(state: MealSightState, runtime: Runtime[AgentContext]) -> dict[str, Any]:
     logger.info("node_started", node=NODE_NAME)
 
     if state.get("terminal"):
@@ -534,3 +534,28 @@ async def match_rank(state: MealSightState, runtime: Runtime[AgentContext]) -> d
         logger.error("match_rank_unexpected_failure", exc_info=True)
         messages.append(f"[{NODE_NAME}] Ranking failed unexpectedly.")
         return {"matched_recipes": [], "stream_messages": messages}
+
+
+async def match_rank(state: MealSightState, runtime: Runtime[AgentContext]) -> dict[str, Any]:
+    """Ranks the candidates. When search_recipes kept a cuisine the user named although nothing in it is
+    cookable, it also set aside the best cookable dish of any cuisine (`alternative_candidates`). That pool is
+    ranked here with the very same scoring and its winner is `escape_alternative`: the one line offered beside
+    the closest-match result."""
+    update = await _rank_pool(state, runtime)
+    pool = state.get("alternative_candidates")
+    if not pool or not update.get("matched_recipes"):
+        return update
+    try:
+        ranked = await _rank_pool({**state, "recipe_candidates": pool, "alternative_candidates": []}, runtime)
+        best = next((r for r in ranked.get("matched_recipes") or [] if r.get("can_cook")), None)
+        if best is not None:
+            update["escape_alternative"] = {
+                "recipe_id": str(best.get("recipe_id")),
+                "name": best.get("name"),
+                "cuisine": best.get("cuisine"),
+                "cook_time_minutes": best.get("cook_time_minutes"),
+                "match_score": best.get("match_score"),
+            }
+    except Exception:
+        logger.error("escape_alternative_failed", exc_info=True)
+    return update

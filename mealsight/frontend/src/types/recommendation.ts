@@ -161,6 +161,17 @@ export interface RecommendationResult {
   service_notices?: string[]
   /** What the user asked for that did not get through as asked, one sentence each (request_audit.py). */
   request_notes?: string[]
+  /**
+   * Only when the cuisine the user named was kept although nothing of it is cookable: the best dish of any cuisine
+   * they can cook now, offered as one dismissible line beside the closest-match result, never as the result.
+   */
+  escape_alternative?: {
+    recipe_id: string
+    name: string
+    cuisine?: string | null
+    cook_time_minutes?: number | null
+    match_score?: number | null
+  }
   /** Set when nothing the user sent could be used: the reason, in place of any recommendation. */
   refusal?: string
   pantry_update?: PantryUpdateSummary | null

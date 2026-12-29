@@ -21,6 +21,7 @@ from mealsight.db.connection import get_recipe_db
 from mealsight.matching.diet import ingredient_violations
 from mealsight.matching.normalize import normalize_ingredient
 from mealsight.pantry.expiring import usable_pantry_names
+from mealsight.recipe_engine.search import search_recipes
 from mealsight.utils.logging import get_logger
 
 logger = get_logger("mealsight.agent.request_audit")
@@ -58,6 +59,10 @@ _TASTE_WORDS: dict[str, tuple[frozenset[str], frozenset[str]]] = {
         frozenset(),
     ),
 }
+
+
+# A cuisine pool this small or smaller is called thin on the page.
+THIN_POOL = 3
 
 
 def _tokens(text: str, ignore: frozenset[str] = frozenset()) -> list[str]:
@@ -152,6 +157,41 @@ def _mood_notes(mood: str, chosen: dict[str, Any]) -> list[str]:
     return notes
 
 
+async def _cuisine_notes(state: MealSightState) -> list[str]:
+    """What became of a cuisine the user named, when it was not simply honoured with a dish they can cook: the
+    closest recipe of it with a buy list (nothing of it is cookable), or a different cuisine because none fits
+    their restrictions. Says how thin the pool is, counted against the whole collection."""
+    outcome = state.get("cuisine_outcome") or {}
+    status, asked = outcome.get("status"), outcome.get("asked")
+    if status not in ("uncookable", "empty") or not asked:
+        return []
+    filters = list(outcome.get("dietary_filters") or [])
+    db = get_recipe_db()
+    corpus = (await search_recipes(db, [], None, None, None, 1, [])).total_matched
+    fits = (await search_recipes(db, filters, None, str(asked), None, 1, [])).total_matched
+    anywhere = (
+        fits if not filters else (await search_recipes(db, [], None, str(asked), None, 1, [])).total_matched
+    )
+    rules = "your dietary profile" if filters else "your request"
+    if status == "empty":
+        if anywhere == 0:
+            return [
+                f"You asked for {asked} cuisine, but the collection has no {asked} recipes, so this is the "
+                "best dish you can cook now instead."
+            ]
+        return [
+            f"You asked for {asked} cuisine. {anywhere} of {corpus} recipes are {asked}, but none fits "
+            f"{rules}, so this is the best dish you can cook now instead."
+        ]
+    verb = "is" if fits == 1 else "are"
+    fit = f" and fit{'s' if fits == 1 else ''} {rules}" if filters else ""
+    pool = f"{'Only ' if fits <= THIN_POOL else ''}{fits} of {corpus} recipes {verb} {asked}{fit}."
+    return [
+        f"You asked for {asked} cuisine. Nothing {asked} that fits {rules} can be cooked from your pantry, "
+        f"so this is the closest {asked} recipe, with what you would need to buy. {pool}"
+    ]
+
+
 async def request_notes(state: MealSightState) -> list[str]:
     """One sentence per thing the user asked for that did not get through as asked. Empty when everything
     was honoured. Never raises: a failure here must not cost the user their recommendation."""
@@ -172,6 +212,18 @@ async def request_notes(state: MealSightState) -> list[str]:
                 f"{conflict.field.replace('_', ' ')}: you said {conflict.audio_value!r} out loud but typed "
                 f"{conflict.text_value!r}; went with {conflict.chosen_value!r}."
             )
+    try:
+        notes[:0] = await _cuisine_notes(state)  # the cuisine is the request that matters most: it goes first
+    except Exception:
+        logger.error("cuisine_note_failed", exc_info=True)
+    stretched = state.get("cook_time_relaxed_to")
+    stated = unified.stated_max_cook_time_minutes
+    if stretched and stated and not (state.get("top_recommendation") or {}).get("available"):
+        # The cookable result says this in its own reasoning; a closest-match result has none: said here.
+        notes.append(
+            f"You asked for {stated} minutes or less; nothing fit, so the limit was raised to "
+            f"{stretched} minutes."
+        )
     chosen = _chosen_entry(state)
     if chosen is None:
         return notes

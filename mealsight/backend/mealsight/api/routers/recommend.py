@@ -79,6 +79,7 @@ _RESULT_FIELDS = (
     "pantry_update",
     "service_notices",
     "request_notes",
+    "escape_alternative",
 )
 
 

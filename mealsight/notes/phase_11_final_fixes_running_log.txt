@@ -12,7 +12,7 @@ copies: section 3 (numbers), section 4 (open items: strike or delete what is don
 section 5 (what the recorded evaluation scores describe). Keep entries short; if one
 needs a page, give it its own notes file and leave a pointer here.
 
-Last updated: 2026-12-27 (entries 1-105). Sections 1, 3, 4, 5 and 6 were rewritten on that date: they had not been kept in
+Last updated: 2026-12-27 (entries 1-106). Sections 1, 3, 4, 5 and 6 were rewritten on that date: they had not been kept in
 place since 2026-12-14 and described a system that no longer exists.
 
 
@@ -1885,6 +1885,36 @@ place since 2026-12-14 and described a system that no longer exists.
  - Backend 3,076 passed, frontend 547; ruff, format, mypy --strict clean. Real backend on 8000 restarted (new endpoint; real pantry lists the
    same 45; not written to). One backend test run stalled for minutes under load and passed alone and in the full suite; not reproduced.
    Old hung pytest processes from earlier sessions are still running (not mine, left alone). Eval run and baseline re-record still owed.
+
+106. A NAMED CUISINE IS HONOURED, NOT DROPPED (2026-12-28; uncommitted)
+ - TRIGGER: "I want something mexican" on the user's profile (vegetarian, nut-free, tofu, dislikes cilantro) returned Polskie Nalesniki.
+   Diagnosis: the profile left ONE Mexican recipe (Chickpea Fajitas, 1 of 5; 1 of 250 with the restrictions); not cookable from the pantry
+   (six items missing, cilantro among them and also disliked); the viability check in search_recipes then dropped the cuisine and ranked 20
+   non-Mexican candidates. Mexican's profile score (0.7 x weight 0.15) cannot outweigh ingredient match (weight 0.6), and Fajitas was not even in
+   the 20. The cuisine miss was stated only in the reasoning panel; request_audit excluded cuisine because reason.py covers it.
+ - RULE (user): an explicitly requested CATEGORICAL constraint (a cuisine) is answered or honestly refused, never quietly swapped. Numeric limits
+   still stretch with disclosure. Meal type (the system's own clock guess) is still dropped at all three points. The cuisine comes only from the
+   typed or spoken request; profile favourite_cuisines only seed a ranking score.
+ - search_recipes: path B (results exist, none cookable) no longer takes the cuisine step: the widest pool of that cuisine goes on to the
+   no-cookable path (closest recipe, missing items, shopping list, what-if) and the best cookable dish of any cuisine is set aside as
+   alternative_candidates. Path A (cuisine pool empty under the restrictions and time) still drops it, with its own wording ("No X recipe fits your
+   dietary restrictions, so there is nothing to honour"). _any_viable's first call now passes the full restriction list (was a bug). State:
+   cuisine_outcome {asked, status met|uncookable|empty, dietary_filters}, alternative_candidates, escape_alternative.
+ - match_rank ranks the alternative pool with the same scoring and returns the best cookable one as escape_alternative. Page: one dismissible line
+   under the result ("Polskie Nalesniki is ready to cook now, if you'd rather eat than shop." + See it + Dismiss), not a second card.
+ - request_audit: the cuisine line comes first in "About your request": uncookable ("... closest Mexican recipe, with what you would need to buy.
+   Only 1 of 250 recipes is Mexican and fits your dietary profile."), empty with recipes ("8 of 250 recipes are Jamaican, but none fits your
+   dietary profile...") and empty with none in the collection ("no Peruvian recipes"). A stretched stated time limit is now also said there when
+   the result is a closest match ("raised to 22 minutes"). Counts come from the recipe DB at audit time (no extra search calls in the node).
+   The thinness note appears only for uncookable/empty, not for a cookable thin cuisine (would add calls to every cuisine request).
+ - BROWSER (scratch): Mexican -> Chickpea Fajitas, "no cookable match", six-item list, escape line below, Dismiss works and survives reload;
+   Jamaican/Peruvian read differently and return a cookable dish; "mexican in 15 minutes" stretched 15 -> 22 with the disclosure.
+   Side effects noted: the buy list contains the disliked cilantro (existing closest-match behaviour); the no-cookable explanation still ends
+   "or relax your cuisine preference". One existing test asserted the old drop and was rewritten to the new contract.
+ - Meal planner untouched. Match hash 315eaab29be2 unchanged, nutrition identical. Backend 3,090 passed, frontend 550; ruff, format, mypy
+   --strict clean. Real backend on 8000 restarted with the change. Eval run and baseline re-record still owed.
+ - NEXT (logged, not started): a NAMED DISH (wanted_foods) is not a search filter (audit-only; the model chooses among the 20 pantry-overlap
+   candidates). Doing it needs name matching fixed first: "every word must match" is why "classic cheesecake" misses New York Cheesecake.
 
 ---------------------------------------------------------------------
 5. WHAT THE RECORDED EVALUATION SCORES DESCRIBE

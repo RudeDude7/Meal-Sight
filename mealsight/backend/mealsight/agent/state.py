@@ -81,6 +81,13 @@ class MealSightState(TypedDict):
     # reason checks this to produce an explanation instead of inventing
     # a recommendation.
     total_matched: NotRequired[int]
+    # What became of a cuisine the user named: {asked, status: met | uncookable | empty, dietary_filters}.
+    # Set by search_recipes, absent when no cuisine was asked for. request_audit words it for the page.
+    cuisine_outcome: NotRequired[dict[str, Any]]
+    # With status uncookable: the candidates of the search WITHOUT the cuisine, which match_rank ranks to find
+    # the best cookable alternative (escape_alternative): the one line offered under a closest-Mexican result.
+    alternative_candidates: NotRequired[list[dict[str, Any]]]
+    escape_alternative: NotRequired[dict[str, Any]]
     search_exhausted: NotRequired[bool]
 
     # --- recommendation: what the graph is actually building toward ---

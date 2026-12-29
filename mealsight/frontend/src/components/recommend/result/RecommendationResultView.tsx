@@ -1,3 +1,4 @@
+import { EscapeHatchLine } from '@/components/recommend/result/EscapeHatchLine'
 import { CookableResult } from '@/components/recommend/result/CookableResult'
 import { NoCookableResult } from '@/components/recommend/result/NoCookableResult'
 import type { CookResponse } from '@/types/cook'
@@ -39,5 +40,15 @@ export function RecommendationResultView({
       />
     )
   }
-  return <NoCookableResult result={result} pantrySnapshotNote={pantrySnapshotNote} />
+  return (
+    <>
+      <NoCookableResult result={result} pantrySnapshotNote={pantrySnapshotNote} />
+      {result.escape_alternative && (
+        <EscapeHatchLine
+          alternative={result.escape_alternative}
+          servings={result.unified_request?.servings}
+        />
+      )}
+    </>
+  )
 }

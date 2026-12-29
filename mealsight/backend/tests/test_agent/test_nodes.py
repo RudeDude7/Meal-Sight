@@ -2365,10 +2365,10 @@ async def test_match_rank_returns_nothing_when_every_candidate_is_avoided() -> N
     assert result["matched_recipes"] == []
 
 
-async def test_search_relaxes_cuisine_when_nothing_cookable_not_only_when_empty() -> None:
-    """A non-empty result set nothing in the pantry can make must trigger
-    relaxation of the soft preference (cuisine), while the dietary filter
-    and the user's stated cook time stay in force."""
+async def test_search_keeps_a_named_cuisine_when_nothing_in_it_is_cookable() -> None:
+    """A cuisine the user NAMED is not dropped because nothing in it is cookable: the closest recipe of it
+    goes on (through the no-cookable path), the best cookable dish of any cuisine is set aside for the escape
+    hatch, and the dietary filter and the stated cook time stay in force. (It used to be dropped here.)"""
     italian = {
         "results": [{"id": "r_it", "name": "Pasta", "cuisine": "Italian", "cook_time_minutes": 20}],
         "total_matched": 1,
@@ -2407,8 +2407,11 @@ async def test_search_relaxes_cuisine_when_nothing_cookable_not_only_when_empty(
     assert searches[0]["cuisine"] == "Italian"
     assert searches[1]["cuisine"] is None
     assert all(s["dietary_filters"] == ["vegetarian"] and s["max_cook_time"] == 20 for s in searches)
-    assert [r["id"] for r in result["recipe_candidates"]] == ["r_ok"]
-    assert any("beyond Italian" in m for m in result["stream_messages"])
+    assert [r["id"] for r in result["recipe_candidates"]] == ["r_it"]
+    assert [r["id"] for r in result["alternative_candidates"]] == ["r_ok"]
+    assert result["cuisine_outcome"]["status"] == "uncookable"
+    assert any("keeping Italian" in m for m in result["stream_messages"])
+    assert not any("beyond Italian" in m or "dropping the Italian" in m for m in result["stream_messages"])
 
 
 async def test_profile_default_cook_time_is_not_sent_to_search_as_a_filter() -> None:

@@ -25,9 +25,17 @@ language messages so the user sees exactly what changed and why:
     1. drop the inferred meal_type (the SYSTEM's own guess from the
        clock — the least-informed constraint in play)
     2. raise the cook-time ceiling (see COOK_TIME_RELAXATION_FACTOR)
-    3. drop cuisine (a THING THE USER ACTUALLY ASKED FOR — relaxed only
-       once every constraint the system itself introduced is already
-       gone)
+    3. drop cuisine, but ONLY when nothing exists to honour: no recipe of
+       that cuisine fits the dietary restrictions (and the stated time).
+
+A cuisine the user named is never dropped because nothing in it is
+COOKABLE. Then the closest recipe of that cuisine is returned through the
+no-cookable path (what to buy, the what-if), the search says so in
+`cuisine_outcome`, and the best cookable alternative is kept aside as
+`alternative_candidates` for the one-line escape hatch. A cook-time limit
+the user stated is numeric and still stretches (step 2, disclosed); the meal
+type (the system's own guess from the clock) is still dropped wherever it
+stood in the way.
 
 Dietary restrictions are inviolable and are never relaxed at any stage.
 
@@ -233,6 +241,13 @@ async def search_recipes(state: MealSightState, runtime: Runtime[AgentContext]) 
 
     messages: list[str] = []
     relaxed_to: int | None = None
+    # What became of an explicitly requested cuisine (see the module docstring); None when none was asked for.
+    cuisine_outcome: dict[str, Any] | None = (
+        {"asked": cuisine, "status": "met", "dietary_filters": dietary_filters}
+        if cuisine is not None
+        else None
+    )
+    alternative: list[dict[str, Any]] | None = None
 
     try:
         results, total_matched = await _search(
@@ -275,9 +290,14 @@ async def search_recipes(state: MealSightState, runtime: Runtime[AgentContext]) 
             )
 
         if not results and cuisine is not None:
+            # Nothing exists to honour: no recipe of this cuisine fits the restrictions (or the stated time,
+            # even stretched). Dropping it is the honest move, and it is said as such.
             messages.append(
-                f"[{NODE_NAME}] Still nothing — dropping the {cuisine} cuisine preference and trying again."
+                f"[{NODE_NAME}] No {cuisine} recipe fits your dietary restrictions"
+                f"{' and time limit' if max_cook_time is not None else ''}, so there is nothing to honour — "
+                f"dropping the {cuisine} cuisine preference and trying again."
             )
+            cuisine_outcome = {"asked": cuisine, "status": "empty", "dietary_filters": dietary_filters}
             cuisine = None
             results, total_matched = await _search(
                 runtime, dietary_filters, max_cook_time, cuisine, meal_type, pantry_ingredients
@@ -286,49 +306,78 @@ async def search_recipes(state: MealSightState, runtime: Runtime[AgentContext]) 
         if results and (meal_type is not None or cuisine is not None):
             avoid_terms = list(unified.avoid_ingredients)
             avoid_dishes = list(unified.avoid_dishes)
-            if not await _any_viable(runtime, state, results, avoid_terms, avoid_dishes, split.ingredient):
-                # Non-empty but nothing cookable. Loosen what the system
-                # guessed (meal type), then the soft preference (cuisine).
-                # Dietary restrictions and a user-STATED cook time never move.
+            if not await _any_viable(
+                runtime,
+                state,
+                results,
+                avoid_terms,
+                avoid_dishes,
+                split.ingredient,
+                unified.dietary_restrictions,
+            ):
+                # Non-empty but nothing cookable. Loosen what the system guessed (meal type). A cuisine the
+                # user NAMED is not loosened: it is answered with its closest recipe or refused, never
+                # quietly swapped. Dietary restrictions and a user-STATED cook time never move.
                 trial_messages: list[str] = []
-                trial_meal, trial_cuisine = meal_type, cuisine
-                adopted: tuple[list[dict[str, Any]], int, str | None, str | None] | None = None
-                for step in ("meal_type", "cuisine"):
-                    if step == "meal_type" and trial_meal is not None:
-                        trial_messages.append(
-                            f"[{NODE_NAME}] Nothing in those {len(results)} recipe(s) can be cooked from "
-                            f"your pantry — dropping the {trial_meal} meal-type guess."
-                        )
-                        trial_meal = None
-                    elif step == "cuisine" and trial_cuisine is not None:
-                        trial_messages.append(
-                            f"[{NODE_NAME}] Nothing cookable among the {trial_cuisine} recipes — looking "
-                            f"beyond {trial_cuisine} (a preference, not a requirement)."
-                        )
-                        trial_cuisine = None
-                    else:
-                        continue
-                    trial_results, trial_total = await _search(
-                        runtime, dietary_filters, max_cook_time, trial_cuisine, trial_meal, pantry_ingredients
+                adopted: tuple[list[dict[str, Any]], int] | None = None
+                widest: tuple[list[dict[str, Any]], int] | None = None
+                if meal_type is not None:
+                    trial_messages.append(
+                        f"[{NODE_NAME}] Nothing in those {len(results)} recipe(s) can be cooked from "
+                        f"your pantry — dropping the {meal_type} meal-type guess."
                     )
-                    if trial_results and await _any_viable(
+                    trial_results, trial_total = await _search(
+                        runtime, dietary_filters, max_cook_time, cuisine, None, pantry_ingredients
+                    )
+                    if trial_results:
+                        widest = (trial_results, trial_total)
+                        if await _any_viable(
+                            runtime,
+                            state,
+                            trial_results,
+                            avoid_terms,
+                            avoid_dishes,
+                            split.ingredient,
+                            unified.dietary_restrictions,
+                        ):
+                            adopted = (trial_results, trial_total)
+                if adopted is not None:
+                    results, total_matched = adopted
+                    meal_type = None
+                    messages.extend(trial_messages)
+                elif cuisine is not None:
+                    # Keep the cuisine: the widest pool of it (the meal-type guess dropped), closest first.
+                    if widest is not None:
+                        results, total_matched = widest
+                        meal_type = None
+                        messages.extend(trial_messages)
+                    messages.append(
+                        f"[{NODE_NAME}] Nothing cookable among the {cuisine} recipes — keeping {cuisine} "
+                        "(you asked for it) and showing the closest one, with what you would need."
+                    )
+                    cuisine_outcome = {
+                        "asked": cuisine,
+                        "status": "uncookable",
+                        "dietary_filters": dietary_filters,
+                    }
+                    # The best cookable dish of any cuisine, kept aside for the one-line escape hatch.
+                    alt_results, _alt_total = await _search(
+                        runtime, dietary_filters, max_cook_time, None, None, pantry_ingredients
+                    )
+                    if alt_results and await _any_viable(
                         runtime,
                         state,
-                        trial_results,
+                        alt_results,
                         avoid_terms,
                         avoid_dishes,
                         split.ingredient,
                         unified.dietary_restrictions,
                     ):
-                        adopted = (trial_results, trial_total, trial_meal, trial_cuisine)
-                        break
-                if adopted is not None:
-                    results, total_matched, meal_type, cuisine = adopted
-                    messages.extend(trial_messages)
+                        alternative = alt_results
                 else:
                     messages.append(
-                        f"[{NODE_NAME}] Looked beyond the meal-type guess and cuisine preference too, and "
-                        "still nothing in the pantry can make a matching recipe."
+                        f"[{NODE_NAME}] Looked beyond the meal-type guess too, and still nothing in the "
+                        "pantry can make a matching recipe."
                     )
 
         if results:
@@ -342,6 +391,8 @@ async def search_recipes(state: MealSightState, runtime: Runtime[AgentContext]) 
                 "search_exhausted": False,
                 "stream_messages": messages,
                 **({"cook_time_relaxed_to": relaxed_to} if relaxed_to is not None else {}),
+                **({"cuisine_outcome": cuisine_outcome} if cuisine_outcome is not None else {}),
+                **({"alternative_candidates": alternative} if alternative else {}),
             }
 
         kept = ", ".join(dietary_filters) if dietary_filters else "(none)"
@@ -355,6 +406,7 @@ async def search_recipes(state: MealSightState, runtime: Runtime[AgentContext]) 
             "total_matched": 0,
             "search_exhausted": True,
             "stream_messages": messages,
+            **({"cuisine_outcome": cuisine_outcome} if cuisine_outcome is not None else {}),
         }
     except Exception:
         logger.error("search_recipes_unexpected_failure", exc_info=True)

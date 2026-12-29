@@ -128,6 +128,15 @@ async def dismiss_suggestions(
         return await record_dismissals(db, cleaned)
 
 
+async def _in_pantry(db: Database, line: str, item: ConfirmItem, synonyms: Mapping[str, str]) -> bool:
+    """Does the pantry already hold what this item answers: a row for the line, or for the item as named?"""
+    names = {line, resolve_canonical(normalize_ingredient(item.name), synonyms)}
+    for name in names:
+        if await db.fetch_one("SELECT 1 FROM pantry WHERE name = ?", (name,)) is not None:
+            return True
+    return False
+
+
 async def stock_grocery_items(
     list_id: int,
     items: Sequence[ConfirmItem],
@@ -160,6 +169,10 @@ async def stock_grocery_items(
             line = lines.get(canonical)
             if line is None and current.plan is not None and canonical in current.plan.stocked:
                 skipped.append(canonical)  # already added, and its line already gone
+            elif line is None and current.plan is None and await _in_pantry(db, canonical, item, synonyms):
+                # A list with no plan keeps no record of what was bought. A line that is gone while the pantry
+                # holds it was added by an earlier click (this one is stale): nothing to do, not a failure.
+                skipped.append(canonical)
             elif line is None:
                 raise PantryEditError("not_found", f"{item.name} is not on this list.", "name")
             elif line.stocked:

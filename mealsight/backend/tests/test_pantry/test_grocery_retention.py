@@ -95,12 +95,12 @@ async def test_fewer_than_ten_replaced_lists_are_all_kept(pantry_db: Database) -
 
 
 async def test_pruning_never_touches_active_or_recommendation_lists(pantry_db: Database) -> None:
-    await _seed(pantry_db, replaced=40, active=2, recommendation=15)
+    await _seed(pantry_db, replaced=40, active=1, recommendation=15)  # (a second active row cannot exist)
 
     deleted = await prune_replaced_lists(pantry_db)
 
     assert deleted == 30
-    assert await _counts(pantry_db) == {"active": 2, "replaced": 10, "recommendation": 15}
+    assert await _counts(pantry_db) == {"active": 1, "replaced": 10, "recommendation": 15}
 
 
 async def test_a_recommendations_list_write_prunes_too(pantry_db: Database) -> None:

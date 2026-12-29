@@ -12,7 +12,7 @@ copies: section 3 (numbers), section 4 (open items: strike or delete what is don
 section 5 (what the recorded evaluation scores describe). Keep entries short; if one
 needs a page, give it its own notes file and leave a pointer here.
 
-Last updated: 2026-12-27 (entries 1-118). Sections 1, 3, 4, 5 and 6 were rewritten on that date: they had not been kept in
+Last updated: 2026-12-27 (entries 1-119). Sections 1, 3, 4, 5 and 6 were rewritten on that date: they had not been kept in
 place since 2026-12-14 and described a system that no longer exists.
 
 
@@ -2209,6 +2209,27 @@ place since 2026-12-14 and described a system that no longer exists.
  - SYNONYM COVERAGE (entry 116). The grocery tests ran with no synonyms; 12 tests now run through an explicit three-entry map (never the real one) and are mutation-checked.
  - STILL OWED: eval run and baseline corpus-hash re-record; KNOWN_ISSUES #21 (provenance reads private tables dynamically); grocery findings 3/4 (several active rows, unpruned
    recommendation rows), 8 (double stock on a no-plan list), 9 (recommendation lines carry no amounts); the "named dish" matching change; the plan existing only in the browser (#23).
+
+119. GROCERY FINDINGS 3, 4, 8: ONE ACTIVE LIST (SCHEMA-ENFORCED), RECOMMENDATION ROWS PRUNED, A STALE STOCK IS A NO-OP (2026-12-29; uncommitted)
+ - 3. create_grocery_list inserted a new 'active' row without retiring the old one when no plan was active (three recommendations left three active rows, never pruned until a
+   plan arrived). Now it retires the previous active row first, AND the schema enforces it: partial unique index one_active_grocery_list ON grocery_lists(status) WHERE
+   status = 'active' (pantry.sql). Feasible because init repairs an old database first (db/init.py _retire_extra_active_lists: newest stays active, the rest 'replaced'),
+   so the index can always be created. Other statuses stay unrestricted. KNOWN_ISSUES #17 marked resolved.
+ - 4. 'recommendation' rows were never pruned (real DB: 5 after a day and a half; nothing reads one by id). prune_recommendation_lists keeps the newest N = 10 (own constant
+   KEEP_RECOMMENDATION_LISTS, same number as replaced; ~3.5 recommendations a day makes 10 about 3 days, against ~10 weeks of plans, judged enough for a list nothing reads);
+   prune_superseded_lists runs both prunes on every list write. Tested at 0/9/10/11/25; only recommendation rows are touched.
+ - 8. Stocking a line twice on a list with no plan (no plan.stocked memory) errored "not on this list" although the pantry had been added to once. Now a line that is gone while the
+   pantry holds it (by the line's name or the item's own) is returned in skipped, like the plan path; a name neither on the list nor in the pantry is still not_found.
+ - REAL DATA: 1 active + 5 recommendation + 10 replaced rows; with N = 10 nothing is retired or deleted. Backed up first with the backup API (a schema change):
+   data/backups/pantry.pre_one_active_index_20261229.db, every table identical to live, integrity ok. After the real backend restart every table is identical to that backup, the
+   index exists, one active row, active plan state unchanged (dismissed [], stocked ["yeast"]).
+ - Tests: tests/test_pantry/test_grocery_list_invariants.py (13 cases incl. repair of an old multi-active DB and a second active row raising IntegrityError); one retention test that
+   seeded two active rows (now impossible) changed to one. Mutation-checked: no retire -> caught by the index (2 fail); no index -> 2 fail; no stale-stock rule -> 1; no
+   recommendation prune -> 1.
+ - MEASURED: 3,304 passed, 3 deselected, 0 failed (2m00s); npm run check 624 passed; ruff, mypy clean. One of three full runs showed pantry.db-shm mtime (size unchanged) moving
+   3 s after the before-snapshot; the identical rerun and a 75 s idle control showed no change, so it is most likely a read by the live app (several MCP servers hold the real
+   pantry open); not proven. Row contents unchanged.
+ - Still owed: grocery finding 9 (recommendation lines carry no amounts), eval run and baseline re-record, KNOWN_ISSUES #21, the stock-time partial purchase (#24), named-dish matching.
 
 ---------------------------------------------------------------------
 5. WHAT THE RECORDED EVALUATION SCORES DESCRIBE

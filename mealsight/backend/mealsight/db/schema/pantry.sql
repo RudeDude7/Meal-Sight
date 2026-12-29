@@ -92,6 +92,12 @@ CREATE TABLE IF NOT EXISTS grocery_lists (
     plan TEXT
 );
 
+-- At most ONE list is active: the one the Grocery page shows. A partial unique index makes a second active row
+-- impossible (every active row has the same key), so the invariant does not depend on every writer remembering to
+-- retire the old list first. A database that already holds more than one is repaired before this runs (the newest
+-- stays active, the rest become 'replaced'): see db/init.py.
+CREATE UNIQUE INDEX IF NOT EXISTS one_active_grocery_list ON grocery_lists(status) WHERE status = 'active';
+
 -- Grocery suggestions the user said "not now" to. A row lasts while the pantry item still qualifies (still low, still
 -- near its expiry): once it no longer does (restocked, used up, thrown out) the row is dropped, so the NEXT time it
 -- qualifies it can be offered again. See mealsight.pantry.grocery_suggest.

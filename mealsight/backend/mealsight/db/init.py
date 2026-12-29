@@ -74,9 +74,29 @@ async def _add_missing_columns(db: Database) -> None:
                 logger.info("column_added", db=db.name, table=table, column=name)
 
 
+async def _retire_extra_active_lists(db: Database) -> int:
+    """A grocery_lists table made before "at most one active list" was enforced may hold several (each
+    recommendation used to leave its list active). Reads only ever used the newest, so the others become
+    'replaced': what the app showed does not change, and the schema's unique index can then be created.
+    Returns how many were retired."""
+    if "grocery_lists" not in await _table_names(db):
+        return 0
+    row = await db.fetch_one("SELECT COUNT(*) AS n FROM grocery_lists WHERE status = 'active'")
+    extra = int(row["n"]) - 1 if row else 0
+    if extra <= 0:
+        return 0
+    await db.execute(
+        "UPDATE grocery_lists SET status = 'replaced' WHERE status = 'active' "
+        "AND id != (SELECT MAX(id) FROM grocery_lists WHERE status = 'active')"
+    )
+    logger.info("extra_active_grocery_lists_retired", db=db.name, count=extra)
+    return extra
+
+
 async def init_database(db: Database, schema_path: Path) -> SchemaInitResult:
     before = set(await _table_names(db))
 
+    await _retire_extra_active_lists(db)  # before the schema's unique index can be created
     sql = schema_path.read_text()
     await db.executescript(sql)
     await _add_missing_columns(db)

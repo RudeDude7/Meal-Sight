@@ -26,7 +26,7 @@ from mealsight.matching.specificity import find_full_specificity_match
 from mealsight.matching.synonyms import load_synonym_map, resolve_canonical
 from mealsight.pantry._datetime_utils import parse_sqlite_timestamp
 from mealsight.pantry.category import Category, resolve_category
-from mealsight.pantry.grocery_retention import prune_replaced_lists
+from mealsight.pantry.grocery_retention import prune_superseded_lists
 from mealsight.pantry.models import (
     GroceryList,
     GroceryListItem,
@@ -236,11 +236,15 @@ async def create_grocery_list(
         if not replacing_plan and active is not None:
             # What the user typed in by hand is not lost to the next recommendation.
             sections = carry_forward(active.sections, sections)
+        if not replacing_plan:
+            # One active list at a time: the one this replaces is retired, not left behind. (The schema
+            # enforces it too: a second active row cannot be written.)
+            await pantry_db.execute("UPDATE grocery_lists SET status = 'replaced' WHERE status = 'active'")
         list_id = await pantry_db.execute(
             "INSERT INTO grocery_lists (status, items) VALUES (?, ?)",
             ("recommendation" if replacing_plan else "active", _items_json(sections)),
         )
-        await prune_replaced_lists(pantry_db)
+        await prune_superseded_lists(pantry_db)
     row = await pantry_db.fetch_one(
         "SELECT id, status, created_at FROM grocery_lists WHERE id = ?", (list_id,)
     )
@@ -463,7 +467,7 @@ async def _save_plan_list(
             ).model_dump_json(),
         ),
     )
-    await prune_replaced_lists(pantry_db)
+    await prune_superseded_lists(pantry_db)
     saved = await get_grocery_list(list_id=list_id, pantry_db=pantry_db)
     if saved is None:
         raise RuntimeError(f"grocery_lists row {list_id} vanished immediately after insert")

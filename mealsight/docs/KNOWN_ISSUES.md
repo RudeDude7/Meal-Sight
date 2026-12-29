@@ -321,16 +321,18 @@ check ingredients (see #5). Not yet fixed.
 
 **What a fix would involve:** check ingredients with the scorer's own rules, as Dimension 2 now does, and re-run Dimension 5.
 
-## 17. More than one `grocery_lists` row can hold status 'active' (open)
+## 17. More than one `grocery_lists` row can hold status 'active' (resolved 2026-12-29)
 
-**Where:** `backend/mealsight/pantry/grocery.py` and the `grocery_lists` table in `backend/mealsight/db/schema/pantry.sql`.
+**Description:** Reads take the most recent row with status 'active' (`ORDER BY id DESC LIMIT 1`). `create_grocery_list` inserted a new
+active row without retiring the old one when no plan was active, so three recommendations left three active rows, and the older ones
+stayed active until a plan was confirmed.
 
-**Description:** Reads take the most recent row with status 'active' (`ORDER BY id DESC LIMIT 1`), and writing a new list marks
-the old one 'replaced'. Nothing enforces the invariant that only one row is active: any path that inserted without first replacing
-would leave two, and reads would silently use only the newer.
-
-**What a fix would involve:** enforce it in the schema (a partial unique index on the active row), then decide what the one
-write that can violate it should do.
+**Resolution:** `create_grocery_list` now retires the previous active row, and the schema enforces it: a partial unique index
+(`one_active_grocery_list ON grocery_lists(status) WHERE status = 'active'`) makes a second active row impossible. A database that
+already holds several is repaired when it starts (`db/init.py`: the newest stays active, the rest become 'replaced'), so the index can
+be created. 'recommendation' rows are now pruned like 'replaced' ones (newest 10; `KEEP_RECOMMENDATION_LISTS`). The real database had
+one active row and five recommendation rows: nothing was retired or deleted; it was backed up first
+(`data/backups/pantry.pre_one_active_index_20261229.db`).
 
 ## 18. 142 ingredients appear as a unitless count in one recipe and by weight or volume in another (open)
 

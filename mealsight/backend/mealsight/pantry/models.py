@@ -87,6 +87,9 @@ class PantryChangeDetail(BaseModel):
     canonical_name: str
     action: Literal["added", "updated"]
     quantity_after: float | None
+    # Set when the sighting's count was a fraction of something used whole (1.5 packets) and was rounded to
+    # the nearest whole one: the count as the photo gave it.
+    rounded_from: float | None = None
 
 
 class FlaggedPantryItem(BaseModel):

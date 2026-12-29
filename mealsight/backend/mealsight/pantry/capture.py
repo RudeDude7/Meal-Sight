@@ -33,6 +33,7 @@ from mealsight.matching.synonyms import load_synonym_map, resolve_canonical
 from mealsight.pantry.aliases import record_correction
 from mealsight.pantry.amounts import container_count, to_package_amount
 from mealsight.pantry.category import PANTRY_CATEGORIES, resolve_category
+from mealsight.pantry.deduction import whole_only_problem
 from mealsight.pantry.edit import PantryEditError, edit_pantry_item, validate_expiry_changes
 from mealsight.pantry.expiry import ExpiryInputError, resolve_timezone, today_in
 from mealsight.pantry.limits import quantity_problem, total_problem
@@ -393,6 +394,13 @@ async def _confirm_one(
     expiry = _expiry_changes(item)
     if expiry:
         validate_expiry_changes(expiry, today)  # before any write: a bad date must not leave a row behind
+    held = await pantry_db.fetch_one("SELECT unit FROM pantry WHERE name = ?", (canonical,))
+    if problem := whole_only_problem(
+        quantity, canonical=canonical, raw_name=name, unit=unit or (held["unit"] if held else None)
+    ):
+        raise PantryEditError(
+            "invalid", problem, "quantity"
+        )  # nothing is written for a quantity the cook would never use
     # What the user settled on for something vision hedged about is remembered for the next photo.
     await record_correction(pantry_db, item.vision_text, canonical, synonyms)
     existing = await pantry_db.fetch_one("SELECT * FROM pantry WHERE name = ?", (canonical,))

@@ -29,6 +29,7 @@ from mealsight.pantry._datetime_utils import parse_sqlite_timestamp
 from mealsight.pantry.aliases import record_correction
 from mealsight.pantry.amounts import EMPTY_EPSILON, PACKAGE_UNITS, container_count
 from mealsight.pantry.category import PANTRY_CATEGORIES, resolve_category
+from mealsight.pantry.deduction import is_indivisible, whole_only_problem
 from mealsight.pantry.expiry import (
     ExpiryInputError,
     check_expiry_date,
@@ -344,6 +345,21 @@ async def edit_pantry_item(
     quantity_after, package_amount, package_unit, remaining_amount = _resolve_amounts(
         row, cleaned, cleaned["quantity"] if "quantity" in cleaned else row["quantity"]
     )
+    unit_after = cleaned["unit"] if "unit" in cleaned else row["unit"]
+    was_whole_only = is_indivisible(previous_name, str(row["name"]), row["unit"])
+    now_whole_only = is_indivisible(new_name, typed_name or str(row["name"]), unit_after)
+    # The rule the cook applies, applied to what this edit would store: no fraction of something never split.
+    # An edit that leaves an old fractional egg count alone (a new expiry date, say) goes through.
+    checked = "quantity" in cleaned or (now_whole_only and not was_whole_only)
+    problem = (
+        whole_only_problem(
+            quantity_after, canonical=new_name, raw_name=typed_name or str(row["name"]), unit=unit_after
+        )
+        if checked
+        else None
+    )
+    if problem:
+        raise PantryEditError("invalid", problem, "quantity")
     if renamed and row["vision_uncertain"]:
         # A correction of something vision was unsure about is remembered (and renaming back forgets it).
         await record_correction(pantry_db, row["vision_text"], new_name, synonym_map)

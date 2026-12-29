@@ -56,6 +56,12 @@ async def _apply_pantry_update(
         "updated_count": int(data.get("updated_count", 0)),
         "added_names": [str(d.get("canonical_name")) for d in details if d.get("action") == "added"],
         "updated_names": [str(d.get("canonical_name")) for d in details if d.get("action") == "updated"],
+        # A count the photo gave as a fraction of something used whole (1.5 packets), rounded to a whole one.
+        "rounded": [
+            {"name": str(d.get("canonical_name")), "from": d["rounded_from"], "to": d.get("quantity_after")}
+            for d in details
+            if d.get("rounded_from") is not None
+        ],
     }
     messages = [
         f"[{NODE_NAME}] Pantry updated: {data.get('added_count', 0)} new item(s), "

@@ -23,6 +23,7 @@ from mealsight.matching.normalize import normalize_ingredient
 from mealsight.matching.synonyms import load_synonym_map, resolve_canonical
 from mealsight.pantry._datetime_utils import parse_sqlite_timestamp
 from mealsight.pantry.category import resolve_category
+from mealsight.pantry.deduction import whole_only_problem
 from mealsight.pantry.edit import PantryEditError
 from mealsight.pantry.grocery import (
     CATEGORY_TO_SECTION,
@@ -171,6 +172,8 @@ async def add_grocery_item(
     db, synonyms, shelf_life = await _context(pantry_db, synonym_map)
     canonical = _canonical(name, synonyms)
     amount, unit_text = _clean_amount(quantity, unit)
+    if problem := whole_only_problem(amount, canonical=canonical, raw_name=clean_name(name), unit=unit_text):
+        raise PantryEditError("invalid", problem, "quantity")
     async with list_write_lock():
         current = await get_grocery_list(pantry_db=db)
         if current is None:
@@ -229,6 +232,8 @@ async def edit_grocery_item(
             changes.get("quantity", had.quantity),
             changes.get("unit", had.unit),
         )
+        if problem := whole_only_problem(quantity, canonical=new_name, raw_name=new_name, unit=unit):
+            raise PantryEditError("invalid", problem, "quantity")
         edited = _line(new_name, quantity, unit, synonyms, shelf_life, base=found)
         plan = current.plan
         if plan is not None and new_name != found.name and found.name in plan.dismissed:

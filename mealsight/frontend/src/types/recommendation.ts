@@ -154,6 +154,8 @@ export interface PantryUpdateSummary {
   updated_count: number
   added_names: string[]
   updated_names: string[]
+  /** Counts the photo gave as a fraction of something used whole (1.5 packets), rounded to a whole one. */
+  rounded?: { name: string; from: number; to: number | null }[]
 }
 
 export interface RecommendationResult {

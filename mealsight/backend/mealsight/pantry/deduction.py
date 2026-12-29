@@ -65,6 +65,29 @@ def is_indivisible(canonical: str, raw_name: str, unit: str | None) -> bool:
     return "cube" in words and bool(words & _CUBE_OF)
 
 
+def whole_only_problem(
+    quantity: float | None, *, canonical: str, raw_name: str, unit: str | None
+) -> str | None:
+    """Why this quantity cannot be stored, when the item is indivisible and the quantity is not whole.
+
+    The creation side of the rule amount_to_deduct applies to a cook: an egg is used whole, so a pantry that
+    holds 1.5 eggs (or a list that asks for them) contradicts what cooking will do with them. Divisible things
+    (a tomato, a clove) keep their fractions: the cook takes exactly a quarter of them, and so may the row.
+    One set, one definition: `is_indivisible`."""
+    if quantity is None or abs(quantity - round(quantity)) < 1e-9:
+        return None
+    if not is_indivisible(canonical, raw_name, unit):
+        return None
+    shown = f"{quantity:g}"
+    packaging = _unit_word(unit) in INDIVISIBLE_UNITS
+    what = f"a {_unit_word(unit)}" if packaging else (raw_name.strip().lower() or canonical)
+    verb = "are" if what.endswith("s") else "is"
+    return (
+        f"{what[:1].upper()}{what[1:]} {verb} used whole and never split, so the quantity must be a whole "
+        f"number (not {shown})."
+    )
+
+
 @dataclass(frozen=True)
 class AmountToDeduct:
     """What one line asks of the pantry. `exact` is what the recipe says at these servings; `amount` is what

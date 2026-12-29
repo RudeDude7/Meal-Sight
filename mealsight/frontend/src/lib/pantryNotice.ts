@@ -19,7 +19,10 @@ export function describePantryUpdate(
     update.updated_count > 0
       ? `${update.added_count > 0 ? 'updated' : 'Updated'} ${items(update.updated_count)} you already had`
       : null
-  return `${[added, updated].filter(Boolean).join(' and ')}.`
+  const rounded = (update.rounded ?? []).map(
+    (r) => ` The photo showed ${r.from} ${r.name}; it is used whole, so ${r.to} was recorded.`,
+  )
+  return `${[added, updated].filter(Boolean).join(' and ')}.${rounded.join('')}`
 }
 
 /** Shown beside the photo and voice inputs. Short and factual: what can go wrong, and where to fix it. */

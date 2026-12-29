@@ -279,7 +279,8 @@ async def test_editing_the_quantity_and_unit_leaves_the_name_alone_and_keeps_the
 
 
 async def test_a_typed_fractional_count_is_shown_as_typed_not_rounded(pantry_db: Database) -> None:
-    first = await add_grocery_item("egg", 2.5, None, pantry_db=pantry_db, synonym_map=_SYN)
+    # A tomato, which the cook divides; an egg is refused (tests/test_pantry/test_whole_only.py).
+    first = await add_grocery_item("tomato", 2.5, None, pantry_db=pantry_db, synonym_map=_SYN)
 
     (line,) = [i for s in first.sections for i in s.items]
     assert line.amount_text == "2.5" and line.quantities[0].quantity == 2.5

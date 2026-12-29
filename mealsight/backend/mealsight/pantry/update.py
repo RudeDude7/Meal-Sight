@@ -10,6 +10,7 @@ becoming two.
 
 from __future__ import annotations
 
+import math
 from collections.abc import Mapping, Sequence
 from datetime import datetime
 
@@ -19,6 +20,7 @@ from mealsight.db.connection import Database
 from mealsight.matching.normalize import normalize_ingredient
 from mealsight.matching.synonyms import load_synonym_map, resolve_canonical
 from mealsight.pantry._datetime_utils import parse_sqlite_timestamp
+from mealsight.pantry.deduction import is_indivisible
 from mealsight.pantry.limits import total_problem
 from mealsight.pantry.models import FlaggedPantryItem, PantryChangeDetail, PantryItemInput, PantryUpdateResult
 from mealsight.pantry.shelf_life import load_shelf_life_map, resolve_shelf_life
@@ -109,6 +111,17 @@ async def update_pantry(
             logger.warning("pantry_item_without_ingredient_skipped", name=item.name)
             continue
         typed = clean_name(item.name)
+        # A photo cannot see half an egg. A count that is a fraction of something used whole (the cook never
+        # splits it) is rounded to the nearest whole one, and says so; the sighting itself is kept.
+        rounded_from: float | None = None
+        if (
+            item.quantity is not None
+            and abs(item.quantity - round(item.quantity)) > 1e-9
+            and is_indivisible(canonical, item.name, item.unit)
+        ):
+            rounded_from = item.quantity
+            item = item.model_copy(update={"quantity": float(max(1, math.floor(item.quantity + 0.5)))})
+            logger.info("sighting_count_rounded", name=canonical, was=rounded_from, now=item.quantity)
         existing = await pantry_db.fetch_one(
             "SELECT id, quantity, estimated_shelf_days, added_date, freshness_status, expiry_source, "
             "package_amount "
@@ -127,6 +140,7 @@ async def update_pantry(
                 # break "containers = ceil(remaining / size)". The sighting only refreshes last_seen (and
                 # freshness when observed); the amount stays what the user and cooking made it.
                 new_quantity = existing["quantity"]
+                rounded_from = None  # the count is not used for a tracked row, so nothing was rounded into it
                 status = item.freshness_status if item.freshness_observed else existing["freshness_status"]
                 await pantry_db.execute(
                     "UPDATE pantry SET freshness_status = ?, last_seen_date = CURRENT_TIMESTAMP WHERE id = ?",
@@ -173,7 +187,11 @@ async def update_pantry(
             updated_count += 1
             details.append(
                 PantryChangeDetail(
-                    name=item.name, canonical_name=canonical, action="updated", quantity_after=new_quantity
+                    name=item.name,
+                    canonical_name=canonical,
+                    action="updated",
+                    quantity_after=new_quantity,
+                    rounded_from=rounded_from,
                 )
             )
         else:
@@ -203,7 +221,11 @@ async def update_pantry(
             added_count += 1
             details.append(
                 PantryChangeDetail(
-                    name=item.name, canonical_name=canonical, action="added", quantity_after=item.quantity
+                    name=item.name,
+                    canonical_name=canonical,
+                    action="added",
+                    quantity_after=item.quantity,
+                    rounded_from=rounded_from,
                 )
             )
 

@@ -12,7 +12,7 @@ copies: section 3 (numbers), section 4 (open items: strike or delete what is don
 section 5 (what the recorded evaluation scores describe). Keep entries short; if one
 needs a page, give it its own notes file and leave a pointer here.
 
-Last updated: 2026-12-27 (entries 1-108). Sections 1, 3, 4, 5 and 6 were rewritten on that date: they had not been kept in
+Last updated: 2026-12-27 (entries 1-109). Sections 1, 3, 4, 5 and 6 were rewritten on that date: they had not been kept in
 place since 2026-12-14 and described a system that no longer exists.
 
 
@@ -1966,6 +1966,34 @@ place since 2026-12-14 and described a system that no longer exists.
    starts full, Replace is full); four fail with the old reset restored. Browser: a, b, c, d all as intended. Backend 3,102 passed, frontend 559;
    ruff, format, mypy --strict clean. Real backend on 8000 restarted with the fix. Rows already refilled by the old behaviour cannot be recovered.
    Eval run and baseline re-record still owed.
+
+109. FINDINGS 2 AND 3: ONE RULE FOR WHAT A COOK CONSUMES (2026-12-29; uncommitted)
+ - THE BUG: the indivisible-item rule (pantry/deduction.is_indivisible; egg family, can/tin/packet/sachet, stock cubes by written name) lived only in
+   the cook. The plan's shopping list summed exact fractions and rounded the TOTAL (3 days x 1/2 egg = "2 eggs"; each cook takes a whole egg, so 3), and
+   a fractional egg/can could be created by edit, add, +0.25, a list line, stocking and photo sightings. At 1 serving 99 of the corpus's 114 quantified
+   indivisible lines (92 recipes) are fractional before the cook rounds up, so a household of one was undercounted systematically (4 days of a tin = "1 tin").
+ - THE SET IS UNCHANGED. Clove and slice stay out (user: half a clove survives in the fridge, half an egg does not); the earlier verification asking for them
+   to be refused was withdrawn.
+ - CREATION GUARD: whole_only_problem(quantity, canonical, raw_name, unit) beside amount_to_deduct, reading the same is_indivisible. Applied in pantry edit
+   (quantity, or a unit/name change that makes a row indivisible; an edit that leaves an old fractional count alone, such as a new expiry date, goes through),
+   capture confirm (add, +0.25, replace, stocking: the row's own unit is used when the add names none) and grocery-list add/edit. Message: "Eggs are used whole
+   and never split, so the quantity must be a whole number (not 1.5)." ("A can is used whole ..." for packaging units). Tomatoes still take 4.75.
+ - THE LIST: _enrich_day now takes each day's line quantity from amount_to_deduct(...).amount with the cook's scale_factor. Aggregator untouched: whole per
+   cook for indivisible items, exact for divisible ones with the existing round-up on the total. Leftover days were already right (not enriched; the source cook
+   day runs at servings x (1 + leftovers)), so a leftover counts once at the larger count. Verified on the scratch pantry through /api/meal-plan: 3 days
+   of Polskie Nalesniki at 1 serving = 3 eggs (1 after buying 2); 4 days of a tin = 4 tins; 4 days of a quarter tomato = 1 tomato; one cook + a leftover = 1
+   egg (two separate cooks = 2).
+ - PHOTO SIGHTINGS (update_pantry): a fractional count of an indivisible item is ROUNDED to the nearest whole (half up, never below 1), not refused, and recorded:
+   PantryChangeDetail.rounded_from, pantry_update.rounded, and the Home notice ("The photo showed 1.5 packet; it is used whole, so 2 was recorded."). A tracked
+   row ignores the count, so it claims no rounding.
+ - EXISTING DATA: the real pantry's only fractional quantity was egg 10.5; set to 10 (rounding down never promises a recipe an egg that is not there) through the
+   running backend, the one authorised real-data change. No other fractional rows. Reset check: no row looks reset by the old size bug (milk, butter, salt read full
+   because nothing has drawn from them since they were sized; flour, sugar, yeast are partial after the Pizza cook).
+ - TESTS: test_whole_only.py (guard on every path, divisible untouched, old fractional rows still editable, sightings), test_plan_list_agrees_with_cook.py (list vs cook
+   line by line over 50 real recipes at 1/2/3/5 servings; 9 of 10 fail if the list goes back to exact sums). Two old tests adjusted (a typed 2.5-egg list line now
+   a tomato; the photo summary gained `rounded`). Known, unchanged: a list line is found by its normalised recipe name, so two lines of one recipe with the same
+   normalised name lose one quantity. Backend 3,131 passed, frontend 560; ruff, format, mypy --strict clean. Real backend on 8000 restarted. Eval run and baseline
+   re-record still owed.
 
 ---------------------------------------------------------------------
 5. WHAT THE RECORDED EVALUATION SCORES DESCRIBE

@@ -559,6 +559,7 @@ async def test_update_pantry_reports_what_the_photo_wrote_so_it_is_never_written
         "updated_count": 1,
         "added_names": ["onion", "meat look like pork"],
         "updated_names": ["apple"],
+        "rounded": [],
     }
 
 

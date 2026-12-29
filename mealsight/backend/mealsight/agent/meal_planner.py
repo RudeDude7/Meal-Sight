@@ -46,6 +46,7 @@ from mealsight.matching.avoid import ingredient_hits as avoid_ingredient_hits
 from mealsight.matching.cuisine import lookup_cuisine_score
 from mealsight.matching.diet import split_restrictions, violated_ingredient_restrictions
 from mealsight.matching.normalize import normalize_ingredient
+from mealsight.pantry.deduction import amount_to_deduct, scale_factor
 from mealsight.pantry.depletion import DayRunsOut, PantryLedger, RunsOut
 from mealsight.pantry.expiring import split_usable_and_waste, usable_pantry_names
 from mealsight.pantry.expiry import resolve_timezone, today_in
@@ -444,8 +445,24 @@ async def _enrich_day(
     recipe_result = await manager.call_tool("recipe_engine", "get_recipe", {"recipe_id": day.recipe_id})
     missing_ingredients: list[dict[str, Any]] = []
     if recipe_result.success and isinstance(recipe_result.data, dict):
-        servings_base = recipe_result.data.get("servings_base") or 1
-        scale = servings / servings_base if servings_base else 1.0
+        # The cook's own scaling and definition of what one cook takes (pantry.deduction). An item used whole
+        # (an egg, a tin) is a whole one per cook, so three cooks of half an egg are three eggs and the list
+        # agrees with the pantry by construction. A divisible item stays exact, and the list rounds the TOTAL
+        # up (four cooks of a quarter tomato are one tomato).
+        scale = scale_factor(servings, recipe_result.data.get("servings_base"))
+
+        def per_cook(name: str, source: dict[str, Any] | None) -> float | None:
+            quantity = source.get("quantity") if source else None
+            if quantity is None:
+                return None
+            return amount_to_deduct(
+                float(quantity),
+                scale,
+                canonical=normalize_ingredient(name),
+                raw_name=str(source.get("name") or name) if source else name,
+                unit=source.get("unit") if source else None,
+            ).amount
+
         by_name = {
             normalize_ingredient(ing["name"]): ing
             for ing in recipe_result.data.get("ingredients", [])
@@ -453,7 +470,6 @@ async def _enrich_day(
         }
         for name in day.missing_ingredient_names:
             source = by_name.get(normalize_ingredient(name))
-            quantity = source.get("quantity") if source else None
             unit = source.get("unit") if source else None
             # get_recipe's own ingredient importance when the name
             # resolves back to it; "important" as a safe, non-critical
@@ -465,7 +481,7 @@ async def _enrich_day(
             missing_ingredients.append(
                 {
                     "name": name,
-                    "quantity": quantity * scale if quantity is not None else None,
+                    "quantity": per_cook(name, source),
                     "unit": unit,
                     "importance": importance,
                     "covered_note": None,
@@ -477,11 +493,10 @@ async def _enrich_day(
     if recipe_result.success and isinstance(recipe_result.data, dict):
         for covered in day.covered_ingredients:
             source = by_name.get(normalize_ingredient(covered.name))
-            quantity = source.get("quantity") if source else None
             missing_ingredients.append(
                 {
                     "name": covered.name,
-                    "quantity": quantity * scale if quantity is not None else None,
+                    "quantity": per_cook(covered.name, source),
                     "unit": source.get("unit") if source else None,
                     "importance": covered.importance,
                     "covered_note": covered.note,

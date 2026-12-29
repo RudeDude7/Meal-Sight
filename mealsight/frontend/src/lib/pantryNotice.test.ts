@@ -33,4 +33,11 @@ describe('describePantryUpdate', () => {
     expect(describePantryUpdate(undefined)).toBeNull()
     expect(describePantryUpdate(update(0, 0))).toBeNull()
   })
+
+  it('says when a count was rounded because the item is used whole', () => {
+    const rounded = { ...update(1, 0), rounded: [{ name: 'packet', from: 1.5, to: 2 }] }
+    expect(describePantryUpdate(rounded)).toBe(
+      'Added 1 item from your photo to your pantry. The photo showed 1.5 packet; it is used whole, so 2 was recorded.',
+    )
+  })
 })

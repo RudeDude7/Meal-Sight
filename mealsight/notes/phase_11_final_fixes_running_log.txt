@@ -12,7 +12,7 @@ copies: section 3 (numbers), section 4 (open items: strike or delete what is don
 section 5 (what the recorded evaluation scores describe). Keep entries short; if one
 needs a page, give it its own notes file and leave a pointer here.
 
-Last updated: 2026-12-27 (entries 1-115). Sections 1, 3, 4, 5 and 6 were rewritten on that date: they had not been kept in
+Last updated: 2026-12-27 (entries 1-116). Sections 1, 3, 4, 5 and 6 were rewritten on that date: they had not been kept in
 place since 2026-12-14 and described a system that no longer exists.
 
 
@@ -2114,13 +2114,28 @@ place since 2026-12-14 and described a system that no longer exists.
    mtime_ns and size unchanged (-wal/-shm included). 3,257 passed.
  - WAL TRAP. These DBs are WAL-mode: a file copy of the .db alone loses what is in the -wal (data/recipes.db main file is dated Dec 12; the reparse lives in its -wal).
    Backup audit: recipes.pre_parse_fix_20261228 differs from live by exactly the 19 reparsed lines (good); recipes.pre_retag_reparse_20261227 good; pantry.pre_sizes_differ
-   good; the 21 pantry.pre_reset_* were made by shutil.copy2 + MD5 of the main file only and cannot be remade (sources reset): 11 gap ~0, 9 gap 2-33 min suspect, 2 over an
+   good; the 21 pantry.pre_reset_* were made by shutil.copy2 + MD5 of the main file only and cannot be remade (sources reset): 9 gap under a minute, 9 gap 2-33 min suspect (corrected from "11 gap ~0" in the first draft of this entry: the table has 9), 2 over an
    hour (20261106_160931, 20261228_102455) most suspect, 1 undated. scripts/reset_demo_pantry.py now backs up with the backup API and compares every table's rows.
  - Harness guard: scripts/harness_guard.py refuses (exit 3) when the three DB env vars are unset or resolve under data/ (symlinks followed, settings checked), then blocks any
    sqlite3/aiosqlite open of data/; scratch_copies() makes backup-API copies. 8 tests. My one-off scripts are not retrofitted yet.
  - Synonyms (report only): the 43 pass with an empty synonym map; none tests synonym behaviour (41 call resolve_canonical as identity, 2 never, 1 would differ). Proposal: a
    small explicit synonym fixture and a few stock/merge tests.
  - Still owed: eval run and baseline re-record, KNOWN_ISSUES #21, finding decisions 5 and 6 above, named-dish matching.
+
+116. SYNONYM FIXTURE FOR THE GROCERY PATHS; BACKUP README (2026-12-29; uncommitted)
+ - tests/test_pantry/test_grocery_synonyms.py (12 tests): an explicit three-entry map (garbanzo->chickpea, scallion->green onion, soured cream->sour cream), never the real
+   one; a fixture also writes it into each test's own temp recipes DB so the plan sync (stocked_still_held) loads the same map. Covers: stocking a line bought under a synonym
+   (leaves, stays off, returns when its row is deleted); a line bought as something else via grocery_line (stocked_as, returns when that row goes); two names for one line = one
+   purchase; "chickpeas"/"garbanzo"/"garbanzos" merge into the existing "chickpea" row (and do NOT with no map); edit by synonym and rename-to-a-synonym conflict; add by synonym
+   conflicts; remove by synonym dismisses the canonical; mark-bought by synonym follows the stocked rule. A sentinel asserts every entry really changes a name.
+ - Mutation checks (each restored): grocery_edit._canonical stops resolving -> 3 fail; grocery_suggest resolution -> 4 fail; capture merge -> 3 fail; stocked_still_held ignoring
+   stocked_as -> 1 fails. Reason it goes first: grocery findings 5, 6 and 7 all run through _canonical and stocked_as.
+ - data/backups/README.md: explains the WAL trap (a .db-only copy opens, passes integrity_check and shows rows while missing what was in the -wal), records that
+   scripts/reset_demo_pantry.py was fixed on 29 Dec 2026, and gives every pantry.pre_reset_* backup its row count, gap and verdict: 9 sound-looking, 9 suspect (2-33 min),
+   2 most suspect (2h06m, 9h41m), 1 unknown; plus the three correctly made backups and the safe restore steps. Nothing deleted. The folder is not git-ignored.
+ - Correction: entry 115 first said 11 backups had a gap near zero; it is 9 (fixed in place).
+ - Checks: backend 3,269 passed; ruff, mypy --strict clean; real DB files' mtime and size unchanged across the full run.
+ - Next: back to the grocery findings (5 partial purchase, 6 dismissed forever, 7 kept-line dismissal, plus 3/4 active and recommendation rows, 8, 9).
 
 ---------------------------------------------------------------------
 5. WHAT THE RECORDED EVALUATION SCORES DESCRIBE

@@ -360,3 +360,18 @@ observed fresh). The name still misleads.
 `ALTER TABLE ... RENAME COLUMN`, and update the models, the tool and API payloads, the eval and test-session inserts, about 15
 test fixtures and the frontend types. Deliberately NOT done on its own: it is a migration on the user's real pantry for a name,
 so it waits for a migration that is happening for another reason.
+
+## 21. `eval/provenance.py` reads its lexicons through a dynamic import that nothing type-checks (open)
+
+**Description:** `component_versions` fetches the modules it hashes with `_module("mealsight.matching.normalize")` (and seven more),
+which returns `Any`, then reads their tables by name, nine of them private (`normalize._CONTAINER_WORDS`, `normalize._PREP_MODIFIERS`,
+`cuisine._FAMILIES`, `cuisine._REGIONS`, `dietary._DIETARY_RESTRICTION_SYNONYMS`, `backstop._PATTERNS`, `_SELF_CORRECTION`, `_NEGATED`,
+`_POSSESSION`). mypy and ruff cannot see any of them, so renaming or moving one of those tables breaks provenance with no static
+warning. It happened on 2026-12-29: making the singulariser's two data tables public (finding 8) left `normalize._UNCOUNTABLE_EXCEPTIONS`
+behind, and only two tests that happen to run `component_versions` caught it, as an `AttributeError` at run time. The failure is loud
+when provenance runs, not a silently wrong hash, but it is first visible then, and provenance is what the final eval run records.
+
+**What a fix would involve:** import the modules normally (`from mealsight.matching import normalize`) so mypy checks each attribute, and
+expose the hashed tables under public names or through one `lexicons()` function per module that the provenance reads, so a rename is a
+type error in the module that owns the table. Deliberately not changed now: it is eval plumbing whose output the baseline records, and
+the change should be made and verified together with the eval run and corpus-hash re-record that are already owed.

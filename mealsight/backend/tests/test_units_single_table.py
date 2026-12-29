@@ -34,10 +34,19 @@ def _spellings(strings: list[str]) -> frozenset[str]:
 # units found, so moving code around does not break it but a new table does.
 ALLOWED: dict[tuple[str, frozenset[str]], str] = {
     ("matching/brand.py", frozenset({"pack", "packet"})): (
-        "words that describe packaging in a product NAME and are dropped from it; not a table of units"
+        "NOT an alias table. _NON_FOOD_DESCRIPTORS lists words dropped from the END of a product name when "
+        "nothing food-like follows them (e.g. 'rice family pack' -> 'rice'), mixed with colours, 'organic' "
+        "and 'brand'. 'pack' and 'packet' sit there as separate descriptors, with 'jar', 'bag', 'box'. "
+        "Nothing here resolves a spelling to a unit or converts one: adding or removing a unit spelling in "
+        "units.py must not change this set, and changing this set must not change any unit."
     ),
     ("seed/recipe_parsing.py", frozenset({"lb", "lbs", "tbs", "tbsp"})): (
-        "abbreviations that end in a full stop without ending a sentence; not a list of units"
+        "NOT an alias table. _NON_TERMINAL_WORDS is a sentence-SPLITTING concern: words after which a full "
+        "stop is an abbreviation, not the end of a sentence ('Add 2 tbsp. of oil' must not split after "
+        "'tbsp.'). It also holds 'approx', 'dr', 'vs', 'e.g' and 'mrs', which are not units. The unit "
+        "spellings are in it only because people write them with a full stop; nothing here resolves one to "
+        "a canonical unit, and what a unit IS stays in units.py. If this entry is the reason a unit spelling "
+        "is missing from units.py, add it there."
     ),
 }
 

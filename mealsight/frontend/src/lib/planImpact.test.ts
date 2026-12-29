@@ -97,6 +97,20 @@ describe('which plan days use what is about to be removed', () => {
     expect(createMealPlan).not.toHaveBeenCalled()
   })
 
+  it('asks about the plan as it is dated, whatever the form was last left at', async () => {
+    keep(ACTIVE_PLAN_STORAGE_KEY, [day(0), day(1)])
+    const stored = JSON.parse(localStorage.getItem(ACTIVE_PLAN_STORAGE_KEY) as string)
+    stored.settings.startDate = '2027-06-01' // the form moved on; the plan did not
+    localStorage.setItem(ACTIVE_PLAN_STORAGE_KEY, JSON.stringify(stored))
+    evaluates(plan([day(0), day(1)]), plan([day(0), day(1)]))
+
+    await planImpactOf([7], 'egg')
+
+    expect(
+      createMealPlan.mock.calls.map((c) => (c[0] as { start_date: string }).start_date),
+    ).toEqual(['2026-12-24', '2026-12-24'])
+  })
+
   it('names exactly the days that read differently without it, asking as a what-if', async () => {
     keep(ACTIVE_PLAN_STORAGE_KEY, [day(0), day(1), day(2), day(3)])
     evaluates(

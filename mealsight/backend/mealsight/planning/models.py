@@ -27,6 +27,12 @@ class PlanDaySpec(BaseModel):
         recipe_name only rides along so a locked recipe that no
         longer exists can still be named to the user. leftover: nothing is cooked; the day named by
         source_index cooks enough for this day too.
+
+    servings is what THIS day was planned for, so a day the user fixed keeps its own figure when the plan's
+        default changes: for a locked or open day, the portions eaten per eating day (leftover days eating
+        from it come on top of that); for a done day, the servings that were actually made, as the meal
+        history recorded them. Absent (an older plan, or a day the user has said nothing about), the day
+        takes the plan's servings.
     """
 
     model_config = ConfigDict(frozen=True)
@@ -36,6 +42,7 @@ class PlanDaySpec(BaseModel):
     recipe_name: str | None = None
     # leftover only: the earlier day whose cook this day eats (mealsight.planning.leftovers).
     source_index: int | None = None
+    servings: int | None = Field(default=None, ge=1, le=24)
 
 
 class PlanCandidate(BaseModel):

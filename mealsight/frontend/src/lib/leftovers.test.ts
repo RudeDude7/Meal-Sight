@@ -75,16 +75,16 @@ describe('specs around leftovers', () => {
 
   it('turns exactly the target into leftovers of the source and keeps the rest', () => {
     expect(leftoverSpecs(p, 0, 1)).toEqual([
-      { state: 'locked', recipe_id: 'r0', recipe_name: 'Recipe 0' },
+      { state: 'locked', recipe_id: 'r0', recipe_name: 'Recipe 0', servings: 2 },
       { state: 'leftover', source_index: 0 },
-      { state: 'locked', recipe_id: 'r2', recipe_name: 'Recipe 2' },
+      { state: 'locked', recipe_id: 'r2', recipe_name: 'Recipe 2', servings: 2 },
     ])
   })
 
   it('names the day the user chose, not the next one, with the day between kept as it is', () => {
     expect(leftoverSpecs(p, 0, 2)).toEqual([
-      { state: 'locked', recipe_id: 'r0', recipe_name: 'Recipe 0' },
-      { state: 'locked', recipe_id: 'r1', recipe_name: 'Recipe 1' },
+      { state: 'locked', recipe_id: 'r0', recipe_name: 'Recipe 0', servings: 2 },
+      { state: 'locked', recipe_id: 'r1', recipe_name: 'Recipe 1', servings: 2 },
       { state: 'leftover', source_index: 0 },
     ])
   })

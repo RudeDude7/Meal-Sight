@@ -131,15 +131,25 @@ export function applyRelaxation(
   }
 }
 
-/** The request body for this form. `daySpecs`/`exclude` are set when re-planning an existing plan. */
+/**
+ * The request body for this form. `daySpecs`/`exclude` are set when re-planning an existing plan. A plan keeps its
+ * own start date (its identity: day i is always start + i), so re-planning passes it as `startDate`; the form's date
+ * is for a NEW plan only. `servings` here is the default for days nobody has fixed: a day kept as it is carries its
+ * own figure in its spec.
+ */
 export function toRequest(
   settings: PlanSettings,
-  options: { daySpecs?: PlanDaySpec[]; exclude?: string[]; days?: number } = {},
+  options: {
+    daySpecs?: PlanDaySpec[]
+    exclude?: string[]
+    days?: number
+    startDate?: string
+  } = {},
 ): MealPlanRequest {
   return {
     days: options.days ?? Number(settings.days),
     servings: Number(settings.servings),
-    start_date: settings.startDate,
+    start_date: options.startDate ?? settings.startDate,
     dietary_restrictions: settings.restrictions,
     avoid_ingredients: list(settings.avoidText),
     disliked_ingredients: settings.dislikes,

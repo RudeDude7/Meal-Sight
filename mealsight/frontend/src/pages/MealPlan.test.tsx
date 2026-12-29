@@ -1353,6 +1353,7 @@ describe('confirming a plan', () => {
 
     createMealPlan.mockResolvedValueOnce(planOf([day(0, 'n0'), day(1, 'n1')]))
     await click(button('Start a new plan', page))
+    await click(button('Generate the new plan', page))
 
     expect(page.querySelector('[data-testid="plan-status"]')?.textContent).toContain('draft')
     expect(page.querySelector('[data-testid="other-active"]')?.textContent).toContain(
@@ -1512,5 +1513,420 @@ describe('one path: nothing derived from the recipes is left describing the old 
         ),
       ),
     )
+  })
+})
+
+describe('a day keeps what it was planned for', () => {
+  // The fixture plan is dated Dec 15-19 2026: pin the clock so it is not "over" whenever this suite runs.
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    vi.setSystemTime(new Date('2026-12-16T12:00:00Z'))
+  })
+  afterEach(() => vi.useRealTimers())
+
+  async function typeInto(label: string, value: string): Promise<void> {
+    const input = document.querySelector(`[aria-label="${label}"]`) as HTMLInputElement
+    const set = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')?.set
+    await act(async () => {
+      set?.call(input, value)
+      input.dispatchEvent(new Event('input', { bubbles: true }))
+    })
+  }
+  const dateField = (): HTMLInputElement =>
+    document.querySelector('[aria-label="Start date"]') as HTMLInputElement
+
+  async function withPlan(plan: MealPlanResult = FIRST): Promise<HTMLElement> {
+    createMealPlan.mockResolvedValueOnce(plan)
+    const page = await mount()
+    await click(button('Generate plan', page))
+    return page
+  }
+
+  it('a locked day keeps its servings when the form is set to another number, and the rest take the new one', async () => {
+    const page = await withPlan()
+    await click(button('Lock', dayEl(1)))
+    await typeInto('Servings', '4')
+    createMealPlan.mockResolvedValueOnce(
+      planOf([day(0, 'x0'), day(1), day(2, 'x2'), day(3, 'x3'), day(4, 'x4')]),
+    )
+
+    await click(button('Re-roll unlocked days', page))
+
+    const req = lastRequest()
+    expect(req.servings).toBe(4) // the default for days that are re-chosen
+    expect(req.day_specs?.[1]).toMatchObject({ state: 'locked', recipe_id: 'r1', servings: 2 })
+    expect(req.day_specs?.[0]).toEqual({ state: 'open' }) // nothing fixed, so it takes the default
+  })
+
+  it('every kept day carries its own servings, so a swap or a cook cannot change them either', async () => {
+    const page = await withPlan()
+    await typeInto('Servings', '6')
+    createMealPlan.mockResolvedValueOnce(FIRST)
+
+    await click(button('Remove', dayEl(3)))
+
+    const specs = lastRequest().day_specs ?? []
+    expect(specs.filter((s) => s.state === 'locked').map((s) => s.servings)).toEqual([2, 2, 2, 2])
+    expect(page.textContent).toContain('Servings is the default for days you re-roll')
+  })
+
+  const daysField = (): HTMLInputElement =>
+    document.querySelector('[aria-label="Days"]') as HTMLInputElement
+
+  it('Days and the start date are closed while a plan exists, say why, and point at "Start a new plan"', async () => {
+    const page = await withPlan()
+
+    expect(dateField().disabled).toBe(true)
+    expect(dateField().value).toBe('2026-12-15') // the plan's date, not whatever the form held
+    expect(daysField().disabled).toBe(true)
+    expect(daysField().value).toBe('5') // the plan's length
+    const note = page.querySelector('[data-testid="start-date-note"]')?.textContent ?? ''
+    expect(note).toContain('belong to this plan')
+    expect(note).toContain('Start a new plan')
+    expect(note).toContain('Remove on that day')
+    createMealPlan.mockResolvedValueOnce(FIRST)
+    await click(button('Re-roll unlocked days', page))
+    expect(lastRequest().start_date).toBe('2026-12-15')
+    expect(lastRequest().days).toBe(5)
+  })
+
+  it('there is one button for a new plan: it opens the fields, and a second press generates', async () => {
+    const page = await withPlan()
+    expect(button('Plan for a different start date', page)).toBeUndefined() // no second button for one field
+
+    createMealPlan.mockClear()
+    await click(button('Start a new plan', page))
+    expect(createMealPlan).not.toHaveBeenCalled() // the first press only opens the flow
+    expect(dateField().disabled).toBe(false)
+    expect(daysField().disabled).toBe(false)
+    expect(page.querySelector('[data-testid="start-date-note"]')?.textContent).toContain(
+      'for the new plan only',
+    )
+    await typeInto('Start date', '2027-01-10')
+    await typeInto('Days', '3')
+    createMealPlan.mockResolvedValueOnce(
+      planOf([day(0), day(1), day(2)], { start_date: '2027-01-10' }),
+    )
+
+    await click(button('Generate the new plan', page))
+
+    expect(lastRequest().start_date).toBe('2027-01-10')
+    expect(lastRequest().days).toBe(3)
+    expect(dateField().disabled).toBe(true) // closed again once the new plan exists
+    expect(daysField().value).toBe('3')
+  })
+
+  it('what is typed while making a new plan does not touch the plan being kept', async () => {
+    const page = await withPlan()
+    await click(button('Start a new plan', page))
+    await typeInto('Start date', '2027-01-10')
+    await typeInto('Days', '3')
+    createMealPlan.mockResolvedValueOnce(FIRST)
+
+    await click(button('Re-roll unlocked days', page))
+
+    expect(lastRequest().start_date).toBe('2026-12-15')
+    expect(lastRequest().days).toBe(5)
+  })
+
+  it('"Keep this plan" backs out and the fields close on the plan’s own values', async () => {
+    const page = await withPlan()
+    await click(button('Start a new plan', page))
+    await typeInto('Days', '3')
+
+    await click(button('Keep this plan', page))
+
+    expect(daysField().disabled).toBe(true)
+    expect(daysField().value).toBe('5')
+    expect(dateField().value).toBe('2026-12-15')
+    expect(button('Generate the new plan', page)).toBeUndefined()
+    // What was typed is not kept in the saved form either.
+    const saved = JSON.parse(localStorage.getItem(PLAN_STORAGE_KEY) as string)
+    expect(saved.settings.days).toBe('5')
+    expect(saved.settings.startDate).toBe('2026-12-15')
+  })
+
+  function keepStoredPlan(settingsDate: string): void {
+    localStorage.setItem(
+      PLAN_STORAGE_KEY,
+      JSON.stringify({
+        version: 1,
+        savedAt: '2026-12-15T00:00:00Z',
+        settings: {
+          days: '5',
+          startDate: settingsDate,
+          servings: '2',
+          maxCookTime: '',
+          restrictions: [],
+          avoidText: '',
+          dislikes: [],
+        },
+        plan: FIRST,
+        locks: [],
+        cooked: {},
+        checked: [],
+      }),
+    )
+  }
+
+  it('a plan saved with a drifted form still shows, and starts a new plan from, the plan’s own days and date', async () => {
+    vi.setSystemTime(new Date('2026-12-14T12:00:00Z')) // the plan has not started: its date is still the next one
+    keepStoredPlan('2027-03-01') // a plan saved by an older version, whose form date had drifted
+    const stored = JSON.parse(localStorage.getItem(PLAN_STORAGE_KEY) as string)
+    stored.settings.days = '9'
+    localStorage.setItem(PLAN_STORAGE_KEY, JSON.stringify(stored))
+    createMealPlan.mockResolvedValue(FIRST)
+    const page = await mount()
+    expect(dateField().value).toBe('2026-12-15')
+    expect(daysField().value).toBe('5')
+    createMealPlan.mockClear()
+    createMealPlan.mockResolvedValueOnce(FIRST)
+
+    await click(button('Start a new plan', page))
+    await click(button('Generate the new plan', page))
+
+    expect(lastRequest().start_date).toBe('2026-12-15')
+    expect(lastRequest().days).toBe(5)
+  })
+
+  it('relaxing a partial plan, with the fields closed, makes the new plan from the plan’s own days and date', async () => {
+    const partial = planOf(
+      [
+        day(0),
+        day(1),
+        { state: 'unfilled', day_index: 2, date: '2026-12-17', locked: false, reason: 'None fit.' },
+      ],
+      {
+        plan_status: 'partial',
+        unfilled_days: [{ day_index: 2, date: '2026-12-17' }],
+        relaxations: [
+          {
+            change: 'Allow recipes of any cooking time',
+            kind: 'max_cook_time',
+            value: null,
+            fills_days: 1,
+            of_days: 1,
+          },
+        ],
+      },
+    )
+    localStorage.setItem(
+      PLAN_STORAGE_KEY,
+      JSON.stringify({
+        version: 1,
+        savedAt: '2026-12-15T00:00:00Z',
+        settings: {
+          days: '9', // a form that drifted
+          startDate: '2027-03-01',
+          servings: '2',
+          maxCookTime: '20',
+          restrictions: [],
+          avoidText: '',
+          dislikes: [],
+        },
+        plan: partial,
+        locks: [],
+        cooked: {},
+        checked: [],
+      }),
+    )
+    createMealPlan.mockResolvedValue(partial)
+    const page = await mount()
+    createMealPlan.mockClear()
+    createMealPlan.mockResolvedValueOnce(planOf([day(0), day(1), day(2)]))
+
+    await click(button('Allow recipes of any cooking time', page))
+
+    expect(lastRequest().days).toBe(3)
+    expect(lastRequest().start_date).toBe('2026-12-15')
+    expect(lastRequest().max_cook_time_minutes).toBeUndefined()
+  })
+
+  it('a plan that is over opens its fields, and one press of "Start a new plan" makes the next plan', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    vi.setSystemTime(new Date('2027-01-30T12:00:00Z'))
+    try {
+      keepStoredPlan('2026-12-15')
+      createMealPlan.mockResolvedValue(FIRST)
+      const page = await mount()
+
+      expect(dateField().disabled).toBe(false)
+      expect(daysField().disabled).toBe(false)
+      expect(dateField().value >= '2027-01-30').toBe(true) // not a day that has gone by
+      createMealPlan.mockClear()
+      createMealPlan.mockResolvedValueOnce(FIRST)
+      await click(button('Start a new plan', page))
+      expect(createMealPlan).toHaveBeenCalledTimes(1) // nothing to open: the fields were already open
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('no longer says that changed settings apply to later swaps in general', async () => {
+    const page = await withPlan()
+
+    expect(page.textContent).toContain('The start date belongs to the plan.')
+    expect(page.textContent).toContain(
+      'Restrictions and time limits apply to days you haven’t locked',
+    )
+    expect(page.textContent).not.toContain('Changed settings apply to later swaps too')
+  })
+
+  it('a cooked day shows, and is re-checked with, the servings the history recorded', async () => {
+    postCook.mockResolvedValue({ ...COOKED, meal: { ...COOKED.meal, servings_made: 5 } })
+    await withPlan()
+    let release: (plan: MealPlanResult) => void = () => undefined
+    createMealPlan.mockReturnValueOnce(
+      new Promise<MealPlanResult>((resolve) => (release = resolve)),
+    )
+
+    await click(button('Cook', dayEl(1)))
+    await click(button('Cook This', dayEl(1)))
+
+    // Before the server answers the day already reads what was recorded, not the plan's 2.
+    expect(dayEl(1).textContent).toContain('5 servings')
+    expect(lastRequest().day_specs?.[1]).toMatchObject({ state: 'done', servings: 5 })
+    await act(async () => release(afterCook({})))
+  })
+
+  it('a plan stored before days carried their own figure still works: servings are worked back from the cook', async () => {
+    const old = planOf([
+      day(0, 'r0', { servings: 4, leftover_days: ['2026-12-16'] }), // cooks 2 portions plus one leftover day
+      {
+        state: 'leftover',
+        day_index: 1,
+        date: '2026-12-16',
+        locked: false,
+        source_index: 0,
+      } as never,
+      day(2),
+    ])
+    localStorage.setItem(
+      PLAN_STORAGE_KEY,
+      JSON.stringify({
+        version: 1,
+        savedAt: '2026-12-15T00:00:00Z',
+        settings: {
+          days: '3',
+          startDate: '2027-03-01', // the form was changed after: neither it nor the 9 may leak into the plan
+          servings: '9',
+          maxCookTime: '',
+          restrictions: [],
+          avoidText: '',
+          dislikes: [],
+        },
+        plan: old,
+        locks: [],
+        cooked: {},
+        checked: [],
+      }),
+    )
+    createMealPlan.mockResolvedValue(old)
+
+    await mount()
+
+    const specs = lastRequest().day_specs ?? []
+    expect(specs[0]).toMatchObject({ state: 'locked', recipe_id: 'r0', servings: 2 })
+    expect(specs[2]).toMatchObject({ state: 'locked', recipe_id: 'r2', servings: 2 })
+    expect(lastRequest().start_date).toBe('2026-12-15')
+  })
+})
+
+describe('"Plan only the days I can cook" and locked days', () => {
+  const SHOPPING = planOf([
+    day(0),
+    day(1, 'r1', { can_cook: false, missing_ingredient_names: ['cabbage'] }),
+    day(2),
+    day(3, 'r3', { can_cook: false, missing_ingredient_names: ['rice'] }),
+    day(4),
+  ])
+
+  async function withLockedShoppingDay(): Promise<HTMLElement> {
+    createMealPlan.mockResolvedValueOnce(SHOPPING)
+    const page = await mount()
+    await click(button('Generate plan', page))
+    await click(button('Lock', dayEl(1)))
+    return page
+  }
+
+  it('asks before it takes a locked day off, naming the day and what it needs, and sends nothing yet', async () => {
+    const page = await withLockedShoppingDay()
+    createMealPlan.mockClear()
+
+    await click(button('Plan only the 3 days I can cook', page))
+
+    expect(page.querySelector('[data-testid="locked-shopping-confirm"]')?.textContent).toContain(
+      'Wed Dec 16 is locked and needs cabbage. Keep it, or take it off too?',
+    )
+    expect(createMealPlan).not.toHaveBeenCalled()
+  })
+
+  it('Keep it holds the lock and still takes the unlocked shopping day off', async () => {
+    const page = await withLockedShoppingDay()
+    await click(button('Plan only the 3 days I can cook', page))
+    createMealPlan.mockResolvedValueOnce(
+      planOf([
+        day(0),
+        day(1, 'r1', { can_cook: false, missing_ingredient_names: ['cabbage'] }),
+        day(2),
+        { state: 'off', day_index: 3, date: '2026-12-18', locked: false },
+        day(4),
+      ]),
+    )
+
+    await click(button('Keep it (4 days)', page))
+
+    expect(lastRequest().day_specs?.map((s) => s.state)).toEqual([
+      'locked',
+      'locked',
+      'locked',
+      'off',
+      'locked',
+    ])
+    expect(dayEl(1).textContent).toContain('locked')
+    expect(page.querySelector('[data-testid="locked-shopping-confirm"]')).toBeNull()
+  })
+
+  it('Take it off too drops the lock, because the user said so', async () => {
+    const page = await withLockedShoppingDay()
+    await click(button('Plan only the 3 days I can cook', page))
+    createMealPlan.mockResolvedValueOnce(
+      planOf([
+        day(0),
+        { state: 'off', day_index: 1, date: '2026-12-16', locked: false },
+        day(2),
+        { state: 'off', day_index: 3, date: '2026-12-18', locked: false },
+        day(4),
+      ]),
+    )
+
+    await click(button('Take it off too (3 days)', page))
+
+    expect(lastRequest().day_specs?.map((s) => s.state)).toEqual([
+      'locked',
+      'off',
+      'locked',
+      'off',
+      'locked',
+    ])
+    expect(page.textContent).toContain('0 locked')
+  })
+
+  it('with no locked day among the shopping days it goes straight ahead, as before', async () => {
+    createMealPlan.mockResolvedValueOnce(SHOPPING)
+    const page = await mount()
+    await click(button('Generate plan', page))
+    createMealPlan.mockResolvedValueOnce(planOf([day(0), day(2), day(4)]))
+
+    await click(button('Plan only the 3 days I can cook', page))
+
+    expect(page.querySelector('[data-testid="locked-shopping-confirm"]')).toBeNull()
+    expect(lastRequest().day_specs?.map((s) => s.state)).toEqual([
+      'locked',
+      'off',
+      'locked',
+      'off',
+      'locked',
+    ])
   })
 })

@@ -3,7 +3,14 @@ import { shoppableSections } from '@/lib/assumedAvailable'
 import { formatCount } from '@/lib/countText'
 import { notSplitWords } from '@/lib/cookDisplay'
 import type { PlanSettings } from '@/lib/planSettings'
-import type { MealPlanDay, MealPlanResult, PlanDaySpec, Readiness, RunsOut } from '@/types/mealPlan'
+import type {
+  MealPlanDay,
+  MealPlanResult,
+  PlanDaySpec,
+  PlannedDay,
+  Readiness,
+  RunsOut,
+} from '@/types/mealPlan'
 import type { DeductedIngredient, SkippedIngredient } from '@/types/cook'
 import type { GroceryList, ReconcileSummary } from '@/types/pantry'
 
@@ -175,14 +182,34 @@ export function clearStoredPlan(slot: PlanSlot = 'draft'): void {
 
 // ---- day specs: what to tell the server about each day -------------------------------------------------
 
+/**
+ * What one eating day of a cook day was planned for: the server's figure, or, for a plan stored before the server
+ * sent it, worked back from what the cook makes (portions, once more for each leftover day eating from it).
+ */
+export function portionsOf(day: PlannedDay): number {
+  if (day.portions) return day.portions
+  return Math.max(1, Math.round(day.servings / (1 + (day.leftover_days?.length ?? 0))))
+}
+
 const keep = (day: MealPlanDay): PlanDaySpec => {
   if (day.state === 'off') return { state: 'off' }
   // A day nothing could fill is tried again: the pantry or the settings may have changed.
   if (day.state === 'unfilled') return { state: 'open' }
   if (day.state === 'leftover') return { state: 'leftover', source_index: day.source_index }
+  // Kept days carry their own servings: changing the plan's default must not change a day nobody re-planned.
   if (day.state === 'done')
-    return { state: 'done', recipe_id: day.recipe_id, recipe_name: day.recipe_name }
-  return { state: 'locked', recipe_id: day.recipe_id, recipe_name: day.recipe_name }
+    return {
+      state: 'done',
+      recipe_id: day.recipe_id,
+      recipe_name: day.recipe_name,
+      servings: day.servings,
+    }
+  return {
+    state: 'locked',
+    recipe_id: day.recipe_id,
+    recipe_name: day.recipe_name,
+    ...(day.state === 'planned' ? { servings: portionsOf(day) } : {}),
+  }
 }
 
 /** Every day kept exactly as it is, except `open` ones (to be chosen again) and `off` ones (not cooking). */
@@ -337,8 +364,15 @@ export function planDrift(stored: MealPlanResult, fresh: MealPlanResult): PlanDr
 
 // ---- cooking a planned day ------------------------------------------------------------------------------
 
-/** The plan with one planned day turned into a cooked one, right away, before anything is recomputed. */
-export function markCooked(plan: MealPlanResult, index: number): MealPlanResult {
+/**
+ * The plan with one planned day turned into a cooked one, right away, before anything is recomputed. `servingsMade`
+ * is what the meal history recorded for it: the day shows that, never the plan's number.
+ */
+export function markCooked(
+  plan: MealPlanResult,
+  index: number,
+  servingsMade?: number,
+): MealPlanResult {
   return {
     ...plan,
     days: plan.days.map((day): MealPlanDay => {
@@ -351,7 +385,7 @@ export function markCooked(plan: MealPlanResult, index: number): MealPlanResult 
         recipe_id: day.recipe_id,
         recipe_name: day.recipe_name,
         cuisine: day.cuisine,
-        servings: day.servings,
+        servings: servingsMade ?? day.servings,
       }
     }),
   }
@@ -468,9 +502,14 @@ export function shoppingDays(plan: MealPlanResult): number[] {
     .map((d) => d.day_index)
 }
 
-/** The smaller plan: every day that needs shopping (or could not be filled) becomes a day off, the rest kept. */
-export function cookableOnlySpecs(plan: MealPlanResult): PlanDaySpec[] {
-  const shopping = new Set(shoppingDays(plan))
+/**
+ * The smaller plan: every day that needs shopping (or could not be filled) becomes a day off, the rest kept.
+ * `keepLocked` names locked days that need shopping and are kept anyway (the user was asked): a lock is never
+ * dropped by a bulk action without a yes.
+ */
+export function cookableOnlySpecs(plan: MealPlanResult, keepLocked: number[] = []): PlanDaySpec[] {
+  const kept = new Set(keepLocked)
+  const shopping = new Set(shoppingDays(plan).filter((i) => !kept.has(i)))
   // A day that eats a dropped day's leftovers has nothing left to eat.
   const eatsDropped = plan.days.flatMap((d) =>
     d.state === 'leftover' && shopping.has(d.source_index) ? [d.day_index] : [],

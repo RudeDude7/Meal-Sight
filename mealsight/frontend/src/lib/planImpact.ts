@@ -26,6 +26,7 @@ async function evaluate(
     ...toRequest(stored.settings, {
       daySpecs: refreshSpecs(stored.plan),
       days: stored.plan.days.length,
+      startDate: stored.plan.start_date,
     }),
     timezone: clientTimezone(),
     ...(withoutPantryItemIds.length > 0 ? { without_pantry_item_ids: withoutPantryItemIds } : {}),

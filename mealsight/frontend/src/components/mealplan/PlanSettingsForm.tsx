@@ -18,6 +18,18 @@ interface PlanSettingsFormProps {
   /** After a refused plan: single changes that would give one (each was tried). */
   relaxations?: Relaxation[]
   onRelax?: (relaxation: Relaxation) => void
+  /** The existing plan's own start date and length: its identity, shown in place of the form's while it exists. */
+  planStartDate?: string | null
+  planDays?: number | null
+  /**
+   * Days and the start date accept input: there is no plan, the user is making a new one (`creating`), or the plan
+   * is over. While a plan is running they belong to it, and re-planning ignores the form's, so the fields refuse.
+   */
+  fieldsOpen?: boolean
+  /** The user pressed "Start a new plan": the fields are open for the new plan, and the button generates it. */
+  creating?: boolean
+  onStartNew?: () => void
+  onCancelNew?: () => void
 }
 
 const FIELD =
@@ -43,8 +55,17 @@ export function PlanSettingsForm({
   error,
   relaxations = [],
   onRelax,
+  planStartDate = null,
+  planDays = null,
+  fieldsOpen = false,
+  creating = false,
+  onStartNew,
+  onCancelNew,
 }: PlanSettingsFormProps) {
   const sources = profileSources(settings, profile)
+  // A running plan's length and start date are its own (day i is always start + i): the fields refuse input rather
+  // than accept a number and discard it on the next re-roll. "Start a new plan" opens them.
+  const fixed = hasPlan && !fieldsOpen
   const set = (patch: Partial<PlanSettings>): void => onChange({ ...settings, ...patch })
   const hasProfile =
     profile.dietary_restrictions.length > 0 ||
@@ -60,9 +81,9 @@ export function PlanSettingsForm({
             type="number"
             min={1}
             max={14}
-            value={settings.days}
+            value={fixed ? String(planDays ?? settings.days) : settings.days}
             onChange={(event) => set({ days: event.target.value })}
-            disabled={disabled}
+            disabled={disabled || fixed}
             className={`w-16 ${FIELD}`}
             aria-label="Days"
           />
@@ -71,9 +92,9 @@ export function PlanSettingsForm({
           <span className="text-label text-ink-600">Start date</span>
           <input
             type="date"
-            value={settings.startDate}
+            value={fixed ? (planStartDate ?? settings.startDate) : settings.startDate}
             onChange={(event) => set({ startDate: event.target.value })}
-            disabled={disabled}
+            disabled={disabled || fixed}
             className={FIELD}
             aria-label="Start date"
           />
@@ -104,6 +125,21 @@ export function PlanSettingsForm({
           />
         </label>
       </div>
+      {hasPlan && (
+        <div className="-mt-3 flex flex-col gap-1">
+          <p className="text-label text-steel-400" data-testid="servings-default-note">
+            Servings is the default for days you re-roll, swap or add back. Days you locked, and
+            days already cooked, keep their own.
+          </p>
+          <p className="text-label text-steel-400" data-testid="start-date-note">
+            {fixed
+              ? 'Days and the start date belong to this plan. To change them, use “Start a new plan”; to drop one day, use Remove on that day.'
+              : creating
+                ? 'Days and the start date are for the new plan only; this plan keeps its own until you generate it.'
+                : ''}
+          </p>
+        </div>
+      )}
       {sources.servingsFromProfile && (
         <p className="-mt-3 text-label text-steel-400" data-testid="servings-source">
           Servings filled in from your profile (household of {settings.servings}).
@@ -201,9 +237,24 @@ export function PlanSettingsForm({
       </label>
 
       <div className="flex flex-wrap items-center gap-3">
-        <Button variant="primary" onClick={onGenerate} disabled={disabled}>
-          {disabled ? 'Planning…' : hasPlan ? 'Start a new plan' : 'Generate plan'}
+        <Button
+          variant="primary"
+          onClick={hasPlan && !fieldsOpen && onStartNew ? onStartNew : onGenerate}
+          disabled={disabled}
+        >
+          {disabled
+            ? 'Planning…'
+            : !hasPlan
+              ? 'Generate plan'
+              : creating
+                ? 'Generate the new plan'
+                : 'Start a new plan'}
         </Button>
+        {creating && onCancelNew && (
+          <Button variant="ghost" onClick={onCancelNew} disabled={disabled}>
+            Keep this plan
+          </Button>
+        )}
         {sources.overridden && (
           <Button variant="ghost" onClick={onResetToProfile} disabled={disabled}>
             Reset to my profile
@@ -211,7 +262,8 @@ export function PlanSettingsForm({
         )}
         {hasPlan && (
           <span className="text-label text-steel-400">
-            A new plan replaces this one and its locks. Changed settings apply to later swaps too.
+            A new plan replaces this one and its locks. Restrictions and time limits apply to days
+            you haven’t locked. The start date belongs to the plan.
           </span>
         )}
       </div>

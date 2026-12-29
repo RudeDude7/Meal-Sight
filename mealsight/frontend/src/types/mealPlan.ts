@@ -13,6 +13,12 @@ export interface PlanDaySpec {
   recipe_name?: string | null
   /** leftover only: the earlier day this one eats from. */
   source_index?: number | null
+  /**
+   * What this day was planned for, so a day the user fixed keeps its own figure when the plan's default changes.
+   * A locked day: portions per eating day. A cooked day: the servings the meal history recorded. Absent, the
+   * day takes the plan's servings.
+   */
+  servings?: number | null
 }
 
 export interface MealPlanRequest {

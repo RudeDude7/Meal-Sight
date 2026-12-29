@@ -2285,6 +2285,30 @@ place since 2026-12-14 and described a system that no longer exists.
  - README: one line under the description says the project was built with AI assistance under the author's architecture and verification, linking the document.
  - Not committed. No code changed.
 
+119d. MEAL PLAN TESTER PASS, AND A LOCKED DAY KEEPS ITS OWN SERVINGS AND DATE (2026-12-29; uncommitted)
+ - TESTER PASS (scratch stack, real browser; nothing in the real databases touched). Found and not yet fixed: (1) "Re-roll unlocked days" alternates between two plans, because it
+   excludes only the recipes the open days hold now (A, B, C, B, C in the browser; with locks too); (4) with a leftover pairing the held source counts as "unlocked", so a re-roll runs and
+   changes nothing, silently; (5) "Eat it another day" ADDS a second leftover day (6 servings), it does not move it; (6) lock the later days and the leftover button vanishes with no
+   reason (the server's reason predates the locks); (7) two tabs: a stale tab overwrites storage and a cooked day reads planned again, and the second cook within the hour replays the first
+   receipt without recording anything (a consequence of KNOWN_ISSUES #23); (8) a partial purchase's returning line is labelled "new" (a consequence of #24). The checklist "unchanged after
+   a re-roll" did NOT reproduce on a draft (it changed on every re-roll); it looks unchanged only when roll 3 returns roll 1, or on a confirmed plan before the banner is accepted (#14).
+   The two balances agreed with each other, the shopping list and the cook's real deduction in every case tried.
+ - FIXED, small: "1 eating days from 1 cooks" and "Tue Dec 29 to Tue Dec 29 ... 0 of those are shared across days" on a one-day plan.
+ - FINDING 2, BUILT AS (a): a locked day is frozen. PlanDaySpec and the request body take an optional `servings` (1-24): portions per eating day for a locked day, what the meal history
+   recorded for a cooked day (shown as is, never multiplied); absent, the plan's number (old stored plans work the figure back from the cook). Every kept day sends its own figure, so
+   the form's Servings is only the default for days that are re-rolled, swapped or added back. Re-planning, the reload check and the Pantry what-if use the plan's own start date.
+   Days and Start date are disabled while a plan exists and say so; "Start a new plan" is now two steps (it opens both fields, "Generate the new plan" generates, "Keep this plan"
+   backs out); a plan that is over opens them at once. An extra "different start date" button I had added duplicated that and was removed. Footer: "Restrictions and time limits apply to
+   days you haven't locked. The start date belongs to the plan."
+ - FINDING 3: "Plan only the N days I can cook" no longer takes a locked day off silently. It asks ("Wed Dec 30 is locked and needs cabbage. Keep it, or take it off too?", with the day
+   counts on the buttons); missing ingredients and runs-out keep the day; "recipe removed" already had its own state.
+ - VERIFIED in the browser: lock day 1, Servings 4, re-roll (day 1 stays 2, the rest 4); the prompt (Keep holds the lock, Take off drops it); a cooked day shows history's figure (made 3
+   at a form default of 4, still 3 after reload); mixed servings: day 4 at 4 servings drew 240 g in the ledger and 240.0 g came off the pantry, list 234 g = the two shortfalls; an old
+   stored plan with no per-day figure and a drifted form (9 servings, other date) kept its days and dates. 22 behaviour removals each fail at least one test (three survivors exposed
+   untested paths, now covered).
+ - Not done: the Days field's "accepts input while a plan is being made, ignored by a re-roll of the old plan" (labelled, not removed); findings 1, 4-8 above.
+ - Backend 3311 (7 new), frontend 651 (27 new), ruff, ruff format, mypy --strict clean. Not committed.
+
 ---------------------------------------------------------------------
 5. WHAT THE RECORDED EVALUATION SCORES DESCRIBE
 ---------------------------------------------------------------------

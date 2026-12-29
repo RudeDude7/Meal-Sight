@@ -175,7 +175,12 @@ export function MealPlan() {
   // The form is kept as it is edited, plan or no plan, so leaving the page mid-edit loses nothing. A start date
   // already gone by is moved to today rather than planning a week that has passed.
   const [settings, setSettings] = useState<PlanSettings>(() => {
-    if (initial) return initial.settings
+    // A plan that is over opens its date field (a new plan is the only thing left to make): its date must not be
+    // a day gone by.
+    if (initial)
+      return planIsPast(initial.plan, today) && initial.settings.startDate < today
+        ? { ...initial.settings, startDate: today }
+        : initial.settings
     const kept = readJson(SETTINGS_DRAFT_KEY, 'local', (v) =>
       isObject(v) && typeof v.startDate === 'string' ? (v as unknown as PlanSettings) : null,
     )
@@ -191,6 +196,9 @@ export function MealPlan() {
   const [cooked, setCooked] = useState<Record<string, CookedRecord>>(initial?.cooked ?? {})
   const [checked, setChecked] = useState<string[]>(initial?.checked ?? [])
   const [checking, setChecking] = useState(false)
+  // Days and the start date belong to a running plan, so their fields refuse input; "Start a new plan" opens them
+  // for the NEXT plan (this is that state), and "Generate the new plan" or "Keep this plan" closes them again.
+  const [creating, setCreating] = useState(false)
   const [afterCook, setAfterCook] = useState<{
     date: string
     affected: AffectedDay[]
@@ -211,6 +219,12 @@ export function MealPlan() {
 
   const busy = loading || action !== null || checking
   const isPast = plan !== null && planIsPast(plan, today)
+  // Days and the start date are the plan's while it is running; once it is over, or while a new one is being made,
+  // they are the next plan's.
+  const fieldsOpen = creating || isPast
+  // What a NEW plan is made with when the fields are closed: the values they show (the plan's), never a stale form.
+  const newPlanStart = plan !== null && !fieldsOpen ? plan.start_date : undefined
+  const newPlanDays = plan !== null && !fieldsOpen ? plan.days.length : undefined
   const status = confirmed ? (isPast ? 'past' : 'confirmed') : 'draft'
   // A confirmed plan that is over is kept to look at, not changed.
   const frozen = confirmed !== null && isPast
@@ -236,7 +250,11 @@ export function MealPlan() {
     refreshed.current = true
     const stored = initial.plan
     createMealPlan(
-      toRequest(initial.settings, { daySpecs: refreshSpecs(stored), days: stored.days.length }),
+      toRequest(initial.settings, {
+        daySpecs: refreshSpecs(stored),
+        days: stored.days.length,
+        startDate: stored.start_date,
+      }),
     )
       .then((fresh) => {
         const found = planDrift(stored, fresh)
@@ -264,15 +282,22 @@ export function MealPlan() {
       exclude: string[] | undefined,
       count: number,
       allowPartial = true,
+      newPlanStartDate?: string,
     ) =>
       createMealPlan({
-        ...toRequest(settings, { daySpecs, exclude, days: count }),
+        // Re-planning (day specs given) keeps the plan's own start date; the form's is for a new plan.
+        ...toRequest(settings, {
+          daySpecs,
+          exclude,
+          days: count,
+          startDate: daySpecs ? plan?.start_date : newPlanStartDate,
+        }),
         allow_partial: allowPartial,
         pinned_days: locks,
         recently_planned: loadSeenRecipes(),
         timezone,
       }),
-    [settings, timezone, locks],
+    [settings, timezone, locks, plan?.start_date],
   )
 
   async function handleGenerate(using: PlanSettings = settings): Promise<void> {
@@ -290,9 +315,18 @@ export function MealPlan() {
     try {
       const result =
         using === settings
-          ? await request(undefined, undefined, Number(settings.days))
+          ? await request(
+              undefined,
+              undefined,
+              newPlanDays ?? Number(settings.days),
+              true,
+              newPlanStart,
+            )
           : await createMealPlan({
-              ...toRequest(using, { days: Number(using.days) }),
+              ...toRequest(using, {
+                days: newPlanDays ?? Number(using.days),
+                startDate: newPlanStart,
+              }),
               recently_planned: loadSeenRecipes(),
               timezone,
             })
@@ -305,6 +339,7 @@ export function MealPlan() {
         setListProblem(null)
       }
       setReplacePrompt(null)
+      setCreating(false)
       setPlan(result)
       rememberPlan(result, today)
       setLocks([])
@@ -404,7 +439,7 @@ export function MealPlan() {
     rating: number | null,
   ): Promise<void> {
     if (!plan) return
-    const marked = markCooked(plan, index)
+    const marked = markCooked(plan, index, response.meal.servings_made ?? undefined)
     const cookedDate = plan.days[index]?.date ?? ''
     setPlan(marked)
     setLocks((current) => current.filter((i) => i !== index))
@@ -641,9 +676,29 @@ export function MealPlan() {
     void handleGenerate(next)
   }
   /** Keep only the days that can be cooked now: the others become days off (the existing day-off state). */
-  const cookableOnly = (): void => {
+  const cookableOnly = (keepLocked: number[] = []): void => {
     if (!plan) return
-    void replan({ kind: 'regenerate' }, cookableOnlySpecs(plan), [])
+    void replan({ kind: 'regenerate' }, cookableOnlySpecs(plan, keepLocked), [])
+  }
+  /** "Start a new plan": opens Days and the start date for the new plan, from what the running plan has. */
+  const startNew = (): void => {
+    if (!plan) return
+    setSettings((current) => ({
+      ...current,
+      days: String(plan.days.length),
+      startDate: plan.start_date < today ? today : plan.start_date,
+    }))
+    setCreating(true)
+  }
+  /** Back out of making a new plan: the fields close on the running plan's own values. */
+  const cancelNew = (): void => {
+    if (!plan) return
+    setSettings((current) => ({
+      ...current,
+      days: String(plan.days.length),
+      startDate: plan.start_date,
+    }))
+    setCreating(false)
   }
   /** "Cook once, eat twice": the day the user chose becomes leftovers of this one. The server does the rest. */
   const addLeftoverDay = (index: number, target: number): void => {
@@ -680,6 +735,12 @@ export function MealPlan() {
           disabled={busy}
           hasPlan={plan !== null}
           error={error}
+          planStartDate={plan?.start_date ?? null}
+          planDays={plan?.days.length ?? null}
+          fieldsOpen={fieldsOpen}
+          creating={creating}
+          onStartNew={startNew}
+          onCancelNew={cancelNew}
         />
       </div>
 
@@ -842,6 +903,7 @@ export function MealPlan() {
               busy={busy}
               onRelax={relax}
               onCookableOnly={cookableOnly}
+              locks={locks}
               readOnly={settled}
             />
 

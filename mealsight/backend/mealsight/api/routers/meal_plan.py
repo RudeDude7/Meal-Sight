@@ -48,6 +48,8 @@ class PlanDayBody(BaseModel):
     recipe_name: str | None = Field(default=None, max_length=200)
     # leftover only: the earlier day this one eats from (see mealsight.planning.leftovers).
     source_index: int | None = Field(default=None, ge=0, le=MAX_PLAN_DAYS)
+    # What this day was planned for (see mealsight.planning.models.PlanDaySpec); absent, the plan's servings.
+    servings: int | None = Field(default=None, ge=1, le=24)
 
 
 class SeenPlan(BaseModel):

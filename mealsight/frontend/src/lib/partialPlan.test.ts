@@ -54,9 +54,9 @@ describe('the smaller version of a partial plan', () => {
 
   it('turns exactly those days off (the existing day-off state) and keeps the rest', () => {
     expect(cookableOnlySpecs(p)).toEqual([
-      { state: 'locked', recipe_id: 'r0', recipe_name: 'Recipe 0' },
+      { state: 'locked', recipe_id: 'r0', recipe_name: 'Recipe 0', servings: 2 },
       { state: 'off' },
-      { state: 'locked', recipe_id: 'r2', recipe_name: 'Recipe 2' },
+      { state: 'locked', recipe_id: 'r2', recipe_name: 'Recipe 2', servings: 2 },
       { state: 'off' },
     ])
   })

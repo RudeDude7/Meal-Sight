@@ -811,9 +811,17 @@ async def generate_meal_plan(
     specs = leftover_plan.specs
     leftover_of = {i: src for src, idxs in leftover_plan.sources.items() for i in idxs}
 
+    def portions_of(index: int) -> int:
+        """What one eating day of this day is planned for: the day's own figure when the user fixed one (a
+        lock keeps it when the plan's servings change), otherwise the plan's servings."""
+        return specs[index].servings or servings
+
     def cook_servings(index: int) -> int:
-        """What a cook day makes: the plan's servings, once more for each leftover day that eats from it."""
-        return servings * (1 + len(leftover_plan.sources.get(index, [])))
+        """What a cook day makes: its portions, once more for each leftover day that eats from it. A cooked
+        day is what the meal history recorded and nothing is added to it: that cook has happened."""
+        if specs[index].state == "done" and specs[index].servings:
+            return specs[index].servings or servings
+        return portions_of(index) * (1 + len(leftover_plan.sources.get(index, [])))
 
     zone = resolve_timezone(timezone)
     today = today or today_in(zone)
@@ -1037,7 +1045,7 @@ async def generate_meal_plan(
                 "cuisine": day.cuisine,
                 "protein_type": day.protein_type,
                 "servings": day_servings,
-                "portions": servings,
+                "portions": portions_of(day.day_index),
                 "leftover_days": [
                     (start + timedelta(days=i)).isoformat()
                     for i in leftover_plan.sources.get(day.day_index, [])
@@ -1082,7 +1090,7 @@ async def generate_meal_plan(
                     "recipe_id": spec.recipe_id,
                     "recipe_name": spec.recipe_name or spec.recipe_id,
                     "cuisine": None,
-                    "servings": servings,
+                    "servings": cook_servings(index),
                 }
             elif index in off_days:
                 by_index[index] = {"day_index": index, "date": date_text, "state": "off", "locked": False}
@@ -1113,7 +1121,11 @@ async def generate_meal_plan(
                     "recipe_id": source_day["recipe_id"],
                     "recipe_name": source_day["recipe_name"],
                     "cuisine": source_day.get("cuisine"),
-                    "servings": servings,
+                    # Portions eaten that day: what its cook day was planned for per eating day. A cooked
+                    # source records what was made in total, so its portions are the plan's.
+                    "servings": portions_of(src)
+                    if src is not None and source_day["state"] == "planned"
+                    else servings,
                 }
             else:
                 by_index[index] = {

@@ -98,7 +98,7 @@ threshold, no specificity, no synonyms, avoid filter off, can_cook ignoring crit
 make cases fail. One did not (removing the protected-term list changed nothing), which exposed a weak case; it was replaced.
 
 **Scorer verification.** Every scorer has known-answer fixture tests (a dietary violation fails; a correct refusal
-passes; a score right with a misclassified ingredient fails; and so on). 2,671 backend tests and 450 frontend tests cover the system and the suite.
+passes; a score right with a misclassified ingredient fails; and so on). 3,304 backend tests and 624 frontend tests (counted 2026-12-29) cover the system and the suite.
 
 **Provenance.** Every scorecard records: model ids; hashes of the three prompts; hashes of the lexicons and rule sets in
 code (diet groups, dietary vocabulary, protein lexicon, cuisine families, avoid groups, restriction-detection patterns,
@@ -377,7 +377,7 @@ These are open, measured, and deliberately not hidden by the passing scores abov
    alcohol, shellfish and meat-with-dairy are excluded, and the answer says that slaughter and certification cannot be verified.
 4. **Provenance hashes do not cover code logic** (above); a behavioural change to ranking shows only in the git diff hash. Treating
    water and ice as available is such a change: it moved no hash and took cookable recipes from 6 to 13 of 250 on the 80-row live
-   pantry (73 of 250 on the demo pantry today).
+   pantry (73 of 250 on the demo pantry, re-measured 2026-12-29).
 5. **Not covered by a dimension:** the multi-day meal planner (it received the same profile fixes and has unit tests but no
    scored cases), the `find_substitutions` tool (documented to ignore the user's diet), and the cook endpoint's use of the matcher.
 6. **Operational quirk, no longer observed:** earlier runs did not exit by themselves after writing the scorecard (an open

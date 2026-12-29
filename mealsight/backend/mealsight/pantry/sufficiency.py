@@ -12,16 +12,17 @@ pantry's rows, and reports, for every line the pantry matched, one of:
 
 THE QUANTITIES ARE THE DEDUCTION'S. A recipe shown as sufficient must not come up short when cooked,
 so this uses the same arithmetic POST /api/cook uses: the same scale factor (servings made over the
-recipe's base), a countable item rounded UP to a whole one, a packaged item with a stated amount
-converted to g or ml with the same density table and compared with what is left, and the same rule
+recipe's base), an indivisible item (an egg, a can, a tin, a packet, a stock cube) rounded UP to a whole
+one and anything else exact, a packaged item with a stated amount converted to g or ml with the same
+conversions (pantry.deduction.package_draw) and compared with what is left, and the same rule
 for when two units can be subtracted at all (pantry.unit_compat). Where the deduction would skip a
 line (a unit mismatch, no density), this says "not checked" and does not guess. "Short" is exactly
 "the deduction would clamp and report a shortfall".
 
 IT DOES NOT CHANGE can_cook, THE SCORE, OR ANY THRESHOLD. Only about a fifth of lines can be checked
-on a pantry where nobody has entered container amounts, so blocking the measurably short recipe
-while a dozen unmeasurable ones pass would be arbitrary. The user is shown what is known and what is
-not, and judges.
+on a pantry where nobody has entered container amounts (18% on the demo fixture, measured 2026-12-29), so
+blocking the measurably short recipe while a dozen unmeasurable ones pass would be arbitrary. The user is
+shown what is known and what is not, and judges.
 
 Pure: no database, no model, no network.
 """

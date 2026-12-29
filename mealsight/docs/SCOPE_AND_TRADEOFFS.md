@@ -35,7 +35,7 @@ The project is a single-user demo on free tiers. Everything below follows from t
   British- and international-leaning, which also shapes the dietary tags (see KNOWN_ISSUES #1).
 - **The demo pantry is one pantry.** It is real photo output (kept uncurated, vision noise included), hand-added
   oils, salt and spices, and a hand-added `kitchen_basics` section of what a typical kitchen holds (eggs, rice, pasta,
-  stock and so on); 73 of 250 recipes are cookable from it under the gap rule (68 before water and ice stopped being treated as shoppable; the older "9 from the photos and spices alone" was measured before that change and has not been re-measured).
+  stock and so on); 73 of 250 recipes are cookable from it under the gap rule (re-measured 2026-12-29; 68 before water and ice stopped being treated as shoppable; the older "9 from the photos and spices alone" was measured before that change and has not been re-measured).
   Refusal is still common for a constrained request, and every evaluation pass describes this pantry, not pantries in
   general.
 - **Ingredient equivalence is a short, explicit list, not a taxonomy.** A pantry "bread" partly satisfies a recipe's
@@ -147,50 +147,76 @@ display only. It never changes `can_cook`, the score, a threshold or any evaluat
 250 match scores were identical before and after), because a gate that bites only the measurable lines is arbitrary:
 
 - **Only about a fifth of lines can be checked** on a pantry where nobody has entered container amounts. Measured on the
-  demo fixture: of 491 matched lines in the 68 recipes that were cookable when this was measured (2026-12-14; the demo pantry now has 73 and the split has not been re-measured), 19% checkable, 80% not. On a real pantry 36% of the lines
-  in its cookable recipes, 50% across the corpus. Blocking the one recipe that is measurably short while a dozen
+  demo fixture (which has none), on 2026-12-29: of 522 matched lines in the 73 recipes cookable from it, 96 (18%) were
+  checkable and 426 not, which is 1.3 checkable lines per cookable recipe (median 1). On 2026-12-14 it was 19% of 491 lines
+  in 68 recipes. On a real pantry, 36% of the lines in its cookable recipes and 50% across the corpus (measured 2026-12-14,
+  before container sizes were entered there; not re-measured). Blocking the one recipe that is measurably short while a dozen
   unmeasurable ones pass would look rigorous and be selective.
 - **Unknown passes, visibly.** "Quantities not checked for 4 of 6 lines you have" is always shown, with the reason per line.
-  Treating unknown as failing would leave 0 of 68 demo recipes cookable. The quantities used are exactly the deduction's
-  (same scaling, countables rounded up, same conversions), so a line shown as enough cannot come up short when cooked.
+  Treating unknown as failing would leave 0 of 68 demo recipes cookable (counted 2026-12-14; not re-counted). The quantities
+  used are exactly the deduction's (the same function, `amount_to_deduct`: an indivisible item, meaning an egg, can, tin,
+  packet or stock cube, is rounded up to a whole one and everything else is exact; the same conversions), so a line shown as
+  enough cannot come up short when cooked.
 - **The demo fixture was not given amounts to look better.** Its staples are "1 bag" and "1 bottle", as a real pantry's are
   before anyone types an amount; improving the number by editing the fixture would misrepresent it.
 
-**The lever that makes this worth more over time is entering amounts.** 84% of the unchecked lines (330 of 395) are container
-rows with no amount ("1 jar", "1 bag"). The recipe side can already be expressed for about 90% of matched lines (83% with
-the current 56-ingredient density table), so if every packaged item carried an amount (Add Item takes one, and Edit can add
-one to an existing row) coverage would move from about 19% to about 83%. The feature is a modest display today and grows with
+**The lever that makes this worth more over time is entering amounts.** On 2026-12-14, 84% of the unchecked lines (330 of
+395) were container rows with no amount ("1 jar", "1 bag"), and with the then 56-ingredient density table the recipe side
+could be expressed for about 90% of matched lines, so entering every packaged item's amount was projected to move
+coverage from about 19% to about 83%. Conversion has grown since (see "Where quantity tracking reaches"): measured on the
+author's pantry on 2026-12-28, the share of matched lines that deduct went from 13% to 74% once the 45 rows that matter had a
+container amount (Add Item takes one, and Edit can add one to an existing row). The feature is a modest display today and grows with
 every amount entered; cross-day demand, the next gap, is now tracked too ([KNOWN_ISSUES.md](KNOWN_ISSUES.md) #10), and binds on exactly the lines this section says can be checked.
 
 ### Where quantity tracking reaches
 
-MealSight compares recipe amounts against pantry quantities wherever the units allow it, and reports the rest as
-unchecked rather than estimating.
+MealSight compares recipe amounts against pantry quantities wherever the units allow it, converting between a measure and a
+weight only from a sourced figure (see the reversal below), and reports the rest as unchecked.
 
-In practice that means roughly one or two ingredient lines per recipe. Most pantry rows are held the way people actually
-store food ("1 jar", "1 head", "1 bag"), and nothing in those units can be compared to "200 g" or "2 cups". The same
-boundary explains three behaviours that otherwise look like gaps: the sufficiency display ("have 1 of 3") covers only the
-lines it can measure, cooking deducts only those lines, and cross-day depletion in the meal planner binds on only a few
-ingredients per plan.
+On a pantry with no container amounts entered that means roughly one or two ingredient lines per recipe (1.3 on average
+across the demo fixture's cookable recipes, measured 2026-12-29). Most pantry rows are held the way people actually store
+food ("1 jar", "1 head", "1 bag"), and nothing in those units can be compared to "200 g" or "2 cups" until a container
+amount is entered for the row. The same boundary explains three behaviours that otherwise look like gaps: the sufficiency
+display ("have 1 of 3") covers only the lines it can measure, cooking deducts only those lines, and cross-day depletion in
+the meal planner binds on only a few ingredients per plan. All three widen as rows are given container amounts.
 
-Closing it would mean unit conversion: density tables, assumed package sizes, count-to-weight estimates. We decided against
-it. Those are all estimates, they stack, and the failure mode is silent. Telling someone they have 0.7 of the chicken they
-need when they have plenty is worse than telling them it could not be checked.
+**Reversed on 2026-12-28: the decision to stay out of unit conversion.** This section originally said that closing the
+boundary would mean unit conversion (density tables, assumed package sizes, count-to-weight estimates), that those are all
+estimates which stack and fail silently, and that "telling someone they have 0.7 of the chicken they need when they have
+plenty is worse than telling them it could not be checked", and it recorded the decision against doing it (written in
+December, with the sufficiency display of 2026-12-14 and the cross-day depletion of 2026-12-21).
 
-Measured effect: adding cross-day depletion tracking, which fixed a real bug where plans could be genuinely infeasible,
+What changed it was measurement: on the author's pantry only 13% of matched recipe lines could be taken off it when cooked,
+and nutrition could show a figure for only 126 of 250 recipes (7 of them complete) because bare counts and volumes had no
+weight. What was decided instead is narrower than the original proposal: convert wherever a **sourced** figure exists, and
+nowhere else. The sources are a weight the recipe line states itself ("1 (400g) tin"), a published density or volume weight
+(the King Arthur ingredient weight chart and USDA FoodData Central SR Legacy), a USDA portion for a typical size, and a size
+the user enters once per container. An estimate says so ("about N", "from typical sizes"), and where no figure exists the
+line is still reported as not converted, now naming the unit (g or ml) in which a size would let it convert. What did not
+change: nothing is invented. The flat figures that had no source (240/15/5 g per cup, tablespoon and teaspoon, and 100 g per
+bare count) were removed, not kept.
+
+Measured effect (2026-12-21, on the demo pantry with no container amounts; not re-measured since container sizes): adding
+cross-day depletion tracking, which fixed a real bug where plans could be genuinely infeasible,
 changed the demo plan's cookable count from 4 of 7 to 4 of 7. On that pantry the checkable lines in a 7-day plan are a
 handful (lime, tomatoes, olive oil, cumin, flour), so the tracking is correct and rarely visible until someone enters amounts.
 
 ### Where nutrition reaches
 
-Nutrition is computable for 126 of the 250 recipes; for the other 124 the corpus gives a count (4 eggs, 2 large carrots)
-rather than a weight for too much of the dish, and no weight is invented, so no figure is shown and the reason names the
-ingredients that could not be measured. That is a stated boundary, not a defect: it is the quantity boundary above applied
-to calories. A line is weighed only when its unit says how much it is (grams, cups, tablespoons, and the four countable units
-with one accepted size: a clove of garlic, a 400 g can, a pinch, a dash). A bare count is left out, and so are the units whose
-weight depends on what is being counted: `stick` was once 113 g (a US butter stick) and in this corpus is only ever celery or
-rosemary, and `slice`, `piece`, `bunch`, `packet` and `handful` are the same kind of guess. A weight written in the recipe
-("2 (460g) Chicken Legs") is read, because it is stated and not estimated.
+Nutrition is computable for 192 of the 250 recipes (measured 2026-12-29: 25 with every ingredient counted and 167 with a
+figure that is a lower bound); for the other 58 the corpus gives too much of the dish as a bare count or a volume with no
+known weight, so no figure is shown and the reason names the ingredients that could not be measured. That is a stated
+boundary, not a defect: it is the quantity boundary above applied to calories. Before the 2026-12-28 work it was 126 recipes
+(7 complete, 119 lower bounds, 124 withheld); the difference is the reversal recorded above.
+
+No weight is invented: a line is weighed only from a source. In order of preference, a weight the recipe states
+("2 (460g) Chicken Legs"); a measured mass, or a volume through a published density or volume weight (the 56-row density
+table, and the 62-row `volume_weights` table read from the King Arthur chart and USDA); a count through a USDA portion for a
+typical size (an onion, a clove of garlic at 5 g, a 400 g can), which is an estimate and is labelled "about N, from typical
+sizes". A pinch and a dash are negligible by definition. A bare count with no sourced portion, a volume with no density, and
+a `slice`, `bunch`, `packet` or `handful` are left out of the sum and out of the coverage count, and the coverage note says
+so; `piece` and `stick` are weighed only for the ingredients a USDA portion exists for. There is no flat figure per cup or
+per count any more (the old 240 g a cup and 100 g each were removed).
 
 Three rules follow, each chosen so that a number is never more confident than its data:
 
@@ -198,13 +224,15 @@ Three rules follow, each chosen so that a number is never more confident than it
   a chicken soup, summed to 6 kcal with its chicken left out; a caveat under that number does not stop anyone reading it.
 - **A figure from only some of the ingredients is a floor, and reads "at least".** In the panel, the plan, the weekly grade, the
   text answer, the reasoning facts and the model's prompt (which is also told not to call the dish light). Only a recipe with
-  every ingredient counted (7 of 250) reads as a plain figure. The `low_carb` and `low_calorie` tags need every ingredient
+  every ingredient counted (25 of 250 on 2026-12-29; 7 before 2026-12-28) reads as a plain figure. The `low_carb` and `low_calorie` tags need every ingredient
   counted too, because a floor can show "at least" and never "at most".
 - **Coverage is measured by ingredient line, not by mass.** A figure that passes the floor can still understate badly when a
-  dropped line was a large part of the dish. Grilled Mac and Cheese Sandwich shows "at least 472 kcal" at 79% coverage, with
-  its bread and both cheeses unmeasured: 11 of 14 lines counted, and the missing three are most of what a sandwich is. The
-  figure is true as a lower bound and says so, and is still far from the dish's real total. A mass-weighted floor would need
-  the weights we decided not to estimate.
+  dropped line was a large part of the dish. Grilled Mac and Cheese Sandwich counts 10 of 14 lines (71%, measured 2026-12-29)
+  and shows "at least 1,291 kcal" per serving, with its bread (16 slices), both cheeses (16 slices) and the salt
+  unmeasured: the figure is true as a lower bound and says so, and the dish's real total is higher. (An earlier version of this
+  paragraph quoted "at least 472 kcal" at 11 of 14 lines; that figure predates the 2026-12-28 parser fix, which had read
+  "8 ounces (230 grams)" and "1 pound (455 grams)" as 8 g and 1 g.) A mass-weighted floor would need weights for every line, and the project
+  weighs only what has a source.
 
 ## What the system refuses to claim
 
@@ -221,7 +249,7 @@ Three rules follow, each chosen so that a number is never more confident than it
 
 These are choices about how the suite was built. Full detail is in [EVALUATION.md](EVALUATION.md) section 6.
 
-- **The pantry fixture is one pantry** (73 of 250 recipes cookable; all the recorded scores were measured on it); about twenty of Dimension 2's thirty original
+- **The pantry fixture is one pantry** (73 of 250 recipes cookable, re-measured 2026-12-29; all the recorded scores were measured on it); about twenty of Dimension 2's thirty original
   recommendations came from the same six recipes.
 - **Dimension 2 was re-baselined after the fact.** The first run scored 20/30 with 0 violations. Three expectations were then found to
   be wrong against the pantry and corrected, one changed by design, and the pipeline changed too. Original values are kept, but 20/30
@@ -290,8 +318,8 @@ shrinkage the cuisine scores use, so one rating is weak evidence.
 - **Weekly nutrition is graded, not summed blindly.** `calculate_nutrition` is per serving with a per-recipe ingredient
   coverage. A week is one serving per EATING day, so a leftover day counts again but is not a second cook. Every day complete:
   totals. Average ingredient coverage at least 75%: totals shown as "at least". Below that: no weekly figure, only the average
-  of the days that are complete, labelled. Real corpus (2026-12-27): 7 of 250 recipes have full coverage, 119 more have a figure that is a
-  lower bound, and 124 have no figure; a day with no figure counts as no data, so a week with several of them has no weekly figure
+  of the days that are complete, labelled. Real corpus (2026-12-29): 25 of 250 recipes have full coverage, 167 more have a figure that is a
+  lower bound, and 58 have no figure (7, 119 and 124 on 2026-12-27); a day with no figure counts as no data, so a week with several of them has no weekly figure
   and the plan names the ingredients that could not be measured. Done days are included (their nutrition is looked up); a removed recipe counts as no data.
 - **Export has no dependency.** Print uses the browser's print dialog (which can save as PDF) and a small `@media print`
   rule; copy uses the clipboard API with a hidden-textarea fallback. The shopping list copies as plain `[ ] item - amount`
@@ -304,8 +332,10 @@ shrinkage the cuisine scores use, so one rating is weak evidence.
   plan in the browser keeps it one person's. The cost is that a plan does not follow the user to another browser.
 - **The grocery list is shared across all visitors of the demo.** There is one list on the server and no per-user isolation, for
   the reason given in the architecture table.
-- **Purchase tracking is a boolean.** A line is bought or it is not, so "bought 2, now need 4" cannot be represented. The line is
-  marked when the quantity grows instead.
+- **A purchase is recorded with the need it answered.** Stocking a line records what it needed at that moment, and a later
+  sync compares what the pantry holds with what the plan now needs: bought 2, now need 4, and the line comes back as 2 (the
+  shortfall). Where the two amounts cannot be compared (a line with no quantity, or a unit the pantry row cannot be measured
+  in) the line stays answered while the pantry still holds it. A ticked line whose quantity grows is also marked.
 
 ## Dietary tags: remove rather than assert
 

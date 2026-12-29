@@ -2231,6 +2231,28 @@ place since 2026-12-14 and described a system that no longer exists.
    pantry open); not proven. Row contents unchanged.
  - Still owed: grocery finding 9 (recommendation lines carry no amounts), eval run and baseline re-record, KNOWN_ISSUES #21, the stock-time partial purchase (#24), named-dish matching.
 
+119a. DOCUMENTATION AUDIT AND PASS 1: CLAIMS THE CODE NO LONGER HONOURS (2026-12-29; uncommitted)
+ - AUDIT (report only): every doc, the module headers and the workflows compared with the code. CORRECTION to the brief: the Dimension 2 tautology fix, the Dimension 4 mechanics
+   entry and the pinned eval clock ARE documented (README, EVALUATION.md, eval/README.md). There is no build.yml; the workflows are ci.yml, eval-full.yml, keepalive.yml.
+ - CI FINDING (reproduced locally on scratch DBs from the committed snapshot; real CI runs not visible, gh not authenticated): the matcher gate FAILS under --strict-data at HEAD.
+   Dimension 3 is OK at 1.0 but provenance regresses: data_versions.recipe_corpus baseline 42f091e503d0 -> 3747d1926195 (reparse, weights), with notes on extraction_prompt,
+   avoid_groups, diet_groups and a new cuisine_regions. The baseline re-record from a full scorecard is overdue and is blocking CI. Also missing from the backend job:
+   ruff format --check; mypy covers mealsight and eval only (not scripts or tests); CI.md lists the frontend job without format:check and the tests.
+ - PASS 1 (corrections only, 8 files): SCOPE_AND_TRADEOFFS.md records the REVERSAL of "we decided against unit conversion" (what was decided, when it changed, 13% deduct + 126/7
+   nutrition as the reason, what was decided instead: convert only from a sourced figure, label estimates, never invent; flat 240/15/5 g and 100 g per count removed); nutrition
+   section rewritten to the sourced-weight rules; "bought 2, now need 4 cannot be represented" replaced by the answers model; rounding claim now amount_to_deduct. README: 46 tools
+   (pantry_manager 28), 3,304 backend / 624 frontend tests in both places, nutrition paragraph. EVALUATION.md test counts. Headers: unit_compat (no conversion table: false), sufficiency
+   (countables rounded up), reconcile_plan_list (cannot un-buy), deduction (slice/stick decision made; package_draw order stated). KNOWN_ISSUES #10 and #18 dated and re-based.
+ - RE-MEASURED 2026-12-29 (committed snapshot + demo fixture, no container amounts): 73 of 250 cookable (unchanged); 152 cases (30+55+32+15+20, matches the baseline); D3 32 cases
+   1.000; nutrition full/at least/withheld 25/167/58; sufficiency 96 of 522 matched lines checkable (18%) = 1.3 per cookable recipe (median 1). So "about a fifth" and "one or two lines
+   per recipe" were still TRUE and were kept and dated, not rewritten as false; the 56-row density table is still 56. Not re-measured, marked with their dates: real-pantry 36%/50%,
+   "0 of 68 if unknown fails", the 4-of-7 plan effect.
+ - Grilled Mac and Cheese: "at least 472 kcal" is now "at least 1,291 kcal" per serving at 10 of 14 lines; the 472 predates the 2026-12-28 parser fix (8 ounces (230 grams) and
+   1 pound (455 grams) read as 8 g and 1 g). KNOWN_ISSUES #18's 142 cannot be compared with a re-count (72 under my own assumed definition, caveated in the text).
+ - Left for later passes: CI.md, eval/README.md, data/backups/README.md (no entry for pantry.pre_one_active_index_20261229.db), the grocery_suggest and grocery_edit headers, all missing
+   material (units.py, answers, isolation, one-active index, container sizes), and the baseline re-record.
+ - Checks: backend 3,304 passed, 3 deselected, 0 failed; ruff, mypy clean.
+
 ---------------------------------------------------------------------
 5. WHAT THE RECORDED EVALUATION SCORES DESCRIBE
 ---------------------------------------------------------------------

@@ -551,8 +551,11 @@ def reconcile_plan_list(
     dropped by what the user did to it, which covers "has not shopped yet" and "shopped, then changed their
     mind" without the system having to tell them apart:
 
-      still needed             the new line, with its tick and its `stocked` mark carried over (a change to
-                               the plan does not un-buy it). One not on the old list is `new_since_confirm`.
+      still needed             the new line, with its tick and its `stocked` mark carried over. One not on
+                               the old list is `new_since_confirm`. The caller has already decided which
+                               `stocked` and `dismissed` names still answer the need (pantry.plan_answers): a
+                               purchase that no longer covers it, or a dismissal whose need grew, is not
+                               passed in.
       added by hand / kept     untouched, whatever the plan now needs.
       stocked, not needed      off the list: it is in the pantry, which a plan change never touches.
       ticked, not needed       KEPT, still ticked, marked `dropped_from_plan`: nothing the user said they

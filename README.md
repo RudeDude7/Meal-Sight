@@ -47,10 +47,10 @@ flowchart TB
         direction LR
         N1["validate_input"] --> N2["perceive<br/>vision / audio / text"] --> N3["merge"] --> N4["update_pantry"] --> N5["get_context"] --> N6["search_recipes"] --> N7["match_rank"] --> N8["reason"] --> N9["generate_output"] --> N10["record_outcome"] --> N11["present"]
     end
-    subgraph MCP["3 MCP servers over stdio: 44 tools"]
+    subgraph MCP["3 MCP servers over stdio: 46 tools"]
         direction LR
         RE["recipe_engine: 7 tools"]
-        PM["pantry_manager: 26 tools"]
+        PM["pantry_manager: 28 tools"]
         UIN["user_intelligence: 11 tools"]
     end
     subgraph DB["3 SQLite databases"]
@@ -100,7 +100,7 @@ Nearly all of the 64 seconds is rate-limit waiting (in an earlier run of the sam
 
 ## Evaluation
 
-Five dimensions, 152 cases (Dimension 4 is reported as two entries over the same 15 cases, one of them with no model call). Thresholds were fixed before each dimension's first run and never changed. Expected answers were derived by hand before running the system (later corrections are dated and documented). Dimensions 4 and 5 run on throwaway databases, with the real ones hashed before and after. Every run is pinned to 16:00, because the pipeline reads the clock (below).
+Five dimensions, 152 cases (counted 2026-12-29: 30 + 55 + 32 + 15 + 20; Dimension 4 is reported as two entries over the same 15 cases, one of them with no model call). Thresholds were fixed before each dimension's first run and never changed. Expected answers were derived by hand before running the system (later corrections are dated and documented). Dimensions 4 and 5 run on throwaway databases, with the real ones hashed before and after. Every run is pinned to 16:00, because the pipeline reads the clock (below).
 
 | # | Dimension | Cases | Score | Threshold | Result |
 |---|---|---|---|---|---|
@@ -111,7 +111,7 @@ Five dimensions, 152 cases (Dimension 4 is reported as two entries over the same
 | 4 | Freshness prioritization: end-to-end outcome | 15 | 1.000 | 0.80 | PASS |
 | 5 | Personalization | 20 | 1.000 | 0.80 | PASS |
 
-Backend 2,671 tests, frontend 450.
+Backend 3,304 tests, frontend 624.
 
 **Why Dimension 1 fails.** The 0.60 threshold was set against `mistral-medium-2505` (mean F1 0.64). Mistral retired that model and the medium tier is unavailable on this account's free plan. The best reachable replacement, `ministral-8b-2512`, scores about 0.49 to 0.55 depending on the scorer, and a prompt comparison showed the gap is the model tier, not the wording. Caveats, including that Dimension 2 was re-baselined after its first run (20/30), are in [docs/EVALUATION.md](mealsight/docs/EVALUATION.md).
 
@@ -150,7 +150,7 @@ Each passed its unit tests: the code was correct and was never called correctly,
 ## Engineering decisions worth explaining
 
 - **Factual reasoning is rendered from data, not written by the model.** A check of 10 real recommendations found an unsupported factual claim in 7. The failures were in what the model synthesized, never in what it quoted, so ingredient match, freshness, nutrition and context are now composed deterministically from the match data. I did not re-run the check afterwards and make no claim about the new rate. See `backend/mealsight/agent/reasoning_facts.py`.
-- **Nutrition is computed for 126 of 250 recipes and withheld for the rest.** The recipe data gives most ingredients as a count (4 eggs, 2 large carrots), not a weight, and no weight is invented: a figure is shown only when at least half the ingredients could be weighed and no main ingredient is missing, and the withheld ones say which ingredients could not be measured. Only 7 recipes are fully covered; the other 119 shown figures are lower bounds and read "at least" (Grilled Mac and Cheese shows "at least 472 kcal" with its bread and both cheeses unmeasured, because coverage is counted by ingredient line, not by weight). See [Where nutrition reaches](mealsight/docs/SCOPE_AND_TRADEOFFS.md).
+- **Nutrition is computed for 192 of 250 recipes and withheld for the rest** (measured 2026-12-29). The recipe data gives many ingredients as a count (4 eggs, 2 large carrots) or a volume, not a weight, and no weight is invented: a line is weighed only from a source (the recipe's own stated weight, a published density or volume weight, or a USDA typical size, which is labelled "about" when used), a figure is shown only when at least half the ingredients could be weighed and no main ingredient is missing, and the withheld ones say which ingredients could not be measured. 25 recipes are fully covered; the other 167 shown figures are lower bounds and read "at least" (Grilled Mac and Cheese shows "at least 1,291 kcal" per serving with its bread and both cheeses unmeasured, because coverage is counted by ingredient line, not by weight). See [Where nutrition reaches](mealsight/docs/SCOPE_AND_TRADEOFFS.md).
 - **Nutritional restrictions are disclosed, not enforced.** The nutrition figures are lower bounds at best, so they cannot be filtered on (an early measurement put a baked-potato dish at 13 g carbohydrate per serving and a tomato soup at 241 g, back when bare counts were weighed at an invented 100 g each). `low-carb`, `keto`, `low-sodium` and `low-fat` get an explicit "NOT ENFORCED" statement instead of a filter that would look authoritative and be wrong. Allergen and ingredient-based diets are enforced against ingredient lists.
 - **The provider layer survived a model retirement.** Model ids live in settings behind one abstraction, so the swap was mostly configuration plus re-measurement (which also exposed a scorer defect and a parsing defect, both fixed).
 - **Honest refusal is designed behavior.** "Nothing is cookable" names the closest recipe and what is missing, and passes the evaluation when correct.
@@ -164,7 +164,7 @@ Each passed its unit tests: the code was correct and was never called correctly,
 ## Limitations and known gaps
 
 - Single user by design: no authentication. Taste preferences (restrictions, dislikes, household size, cook time, protein, favourite cuisines) are kept per browser in localStorage and sent with each request; the pantry, meal history, grocery list and the rated-meal cuisine scores are one shared set on the server.
-- The demo pantry is one pantry: 73 of 250 recipes are cookable from it (photo items, spices, and a hand-added section of kitchen basics), so passes speak to this pantry only. That count was 68 before water and ice stopped being treated as shoppable ingredients; on the author's live 80-row pantry the same change took cookable recipes from 6 to 13 of 250.
+- The demo pantry is one pantry: 73 of 250 recipes are cookable from it (re-measured 2026-12-29; photo items, spices, and a hand-added section of kitchen basics), so passes speak to this pantry only. That count was 68 before water and ice stopped being treated as shoppable ingredients; on the author's live 80-row pantry the same change took cookable recipes from 6 to 13 of 250.
 - Dimension 1 fails and will until a stronger vision model is reachable.
 - The full evaluation cannot complete on the current rate limit, so it is manual-only (`eval-full.yml`). Dimension 3 still gates every PR.
 - `d4_13`, the case where the reasoning step once overrode a correct freshness ranking, failed in all 7 recorded runs from 2026-11-06 to 2026-12-11 and in a 2026-12-26 dinner-hour re-run, and has passed in all 5 runs since. The cause of the change is not established.
@@ -229,7 +229,7 @@ Scorecards land in `backend/eval/results/`; compare one with the baseline via `p
 
 ## Tech stack
 
-Python 3.11, FastAPI, LangGraph, FastMCP, SQLite (aiosqlite), Pydantic; React 18, TypeScript, Vite, Tailwind; Mistral, Groq, OpenWeatherMap, TheMealDB (recipe corpus); uv, ruff, mypy `--strict`, pytest (2,671 backend tests), vitest (450 frontend tests), GitHub Actions.
+Python 3.11, FastAPI, LangGraph, FastMCP, SQLite (aiosqlite), Pydantic; React 18, TypeScript, Vite, Tailwind; Mistral, Groq, OpenWeatherMap, TheMealDB (recipe corpus); uv, ruff, mypy `--strict`, pytest (3,304 backend tests), vitest (624 frontend tests), GitHub Actions.
 
 ## More detail
 

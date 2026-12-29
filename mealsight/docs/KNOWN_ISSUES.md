@@ -213,11 +213,15 @@ check's own arithmetic, and marks a day not cookable when what the earlier days 
 it needs 2 and 0 are left after Tue"). Two balances are kept: one where only cookable days draw (the "cookable now" figure) and
 one where every day draws (the shopping list and the "all N if you buy X" claim), because a day waiting on a purchase still
 takes its share once cooked. It is a gate on `can_cook` for plan days only, never on the score or the schedule. Still true: it
-binds only on lines whose units can be compared (see "Where quantity tracking reaches" in SCOPE_AND_TRADEOFFS.md).
+binds only on lines whose units can be compared, but what can be compared widened on 2026-12-28: a row with a container
+amount is measured in g or ml, and a recipe line is converted into that through stated weights, densities and sourced portions
+(see "Where quantity tracking reaches" in SCOPE_AND_TRADEOFFS.md, which records the reversal). Since the same day what one cook
+takes is `amount_to_deduct`, so an indivisible item (egg, can, tin, packet, stock cube) counts as a whole one per cook.
 
-**Measured effect** (the demo plan, 7 days): 4 of 7 days cookable before depletion tracking and 4 of 7 after. The fix corrects
-a plan that could promise the same ingredient to several days; on this pantry few lines can be checked (a handful: lime,
-tomatoes, olive oil, cumin, flour), so the count did not move.
+**Measured effect** (the demo plan, 7 days, measured 2026-12-21 with no container amounts entered; not re-measured since): 4 of 7
+days cookable before depletion tracking and 4 of 7 after. The fix corrects a plan that could promise the same ingredient to
+several days; on that pantry few lines could be checked (a handful: lime, tomatoes, olive oil, cumin, flour), so the count
+did not move.
 
 *Original reasoning, kept:*
 
@@ -341,7 +345,12 @@ milk". A plan that combines them can produce "1 milk plus 250 ml". The sum is me
 weight) and meaningless for milk (a count of what?). 142 ingredients have this shape.
 
 **What a fix would involve:** a per-ingredient decision about whether a bare count means anything, which is the same
-boundary as the unit-conversion decision in SCOPE_AND_TRADEOFFS.md ("Where quantity tracking reaches"), so it is not a patch.
+boundary as the unit-conversion question in SCOPE_AND_TRADEOFFS.md ("Where quantity tracking reaches"), so it is not a patch.
+That boundary moved on 2026-12-28: the decision against conversion was reversed, and a bare count is now weighed where a
+USDA portion gives a typical size (labelled "about"). The count of 142 was measured before that and before the parser fixes
+of 2026-12-28, and it is not comparable to a re-count (a re-count on 2026-12-29 of ingredients with a bare count in one
+recipe and a weight or volume in another, counting a line as a bare count when its unit is empty, "count", "piece" or
+"whole", gave 72). The question that remains is for the ingredients with no sourced portion.
 
 ## 19. The grocery list migration runs on every startup (open)
 

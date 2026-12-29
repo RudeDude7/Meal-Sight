@@ -13,8 +13,19 @@ WHAT IT IS, not by the unit it is counted in (a tomato and an egg are both a "co
     "chicken stock", the same name as the litre of stock, so only the written name tells them apart;
   - by packaging unit: a can, tin, packet or sachet is used whole whatever is in it ("1 can of tomatoes" is
     indivisible although "2 tomatoes" is not).
-Left out on purpose, pending a decision: "slice" and "stick" (bread, cheese and ham slices; celery and
-rosemary sticks), which are borderline. Cloves of garlic deduct exactly.
+Left out on purpose, and the question was settled (2026-12-29: the set was reviewed and kept as it is):
+"clove", "slice" and "stick" (bread, cheese and ham slices; celery and rosemary sticks) are not in it,
+because half a clove or half a slice keeps and is used up exactly. Cloves of garlic deduct exactly.
+
+WHAT A COOK TAKES OFF A CONTAINER. A row with a container amount ("1 jar, 450 g") is drawn down in g or ml,
+and package_draw is the one conversion of a recipe line into that unit, for the cook and for the check
+before it, tried in this order: the weight the line states for itself ("1 (400g) tin" against a row tracked
+in 400 g tins; stated weights come first because measured beats assumed); then an exact conversion of a mass
+or a volume through the density table; then, for a container tracked in grams, pantry.line_weight (the
+sourced volume weights and USDA measures, exact when the measure is a property of the food, and USDA
+typical sizes, which are APPROXIMATE and reported as "about"). It returns None when none can say, and the
+cook leaves the amount alone and says so (and, when the other unit would convert, which one: a size in ml
+for a line in tsp).
 """
 
 from __future__ import annotations

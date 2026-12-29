@@ -2,9 +2,13 @@
 
 Cooking deducts the recipe's amount from the pantry. That is only meaningful when both are in the same unit:
 10 eggs minus 2 eggs is right; 2 jars minus 1 cup is a different kind of number, and subtracting it anyway
-would silently corrupt the pantry. There is no conversion table in this project (cup to jar has no answer), so
-the rule is deliberately narrow: same unit, or both plain counts. Anything else is "not comparable" and the
-caller leaves the pantry alone and says so.
+would silently corrupt the pantry. This module answers one narrow question, "are these the same thing?": the
+same unit, or both plain counts. What counts as the same unit is decided by mealsight.units (plural and
+spelled-out forms are one unit, a tin is a can, every plain-count word is one "count"). Anything else is
+"not comparable" here and the caller leaves the pantry alone and says so. Converting between a measure and a
+weight (a cup of flour to grams, a count to a typical size) is NOT done here: pantry.amounts and
+pantry.deduction.package_draw do it, only from a sourced density, weight or portion, and only for a row with
+a container amount.
 """
 
 from __future__ import annotations

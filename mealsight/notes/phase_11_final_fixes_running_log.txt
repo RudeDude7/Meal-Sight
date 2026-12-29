@@ -2275,6 +2275,16 @@ place since 2026-12-14 and described a system that no longer exists.
    limitations (not byte-identical, clean speech).
  - Checks: mypy --strict mealsight eval ../scripts clean from a cold cache (230 files), ruff and format clean, test_benchmark_vision 26 OK, backend suite 3,304 passed (last full run).
 
+119c. DOCUMENTATION PASS 4: docs/WHAT_WENT_WRONG.md (2026-12-29; uncommitted)
+ - New document, linked from the README "More detail" table: defects by kind (one concept defined in several places; data computed then dropped; verification that could not fail,
+   plus one working check discarded: the dislike test lost to a beforeEach returning the mock), what the model got wrong (7 of 10 runs with an unsupported claim, not re-run since), measurement
+   (22% -> 4.4% not reproduced -> 3.4% pooled, median 0, 35/41/24 from a committed script; Dimension 1 known failing at 0.5478 with the bar kept; the hour-dependent D4), and what the test suite
+   was not doing (live-data reach, 52 tests, WAL backups). Written from this log; every claim not found in the record was cut (a second pass removed five more).
+ - Corrections made while checking: the original unit test (5a734e0) DID contain g/G (and has no bag/bags); the clock explains the 17:00-20:59 dessert drop but not d4_13 (entry 72 says so); "the
+   cuisine miss stated only in the reasoning panel", not "the only mention". Not found in the record, so absent: a test that passed with the behaviour removed (as a distinct instance).
+ - README: one line under the description says the project was built with AI assistance under the author's architecture and verification, linking the document.
+ - Not committed. No code changed.
+
 ---------------------------------------------------------------------
 5. WHAT THE RECORDED EVALUATION SCORES DESCRIBE
 ---------------------------------------------------------------------

@@ -9,6 +9,8 @@
 
 A meal recommender: send a photo of your fridge, a voice memo or text, and it suggests something you can cook with what you have. It is a single-user portfolio project built on free-tier APIs, with a five-dimension evaluation suite.
 
+Built with AI assistance (an AI coding assistant) under the author's architecture and verification; [docs/WHAT_WENT_WRONG.md](mealsight/docs/WHAT_WENT_WRONG.md) records where that went wrong and what changed.
+
 > **Status:** four of the five evaluation dimensions pass. Dimension 1 (ingredient recognition from photos) fails at 0.548 against its 0.60 threshold, so the suite reports **FAIL overall**. The benchmarked vision model was retired by the provider mid-project and the medium tier became unavailable on the free plan. The threshold was kept, not lowered to match. See [Evaluation](#evaluation).
 
 ![MealSight running a photo recommendation: pipeline steps and the live feed, ending in the recommended recipe](mealsight/docs/media/demo-recommendation.gif)
@@ -245,5 +247,6 @@ Python 3.11, FastAPI, LangGraph, FastMCP, SQLite (aiosqlite), Pydantic; React 18
 | [docs/VISION_FINDINGS.md](mealsight/docs/VISION_FINDINGS.md) | Vision model choice, the retirement, the faithfulness check |
 | [docs/vision_benchmark_report.md](mealsight/docs/vision_benchmark_report.md), [docs/vision_diagnostic_report.md](mealsight/docs/vision_diagnostic_report.md) | The original vision benchmark and diagnostics |
 | [docs/KNOWN_ISSUES.md](mealsight/docs/KNOWN_ISSUES.md) | Deferred findings |
+| [docs/WHAT_WENT_WRONG.md](mealsight/docs/WHAT_WENT_WRONG.md) | The defects that cost the most, by kind, and what changed: duplicated rules, data dropped, checks that could not fail, figures retracted |
 | [docs/SCOPE_AND_TRADEOFFS.md](mealsight/docs/SCOPE_AND_TRADEOFFS.md) | What the project deliberately does not do, and why: scope decisions, not bugs |
 | [backend/eval/README.md](mealsight/backend/eval/README.md) | Log of every evaluation run and correction |

@@ -41,6 +41,13 @@ describe('WeeklyNutrition', () => {
     expect(host.textContent).not.toContain('≥')
   })
 
+  it('says "1 eating day from 1 cook" for a one-day plan, not "1 eating days from 1 cooks"', () => {
+    const host = render({ ...base, confidence: 'complete', eating_days: 1, cooking_days: 1 })
+    expect(host.textContent).toContain('1 eating day from 1 cook.')
+    expect(host.textContent).not.toContain('1 eating days')
+    expect(host.textContent).not.toContain('1 cooks')
+  })
+
   it('marks a partial week "at least" on every figure', () => {
     const host = render({ ...base, confidence: 'partial', complete_days: 4 })
     expect(host.textContent).toContain('at least')

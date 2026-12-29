@@ -55,7 +55,7 @@ export function WeeklyNutrition({ summary }: { summary: MealPlanNutritionSummary
       <p className="mt-1 text-label text-steel-400" data-testid="nutrition-note">
         {summary.coverage_note}
         {summary.eating_days !== undefined && summary.cooking_days !== undefined
-          ? ` Per person, one serving each of ${summary.eating_days} eating days from ${summary.cooking_days} cooks.`
+          ? ` Per person, one serving each of ${summary.eating_days} eating ${summary.eating_days === 1 ? 'day' : 'days'} from ${summary.cooking_days} ${summary.cooking_days === 1 ? 'cook' : 'cooks'}.`
           : ''}
       </p>
 

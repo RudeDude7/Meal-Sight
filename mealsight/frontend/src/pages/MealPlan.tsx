@@ -796,12 +796,25 @@ export function MealPlan() {
 
             <Ticket padding="compact">
               <p className="text-body-lg text-ink-900" data-testid="plan-range">
-                <strong>{formatDay(plan.start_date)}</strong> to <strong>{formatDay(last)}</strong>
+                <strong>{formatDay(plan.start_date)}</strong>
+                {plan.days.length > 1 && (
+                  <>
+                    {' '}
+                    to <strong>{formatDay(last)}</strong>
+                  </>
+                )}
                 {' — '}
                 <strong>{plan.total_distinct_ingredients}</strong> distinct ingredient
-                {plan.total_distinct_ingredients === 1 ? '' : 's'} to buy,{' '}
-                <strong>{plan.shared_ingredient_count}</strong> of those{' '}
-                {plan.shared_ingredient_count === 1 ? 'is' : 'are'} shared across days.
+                {plan.total_distinct_ingredients === 1 ? '' : 's'} to buy
+                {/* One day cannot share anything with another: "0 of those are shared" says nothing. */}
+                {plan.days.length > 1 ? (
+                  <>
+                    , <strong>{plan.shared_ingredient_count}</strong> of those{' '}
+                    {plan.shared_ingredient_count === 1 ? 'is' : 'are'} shared across days.
+                  </>
+                ) : (
+                  '.'
+                )}
               </p>
               <div className="mt-2 flex flex-wrap items-center gap-3">
                 {!settled && (

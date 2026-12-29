@@ -272,6 +272,18 @@ describe('days are real dates', () => {
     expect(page.querySelector('[data-testid="plan-range"]')?.textContent).toContain('Tue Dec 15')
   })
 
+  it('a one-day plan names one date and does not report ingredients "shared across days"', async () => {
+    createMealPlan.mockResolvedValue(planOf([day(0, 'r0')]))
+    const page = await mount()
+    await click(button('Generate plan', page))
+
+    const range = page.querySelector('[data-testid="plan-range"]')?.textContent ?? ''
+    expect(range).toContain('Tue Dec 15')
+    expect(range).not.toMatch(/Dec \d+ to /)
+    expect(range).not.toContain('shared across days')
+    expect(range).toMatch(/to buy\.$/)
+  })
+
   it('shows an expiring ingredient with the date it expires and the day it is used', async () => {
     const plan = planOf([
       day(0, 'r0', {

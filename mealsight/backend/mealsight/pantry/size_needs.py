@@ -18,7 +18,7 @@ from dataclasses import dataclass
 from typing import Any
 
 from mealsight.matching.specificity import find_full_specificity_match
-from mealsight.pantry.deduction import size_units_that_would_work, stated_of
+from mealsight.pantry.deduction import package_draw, size_units_that_would_work, stated_of
 from mealsight.pantry.unit_compat import is_counted, units_comparable
 
 
@@ -82,3 +82,47 @@ def sizes_needed(
         for key, count in affected.items()
     ]
     return sorted(needs, key=lambda n: (-n.recipes_affected, n.name))
+
+
+@dataclass(frozen=True)
+class SizeUnitFit:
+    """How well a container size in g, and one in ml, would let a pantry row be drawn from by the recipes."""
+
+    # Recipe lines that name this ingredient with an amount (the lines a size would be asked to cover).
+    lines: int
+    # For each unit, how many of those lines it converts, and the recipe units of the ones it does not.
+    works: dict[str, int]
+    cannot: dict[str, list[str]]
+
+
+def size_unit_fit(
+    row: Mapping[str, Any],
+    recipes: Iterable[Sequence[Mapping[str, Any]]],
+    canonical: Callable[[str], str],
+) -> SizeUnitFit:
+    """For one pantry row, which container units (g, ml) the recipe corpus can be drawn in: the same test the
+    cook and the bulk list apply (pantry.deduction.package_draw), run for both units over every line that
+    would draw from this row. No new rule: it only asks the existing one for each unit, not the one chosen."""
+    key = canonical(str(row.get("name") or ""))
+    lines = 0
+    works = {"g": 0, "ml": 0}
+    cannot: dict[str, set[str]] = {"g": set(), "ml": set()}
+    for recipe in recipes:
+        for line in recipe:
+            quantity = line.get("quantity")
+            if not line.get("name") or not isinstance(quantity, int | float):
+                continue
+            line_key = canonical(str(line["name"]))
+            if line_key != key and find_full_specificity_match(line_key, frozenset({key})) is None:
+                continue
+            lines += 1
+            text = f"{line['name']} {line.get('raw_measure') or ''}"
+            for unit in ("g", "ml"):
+                draw = package_draw(
+                    float(quantity), line.get("unit"), line_key, unit, text=text, stated=stated_of(line)
+                )
+                if draw is None:
+                    cannot[unit].add(str(line.get("unit") or "count"))
+                else:
+                    works[unit] += 1
+    return SizeUnitFit(lines=lines, works=works, cannot={u: sorted(v) for u, v in cannot.items()})

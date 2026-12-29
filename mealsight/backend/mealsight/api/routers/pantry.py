@@ -33,7 +33,7 @@ from mealsight.matching.synonyms import load_synonym_map, resolve_canonical
 from mealsight.pantry import ConfirmItem, DetectedItem, propose_items
 from mealsight.pantry.amounts import to_package_amount
 from mealsight.pantry.expiry import ExpiryInputError, resolve_timezone
-from mealsight.pantry.size_needs import sizes_needed
+from mealsight.pantry.size_needs import size_unit_fit, sizes_needed
 from mealsight.perception.processor import VISION_UNAVAILABLE_NOTE, analyze_fridge_photo
 from mealsight.perception.validation import BYTES_PER_MB, ImageValidationError, validate_image
 from mealsight.utils.images import normalize_image
@@ -139,6 +139,24 @@ async def sizes_needed_route(manager: MCPManagerDep) -> dict[str, Any]:
         lambda name: resolve_canonical(normalize_ingredient(name), synonyms),
     )
     return {"items": [asdict(need) for need in needs], "count": len(needs)}
+
+
+@router.get("/{item_id}/size-units")
+async def size_units_route(item_id: int, manager: MCPManagerDep) -> dict[str, Any]:
+    """Which container units (g, ml) the recipes can be drawn from this row in: for each, how many of the
+    recipe lines that use the ingredient it converts, and the recipe units that it cannot. The edit form
+    warns from this before a size is saved in a unit that would leave the row unusable."""
+    pantry = unwrap_mcp_result(await manager.call_tool("pantry_manager", "get_pantry", {}))
+    row = next((r for r in pantry.get("items", []) if r.get("id") == item_id), None)
+    if row is None:
+        raise APIError(404, "not_found", "That pantry item no longer exists.")
+    recipes_db = get_recipe_db()
+    synonyms = await load_synonym_map(recipes_db)
+    recipes = [
+        json.loads(r["ingredients"]) for r in await recipes_db.fetch_all("SELECT ingredients FROM recipes")
+    ]
+    fit = size_unit_fit(row, recipes, lambda name: resolve_canonical(normalize_ingredient(name), synonyms))
+    return asdict(fit)
 
 
 @router.patch("/{item_id}")

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from mealsight.pantry.size_needs import sizes_needed
+from mealsight.pantry.size_needs import size_unit_fit, sizes_needed
 
 
 def _canon(name: str) -> str:
@@ -60,3 +60,24 @@ def test_a_line_with_no_amount_and_a_row_with_no_quantity_are_not_counted() -> N
     rows = [_row(1, "sugar", None, "bag"), _row(2, "butter", 1.0, "container")]
     recipes = [[_line("Sugar", 1.0, "cup"), _line("Butter", None, "tbsp")]]
     assert sizes_needed(rows, recipes, _canon) == []
+
+
+def test_a_tsp_line_converts_to_ml_exactly_but_not_to_g_when_no_weight_is_held() -> None:
+    """Harissa in teaspoons: ml needs no density, grams would. The fit says which unit the recipes can use."""
+    row = _row(1, "harissa", 1.0, "jar", package_amount=200.0, package_unit="g")
+    fit = size_unit_fit(row, [[_line("Harissa", 2.0, "tsp")], [_line("Harissa", 1.0, "tbsp")]], _canon)
+    assert fit.lines == 2
+    assert fit.works == {"g": 0, "ml": 2}
+    assert fit.cannot == {"g": ["tbsp", "tsp"], "ml": []}
+
+
+def test_a_weight_line_converts_to_g_and_the_fit_ignores_other_ingredients() -> None:
+    row = _row(1, "butter", 1.0, "pack")
+    recipes = [[_line("Butter", 100.0, "g"), _line("Sugar", 1.0, "cup")]]
+    fit = size_unit_fit(row, recipes, _canon)
+    assert fit.lines == 1 and fit.works["g"] == 1
+
+
+def test_no_recipe_line_means_nothing_to_say() -> None:
+    fit = size_unit_fit(_row(1, "saffron", 1.0, "jar"), [[_line("Sugar", 1.0, "cup")]], _canon)
+    assert fit.lines == 0

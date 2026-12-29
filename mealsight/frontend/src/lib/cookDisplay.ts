@@ -67,7 +67,11 @@ export function notDeductedLine(item: SkippedIngredient): string | null {
   if (item.reason === 'cannot_convert') {
     return (
       `${item.name}: the recipe used ${withUnit(item.recipe_quantity ?? 0, item.recipe_unit)}, which can’t be ` +
-      `turned into ${item.pantry_unit ?? 'your pantry’s unit'} for this item, so its amount was left as it was.`
+      `turned into ${item.pantry_unit ?? 'your pantry’s unit'} for this item, so its amount was left as it was.` +
+      (item.would_work_unit
+        ? ` It could be turned into ${item.would_work_unit}: in the Pantry, set the size in ` +
+          `${item.would_work_unit} and enter how much is left in ${item.would_work_unit}.`
+        : '')
     )
   }
   if (item.reason === 'quantity_unknown') {

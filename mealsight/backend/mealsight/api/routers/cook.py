@@ -253,7 +253,20 @@ async def _plan_deduction(
                 )
                 if draw is None:
                     # No honest conversion (no density held for this ingredient, or a unit that is not a
-                    # weight or volume): leave the amount alone and say so.
+                    # weight or volume): leave the amount alone and say so. When the OTHER unit would convert
+                    # (a size in ml for a line in tsp), say that too: the system knows it.
+                    other = "ml" if package_unit == "g" else "g"
+                    works_in_other = (
+                        package_draw(
+                            amount.amount,
+                            recipe_ingredient.get("unit"),
+                            key,
+                            other,
+                            text=f"{recipe_ingredient['name']} {recipe_ingredient.get('raw_measure') or ''}",
+                            stated=stated_of(recipe_ingredient),
+                        )
+                        is not None
+                    )
                     skipped.append(
                         {
                             "name": name,
@@ -262,6 +275,7 @@ async def _plan_deduction(
                             "recipe_unit": recipe_ingredient.get("unit"),
                             "pantry_quantity": pantry_item.get("remaining_amount"),
                             "pantry_unit": package_unit,
+                            "would_work_unit": other if works_in_other else None,
                         }
                     )
                     continue

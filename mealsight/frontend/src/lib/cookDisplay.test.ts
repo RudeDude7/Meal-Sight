@@ -78,6 +78,22 @@ describe('notDeductedLine', () => {
     expect(line).toContain('1 cup')
     expect(line).toContain('turned into g')
     expect(line).toContain('left as it was')
+    expect(line).not.toContain('It could be turned into')
+  })
+
+  it('says which unit WOULD convert, and that the amount left must be given in it', () => {
+    const line = notDeductedLine({
+      name: 'Harissa',
+      reason: 'cannot_convert',
+      recipe_quantity: 2,
+      recipe_unit: 'tsp',
+      pantry_quantity: 200,
+      pantry_unit: 'g',
+      would_work_unit: 'ml',
+    })
+    expect(line).toContain('can’t be turned into g')
+    expect(line).toContain('It could be turned into ml')
+    expect(line).toContain('how much is left in ml')
   })
 
   it('explains a unit mismatch in both units', () => {

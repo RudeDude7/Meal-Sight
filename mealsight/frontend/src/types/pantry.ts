@@ -407,6 +407,13 @@ export interface SizeNeed {
   size_units: ('g' | 'ml')[]
 }
 
+/** GET /api/pantry/{id}/size-units: how well a size in g, and one in ml, would let recipes draw from a row. */
+export interface SizeUnitFit {
+  lines: number
+  works: Record<string, number>
+  cannot: Record<string, string[]>
+}
+
 export interface SizesNeededResponse {
   items: SizeNeed[]
   count: number

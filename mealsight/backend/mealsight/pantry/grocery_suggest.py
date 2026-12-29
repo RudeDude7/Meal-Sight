@@ -177,7 +177,21 @@ async def stock_grocery_items(
         updated = [line for line in _all_items(current) if line.name not in written]
         plan = current.plan
         if plan is not None and written:
-            plan = plan.model_copy(update={"stocked": [*dict.fromkeys([*plan.stocked, *sorted(written)])]})
+            # Which pantry row answered each line, so the line comes back if that row goes (see
+            # grocery.stocked_still_held).
+            answered_by = {
+                line_of_item.get(
+                    o.name, resolve_canonical(normalize_ingredient(o.name), synonyms)
+                ): resolve_canonical(normalize_ingredient(o.stored_name or o.name), synonyms)
+                for o in result.outcomes
+                if o.status != "failed"
+            }
+            plan = plan.model_copy(
+                update={
+                    "stocked": [*dict.fromkeys([*plan.stocked, *sorted(written)])],
+                    "stocked_as": {**plan.stocked_as, **answered_by},
+                }
+            )
         saved = await _write(db, current, updated, plan)
     return saved, result, skipped
 

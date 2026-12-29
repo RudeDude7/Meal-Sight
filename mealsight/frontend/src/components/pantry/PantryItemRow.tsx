@@ -1,5 +1,6 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 
+import { getSizeUnits } from '@/api/pantry'
 import { ApiError } from '@/api/client'
 import { AmountFields } from '@/components/pantry/AmountFields'
 import { ExpiryEditor } from '@/components/pantry/ExpiryEditor'
@@ -14,6 +15,8 @@ import { describeExpiry, isExpired } from '@/lib/expiry'
 import { expiryChangesFrom, expiryDraftFrom, type ExpiryDraft } from '@/lib/expiryDraft'
 import { formatCount, isCountUnit } from '@/lib/countText'
 import { amountError, fullnessView, type AmountDraft } from '@/lib/packageAmount'
+import { sizeUnitWarning } from '@/lib/sizeUnitFit'
+import type { SizeUnitFit } from '@/types/pantry'
 import { daysSinceLastSeen, isStale } from '@/lib/pantryStatus'
 import {
   itemLabel,
@@ -121,6 +124,17 @@ export function PantryItemRow({
   const [expiryDraft, setExpiryDraft] = useState<ExpiryDraft>(() => expiryDraftFrom(item))
   const [amountDraft, setAmountDraft] = useState<AmountDraft>(() => amountDraftFrom(item))
   const [leftDraft, setLeftDraft] = useState(() => leftDraftFrom(item))
+  // Which of g and ml the recipes can be drawn from this row in, asked once a size is being typed.
+  const [fit, setFit] = useState<SizeUnitFit | null>(null)
+  const sizing = editing && amountDraft.size.trim() !== ''
+  useEffect(() => {
+    if (!sizing) return
+    const controller = new AbortController()
+    getSizeUnits(item.id, controller.signal)
+      .then(setFit)
+      .catch(() => setFit(null))
+    return () => controller.abort()
+  }, [sizing, item.id])
   const [saving, setSaving] = useState(false)
   const [editError, setEditError] = useState<string | null>(null)
   const [confirmingRemove, setConfirmingRemove] = useState(false)
@@ -132,6 +146,13 @@ export function PantryItemRow({
   const [wasting, setWasting] = useState(false)
   const [actionError, setActionError] = useState<string | null>(null)
 
+  const sizeWarning = sizing
+    ? sizeUnitWarning(fit, amountDraft.unit, {
+        name: label,
+        tracked: item.package_amount != null,
+        currentUnit: item.package_unit ?? null,
+      })
+    : null
   const stale = isStale(item.last_seen_date)
   const expired = isExpired(item)
   const expiringSoon = expiring !== undefined && !expired
@@ -351,6 +372,11 @@ export function PantryItemRow({
               </label>
             )}
           </div>
+          {sizeWarning && (
+            <p role="status" className="text-label text-ink-600">
+              {sizeWarning}
+            </p>
+          )}
           <ExpiryEditor
             draft={expiryDraft}
             onChange={setExpiryDraft}

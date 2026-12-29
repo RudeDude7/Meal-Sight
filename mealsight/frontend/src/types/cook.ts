@@ -43,6 +43,8 @@ export interface SkippedIngredient {
   recipe_unit?: string | null
   pantry_quantity?: number | null
   pantry_unit?: string | null
+  /** cannot_convert only: the other container unit (g or ml) that WOULD convert this line, when there is one. */
+  would_work_unit?: 'g' | 'ml' | null
   /**
    * unit_mismatch only, and only when giving the row a container amount WOULD let the line come off it: the row
    * to ask about, and the unit (g or ml) the size is most likely in. Absent when a size would not help.

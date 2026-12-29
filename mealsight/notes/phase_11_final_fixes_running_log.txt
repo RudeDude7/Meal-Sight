@@ -12,7 +12,7 @@ copies: section 3 (numbers), section 4 (open items: strike or delete what is don
 section 5 (what the recorded evaluation scores describe). Keep entries short; if one
 needs a page, give it its own notes file and leave a pointer here.
 
-Last updated: 2026-12-27 (entries 1-112). Sections 1, 3, 4, 5 and 6 were rewritten on that date: they had not been kept in
+Last updated: 2026-12-27 (entries 1-113). Sections 1, 3, 4, 5 and 6 were rewritten on that date: they had not been kept in
 place since 2026-12-14 and described a system that no longer exists.
 
 
@@ -2054,6 +2054,27 @@ place since 2026-12-14 and described a system that no longer exists.
    and ruff. The finding 8 rename broke it as a loud AttributeError in two tests, not a silent wrong hash. Fix (normal imports, public names) is to be done
    with the owed eval run and corpus-hash re-record.
  - Health URL is GET /health (200, healthy, three servers up); /livez also 200; /api/health does not exist.
+
+113. FINDINGS 4 AND 9: A STOCKED LINE RETURNS WHEN ITS ROW IS GONE; A SIZE UNIT THAT CANNOT CONVERT NOW SAYS WHAT WOULD (2026-12-29; uncommitted)
+ - 4. plan.stocked was only RECORDED, never checked against the pantry (writers: stock_grocery_items, mark_lines_bought, grocery_migrate, the prune and reset
+   in _save_plan_list, the manual re-add in grocery_edit). Reproduced first (API and browser, reconcile switched off): the plan page said "Need to buy: sour
+   cream", the Grocery list lacked it and plan.stocked still named it. Fix: _save_plan_list (same-plan branch) calls grocery.stocked_still_held, which keeps a
+   stocked line only while the pantry holds the row that answered it (plan.stocked_as, else the line's own name; found as the cook finds a row, so "dried
+   yeast" holds "yeast"). New optional GroceryPlanInfo.stocked_as {line: pantry row} written by stock_grocery_items (a line bought as something else), cleared
+   on prune, manual re-add and a different plan. dismissed and the legacy per-line flag untouched. No stored data migrated; the active plan's ["yeast"] is kept
+   while yeast is in the pantry.
+ - WHEN A SYNC HAPPENS: only on a user action ("Update the Grocery list" on the plan page after Edit plan; the Grocery page's stale banner, which only looks).
+   Pantry changes never sync, so "delete 2 tomatoes, list updates to 4" is NOT met. The plan lives only in the browser, so the server cannot recompute it. After
+   stock then delete the Grocery page showed no banner (the browser plan equals the pantry as of confirm). Options, not built: auto-update on pantry change
+   (reverses the no-self-rewriting-list decision), keep the plan server-side, or make the stale check also compare the server list with the fresh plan.
+ - 9. A tracked row whose recipe line cannot convert now carries would_work_unit (the other of g/ml, by the same package_draw test); the receipt says "It could
+   be turned into ml: set the size in ml and enter how much is left in ml". New GET /api/pantry/{id}/size-units (size_needs.size_unit_fit: for g and ml, how many
+   of the recipe lines using the row convert, and the units that do not); the Pantry edit form shows a note, names the working unit, never blocks the save.
+   No new rule: only the existing test asked for both units. Harissa in g against tsp lines: 0 of 7 in g, 7 of 7 in ml.
+ - Correction to entry 112: the "no mangled words on the Grocery page" check had used /grocery, which is not a route (blank page); the page is /grocery-list.
+   Redone: Pantry, Grocery list and Meal plan are clean.
+ - Checks: backend 3,208 passed, frontend 614 passed, npm run check, ruff, mypy --strict clean; reconcile mutation fails 3 of 5 new tests. Real backend on 8000
+   restarted. Still owed: eval run and baseline re-record, KNOWN_ISSUES #21 fix, finding 5, named-dish matching.
 
 ---------------------------------------------------------------------
 5. WHAT THE RECORDED EVALUATION SCORES DESCRIBE

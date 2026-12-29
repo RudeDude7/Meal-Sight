@@ -108,6 +108,9 @@ async def test_a_count_with_no_typical_size_is_still_reported_not_guessed(
 
     skipped = next(s for s in body["skipped"] if s["reason"] == "cannot_convert")
     assert (skipped["pantry_quantity"], skipped["pantry_unit"]) == (200.0, "g")
+    assert (
+        skipped["would_work_unit"] is None
+    )  # neither g nor ml can say what a nut weighs: nothing to suggest
     assert await _state(pantry, "cashew nut") == (1.0, 200.0)  # untouched
 
 
@@ -122,7 +125,23 @@ async def test_an_ingredient_with_no_density_cannot_convert_and_is_left_alone(
     body = await _cook(manager, 4, "nodensity")
 
     assert [s["reason"] for s in body["skipped"]] == ["cannot_convert"]
+    # A cup is a volume: it converts to ml exactly, with no density, so the receipt can say what WOULD work.
+    assert body["skipped"][0]["would_work_unit"] == "ml"
     assert await _state(pantry, "mystery syrup") == (1.0, 500.0)
+
+
+async def test_the_same_line_comes_off_a_row_tracked_in_the_unit_that_converts(
+    pantry: Database,  # noqa: F811
+) -> None:
+    syrup_recipe = {**RECIPE, "ingredients": [{"name": "Mystery Syrup", "quantity": 1.0, "unit": "cup"}]}
+    manager = RealRemovalManager(pantry, [("mystery syrup", 1.0, "bottle")], recipe=syrup_recipe)
+    await manager.seed()
+    await _track(pantry, "mystery syrup", 500.0, 500.0, unit="ml")
+
+    body = await _cook(manager, 4, "inml")
+
+    assert body["skipped"] == []
+    assert (await _state(pantry, "mystery syrup") or (0, 500.0))[1] < 500.0
 
 
 @pytest.mark.parametrize(("servings", "eggs_left"), [(2, 9.0), (4, 9.0), (8, 8.0)])

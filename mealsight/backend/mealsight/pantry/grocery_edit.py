@@ -195,6 +195,7 @@ async def add_grocery_item(
                 update={
                     "dismissed": [n for n in plan.dismissed if n != canonical],
                     "stocked": [n for n in plan.stocked if n != canonical],
+                    "stocked_as": {n: v for n, v in plan.stocked_as.items() if n != canonical},
                 }
             )
         items.append(_line(canonical, amount, unit_text, synonyms, shelf_life))

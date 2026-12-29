@@ -22,6 +22,7 @@ from mealsight.db import get_pantry_db, get_recipe_db
 from mealsight.db.connection import Database
 from mealsight.matching.models import Importance
 from mealsight.matching.normalize import normalize_ingredient
+from mealsight.matching.specificity import find_full_specificity_match
 from mealsight.matching.synonyms import load_synonym_map, resolve_canonical
 from mealsight.pantry._datetime_utils import parse_sqlite_timestamp
 from mealsight.pantry.category import Category, resolve_category
@@ -372,6 +373,26 @@ async def save_plan_grocery_list(
         return await _save_plan_list(plan, sections, checked_names, pantry_db)
 
 
+async def stocked_still_held(plan: GroceryPlanInfo, pantry_db: Database) -> list[str]:
+    """The plan's stocked lines the pantry still holds, in order.
+
+    `plan.stocked` records that a line was bought; that stops being true when what answered it is gone
+    (deleted, or used up: a row is deleted at zero). A line is answered by the row named in `plan.stocked_as`,
+    else by one of its own name, found the way the cook finds a pantry row (the exact name, else a more
+    specific one such as "dried yeast" for "yeast")."""
+    if not plan.stocked:
+        return []
+    synonyms = await load_synonym_map(get_recipe_db())
+    rows = await pantry_db.fetch_all("SELECT name FROM pantry")
+    held = frozenset(resolve_canonical(normalize_ingredient(str(r["name"])), synonyms) for r in rows)
+    out: list[str] = []
+    for line in plan.stocked:
+        answer = resolve_canonical(normalize_ingredient(plan.stocked_as.get(line, line)), synonyms)
+        if answer in held or find_full_specificity_match(answer, held) is not None:
+            out.append(line)
+    return out
+
+
 async def _save_plan_list(
     plan: GroceryPlanInfo,
     sections: Sequence[GroceryListSection],
@@ -385,10 +406,18 @@ async def _save_plan_list(
         # The same plan edited: the user's own lines, ticks and removals all carry over.
         dismissed = current.plan.dismissed
         plan = plan.model_copy(update={"dismissed": dismissed})
-        stocked = current.plan.stocked
+        # A line stays "bought" only while the pantry still holds what answered it: delete the row (or cook it
+        # up) and the line is needed again, so the sync below puts it back.
+        stocked = await stocked_still_held(current.plan, pantry_db)
         merged, summary = reconcile_plan_list(current.sections, sections, dismissed, stocked)
         needed_now = {i.name for section in sections for i in section.items}
-        plan = plan.model_copy(update={"stocked": [n for n in stocked if n in needed_now]})
+        kept = [n for n in stocked if n in needed_now]
+        plan = plan.model_copy(
+            update={
+                "stocked": kept,
+                "stocked_as": {n: a for n, a in current.plan.stocked_as.items() if n in kept},
+            }
+        )
         await pantry_db.execute(
             "UPDATE grocery_lists SET items = ?, plan = ? WHERE id = ?",
             (_items_json(merged), plan.model_dump_json(), current.id),
@@ -403,7 +432,10 @@ async def _save_plan_list(
     await pantry_db.execute("UPDATE grocery_lists SET status = 'replaced' WHERE status = 'active'")
     list_id = await pantry_db.execute(
         "INSERT INTO grocery_lists (status, items, plan) VALUES ('active', ?, ?)",
-        (_items_json(merged), plan.model_copy(update={"dismissed": [], "stocked": []}).model_dump_json()),
+        (
+            _items_json(merged),
+            plan.model_copy(update={"dismissed": [], "stocked": [], "stocked_as": {}}).model_dump_json(),
+        ),
     )
     await prune_replaced_lists(pantry_db)
     saved = await get_grocery_list(list_id=list_id, pantry_db=pantry_db)

@@ -326,6 +326,10 @@ class GroceryPlanInfo(BaseModel):
     # Lines the plan needs that were bought and added to the pantry, so their list line is gone. Like
     # `dismissed`, they stay off the list when the plan is edited: the pantry already holds them.
     stocked: list[str] = Field(default_factory=list)
+    # Which pantry row answered a stocked line, when it is not the line's own name (a line "yeast" bought as
+    # "dried yeast sachets"). A stocked line stays off the list only while the pantry still holds the row that
+    # answered it (see grocery.stocked_still_held); a line with no entry is answered by a row of its own name.
+    stocked_as: dict[str, str] = Field(default_factory=dict)
 
 
 class GroceryList(BaseModel):

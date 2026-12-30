@@ -45,6 +45,7 @@ from mealsight.pantry.grocery_retention import prune_superseded_lists
 from mealsight.pantry.limits import quantity_problem
 from mealsight.pantry.models import GroceryList, GroceryListItem, GroceryPlanInfo, GroceryQuantity
 from mealsight.pantry.plan_answers import forget, record
+from mealsight.pantry.plan_coherence import coherent_plan
 from mealsight.pantry.quantity_display import describe_amount, describe_quantities
 from mealsight.pantry.shelf_life import ShelfLifeEntry, load_shelf_life_map
 from mealsight.utils.names import clean_name
@@ -150,6 +151,9 @@ async def _write(
     plan: GroceryPlanInfo | None,
 ) -> GroceryList:
     sections = sort_sections(items)
+    if plan is not None:
+        # Every write of the list holds the plan JSON to its own rules (pantry.plan_coherence).
+        plan = coherent_plan(plan, {i.name for i in items}, "grocery_edit._write")
     await pantry_db.execute(
         "UPDATE grocery_lists SET items = ?, plan = ? WHERE id = ?",
         (
@@ -165,6 +169,21 @@ async def _write(
         sections=sections,
         plan=plan,
     )
+
+
+def _released(plan: GroceryPlanInfo, name: str) -> GroceryPlanInfo:
+    """The plan once `name` is a line the user put on the list: it is no longer bought or taken off, and the
+    answer recorded for it is forgotten."""
+    if name not in plan.dismissed and name not in plan.stocked:
+        return plan
+    plan = plan.model_copy(
+        update={
+            "dismissed": [n for n in plan.dismissed if n != name],
+            "stocked": [n for n in plan.stocked if n != name],
+            "stocked_as": {n: v for n, v in plan.stocked_as.items() if n != name},
+        }
+    )
+    return forget(plan, [name])
 
 
 async def _context(
@@ -206,15 +225,8 @@ async def add_grocery_item(
         if len(items) >= MAX_LIST_ITEMS:
             raise PantryEditError("invalid", f"A list holds at most {MAX_LIST_ITEMS} items.", "name")
         plan = current.plan
-        if plan is not None and (canonical in plan.dismissed or canonical in plan.stocked):
-            plan = plan.model_copy(
-                update={
-                    "dismissed": [n for n in plan.dismissed if n != canonical],
-                    "stocked": [n for n in plan.stocked if n != canonical],
-                    "stocked_as": {n: v for n, v in plan.stocked_as.items() if n != canonical},
-                }
-            )
-            plan = forget(plan, [canonical])
+        if plan is not None:
+            plan = _released(plan, canonical)
         items.append(_line(canonical, amount, unit_text, synonyms, shelf_life))
         return await _write(db, current, items, plan)
 
@@ -254,9 +266,13 @@ async def edit_grocery_item(
             raise PantryEditError("invalid", problem, "quantity")
         edited = _line(new_name, quantity, unit, synonyms, shelf_life, base=found)
         plan = current.plan
-        if plan is not None and new_name != found.name and found.name in plan.dismissed:
-            plan = plan.model_copy(update={"dismissed": [n for n in plan.dismissed if n != found.name]})
-            plan = forget(plan, [found.name])
+        if plan is not None and new_name != found.name:
+            # The line is now one the user typed under a new name: if the plan had that name as bought or
+            # taken off, it is neither any more (the same as adding it by hand); the old name's answer goes.
+            if found.name in plan.dismissed:
+                plan = plan.model_copy(update={"dismissed": [n for n in plan.dismissed if n != found.name]})
+                plan = forget(plan, [found.name])
+            plan = _released(plan, new_name)
         return await _write(db, current, [edited if i is found else i for i in items], plan)
 
 
@@ -304,7 +320,9 @@ async def restore_grocery_items(
     pantry_db: Database | None = None,
 ) -> GroceryList:
     """Puts removed lines back (undo), with their tick and aisle as they were. A name that is back on the list
-    already is left alone."""
+    already is left alone, and so is a name the plan records as bought since it was removed: it is in the
+    pantry now, and putting its line back would say it still has to be bought. Those come back in
+    `not_restored`."""
     db = pantry_db or get_pantry_db()
     async with list_write_lock():
         current = await get_grocery_list(list_id=list_id, pantry_db=db)
@@ -312,12 +330,15 @@ async def restore_grocery_items(
             raise PantryEditError("not_found", f"No grocery list {list_id}.", "list_id")
         items = _all_items(current)
         present = {i.name for i in items}
-        back = [i for i in restored if i.name not in present]
+        plan = current.plan
+        bought = set(plan.stocked) if plan is not None else set()
+        back = [i for i in restored if i.name not in present and i.name not in bought]
+        not_restored = [i.name for i in restored if i.name in bought and i.name not in present]
         if len(items) + len(back) > MAX_LIST_ITEMS:
             raise PantryEditError("invalid", f"A list holds at most {MAX_LIST_ITEMS} items.", "items")
-        plan = current.plan
         if plan is not None:
             names = {i.name for i in back}
             plan = plan.model_copy(update={"dismissed": [n for n in plan.dismissed if n not in names]})
             plan = forget(plan, sorted(names))
-        return await _write(db, current, [*items, *back], plan)
+        saved = await _write(db, current, [*items, *back], plan)
+        return saved.model_copy(update={"not_restored": list(dict.fromkeys(not_restored))})

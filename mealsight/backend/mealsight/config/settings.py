@@ -226,6 +226,10 @@ class Settings(BaseSettings):
     # pantry is always fresh (see mealsight.seed.demo_pantry). Off by default: a developer's own pantry is
     # never replaced just because the API started. The Docker image turns it on.
     demo_reset_on_startup: bool = False
+    # Break loudly instead of repairing: a grocery plan that breaks its own rules (pantry.plan_coherence) is
+    # refused on write. The tests turn it on; the app leaves it off so a bad plan is repaired and logged
+    # rather than leaving the page unable to save.
+    strict_invariants: bool = False
     # A restart of the SAME container (a crash-restart policy keeps the filesystem) within this many hours of
     # the last reset keeps whatever visitors added. A new container has no marker and always resets.
     demo_reset_keep_hours: float = 12.0

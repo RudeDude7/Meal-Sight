@@ -251,8 +251,18 @@ export function GroceryList() {
   async function handleUndo(): Promise<void> {
     if (!list || !undo) return
     setBusy(true)
+    setTickError(null)
     try {
-      setList(await restoreGroceryItems(list.id, undo.items))
+      const restored = await restoreGroceryItems(list.id, undo.items)
+      setList(restored)
+      const skipped = restored.not_restored ?? []
+      if (skipped.length > 0) {
+        // Bought since it was removed: the pantry holds it, so the undo leaves it off the list.
+        const many = skipped.length > 1
+        setTickError(
+          `${skipped.join(', ')} ${many ? 'are' : 'is'} already in your pantry (you bought ${many ? 'them' : 'it'}), so ${many ? 'they were' : 'it was'} not put back.`,
+        )
+      }
       void refreshSuggestions()
       if (undoTimer.current) clearTimeout(undoTimer.current)
       setUndo(null)

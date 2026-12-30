@@ -38,6 +38,7 @@ from mealsight.pantry.models import (
     ReconcileSummary,
 )
 from mealsight.pantry.plan_answers import surviving_answers
+from mealsight.pantry.plan_coherence import coherent_plan
 from mealsight.pantry.quantity_display import describe_amount, describe_quantities
 from mealsight.pantry.shelf_life import ShelfLifeEntry, load_shelf_life_map
 from mealsight.pantry.unit_compat import is_discrete
@@ -443,6 +444,9 @@ async def _save_plan_list(
                 },
                 "evaluated_at": evaluated_at,
             }
+        )
+        plan = coherent_plan(
+            plan, {i.name for section in merged for i in section.items}, "grocery._save_plan_list"
         )
         await pantry_db.execute(
             "UPDATE grocery_lists SET items = ?, plan = ? WHERE id = ?",

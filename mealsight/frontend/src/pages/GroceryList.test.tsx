@@ -404,6 +404,22 @@ describe('delete and undo', () => {
     expect(page.querySelector('input[aria-label="Checked off: leek"]')).not.toBeNull()
   })
 
+  it('says so when an undo leaves a line off because it was bought since', async () => {
+    removeGroceryItems.mockResolvedValue({
+      list: { ...LIST, sections: [{ ...LIST.sections[0]!, items: [LIST.sections[0]!.items[1]!] }] },
+      removed: [removedLeek],
+    })
+    restoreGroceryItems.mockResolvedValue({ ...LIST, not_restored: ['leek'] })
+    const page = await mount()
+
+    await act(async () => button(page, 'Remove leek')?.click())
+    await act(async () => button(page, 'Undo')?.click())
+
+    expect(page.textContent).toContain(
+      'leek is already in your pantry (you bought it), so it was not put back.',
+    )
+  })
+
   it('stops offering the undo after fifteen seconds', async () => {
     vi.useFakeTimers()
     try {

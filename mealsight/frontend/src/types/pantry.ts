@@ -203,6 +203,8 @@ export interface GroceryList {
   reconcile?: ReconcileSummary | null
   /** The plan's stocked lines the pantry no longer holds (worked out when the list is read): needed again. */
   stocked_released?: string[]
+  /** Only on the answer to an undo: lines it did not put back because they were bought in the meantime. */
+  not_restored?: string[]
 }
 
 export type WasteReason = 'expired' | 'spoiled' | 'didn_t_like' | 'too_much'

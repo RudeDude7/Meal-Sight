@@ -12,7 +12,7 @@ copies: section 3 (numbers), section 4 (open items: strike or delete what is don
 section 5 (what the recorded evaluation scores describe). Keep entries short; if one
 needs a page, give it its own notes file and leave a pointer here.
 
-Last updated: 2026-12-27 (entries 1-119; 119a-119g unnumbered extras). Sections 1, 3, 4, 5 and 6 were rewritten on that date: they had not been kept in
+Last updated: 2026-12-27 (entries 1-119; 119a-119h unnumbered extras). Sections 1, 3, 4, 5 and 6 were rewritten on that date: they had not been kept in
 place since 2026-12-14 and described a system that no longer exists.
 
 
@@ -2360,6 +2360,20 @@ place since 2026-12-14 and described a system that no longer exists.
  - SCRIPTS: 0 rows violated the rule today; seed_plan_demo's lime update was a latent violation. demo_pantry.json NOT rewritten (its hash is in the stale baseline).
  - CHECKS. Fuzz 1,006 ops scratch + 720 in-suite, no violations; 11 + 16 mutations each fail a test (one found a gap in edit's settle, test added). 3,442 passed, 3 deselected; ruff, mypy clean.
  - OPEN: bug 4 (undo can resurrect a stocked line; KNOWN_ISSUES #28), eval run and baseline re-record still owed, the running app on 8000 needs a restart to load the new code.
+
+119h. BUG 4 FIXED (UNDO RESURRECTED A BOUGHT LINE) AND THE GROCERY PLAN JSON IS HELD TO ITS OWN RULES ON EVERY WRITE (2026-12-29; uncommitted)
+ - BUG 4. Remove a line, a sync brings it back, buy it, press the old undo: the line returned while plan.stocked still named it (3 of 6 fuzz seeds). Undo now skips names the plan
+   records as bought and says so (GroceryList.not_restored; the Grocery page shows "X is already in your pantry (you bought it), so it was not put back" in its existing error line).
+ - SECOND WRITER, found by adding a rename to the fuzz: renaming a line onto a bought or removed name left it stocked/dismissed AND on the list, and a later purchase put it in both
+   lists. Rename now treats the new name as the user's own line, as add already did. Every other writer held.
+ - THE CHECK. pantry/plan_coherence.py::coherent_plan, called by the list write, the plan sync and the startup migration: no repeats in stocked/dismissed, no name in both, neither
+   on the list, stocked_as only for stocked, answers only for stocked/dismissed, answer kind matches (bought/declined). settings.strict_invariants (on in tests) REFUSES with
+   IncoherentPlan; otherwise it REPAIRS (keeps the line on the list, bought beats removed, drops untrustworthy answers) and logs at error level with the writer. Refusing in
+   production could leave the page unable to save, since the sync is what heals a plan.
+ - CHECKS. Strict-mode fuzz 8 seeds x 120 steps clean (3 of the first 6 reproduced before); real active plan #657 and #656 pass unchanged (backup-API copy); 17 mutations each fail
+   a test (+1 frontend). Backend 3477 passed, 3 deselected; frontend 71 files / 727 tests; ruff, mypy clean.
+ - LIMITS: an application check, not a trigger (the plan is JSON in a text column); a script writing grocery_lists.plan directly bypasses it; plan dates/day_count not checked.
+   The app on 8000 needs a restart to load it. Eval run and baseline re-record still owed.
 
 ---------------------------------------------------------------------
 5. WHAT THE RECORDED EVALUATION SCORES DESCRIBE

@@ -105,6 +105,8 @@ async def _isolated_databases(
                 target = corpus
         monkeypatch.setattr(settings, field, target)
         monkeypatch.setenv(env_name, str(target))
+    monkeypatch.setattr(settings, "strict_invariants", True)  # a plan that breaks its rules is refused
+    monkeypatch.setenv("STRICT_INVARIANTS", "1")
     await close_all()
     reset_synonym_cache()
     reset_shelf_life_cache()

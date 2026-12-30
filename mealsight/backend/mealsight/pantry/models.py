@@ -385,6 +385,9 @@ class GroceryList(BaseModel):
     # Computed when the list is read, never stored: the plan's stocked lines the pantry no longer holds. They
     # are needed again, so a plan that still needs one makes this list stale (the Grocery page's banner).
     stocked_released: list[str] = Field(default_factory=list)
+    # Present only on the answer to a restore (undo): the lines it did NOT put back because they were bought
+    # in the meantime (the plan records them as stocked, and the pantry holds them).
+    not_restored: list[str] = Field(default_factory=list)
 
 
 WasteReason = Literal["expired", "spoiled", "didn_t_like", "too_much"]

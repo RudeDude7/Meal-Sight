@@ -27,6 +27,7 @@ from mealsight.db.connection import Database
 from mealsight.matching.synonyms import load_synonym_map
 from mealsight.pantry.grocery import list_write_lock, sort_sections
 from mealsight.pantry.models import GroceryListItem, GroceryListSection, GroceryPlanInfo, GroceryQuantity
+from mealsight.pantry.plan_coherence import coherent_plan
 from mealsight.pantry.quantity_display import describe_amount, describe_quantities
 from mealsight.pantry.unit_compat import is_discrete
 from mealsight.utils.logging import get_logger
@@ -88,6 +89,10 @@ async def migrate_stored_lists(db: Database | None = None, synonyms: Mapping[str
             sections = [GroceryListSection.model_validate(raw) for raw in json.loads(row["items"])]
             plan = GroceryPlanInfo.model_validate_json(row["plan"]) if row["plan"] else None
             new_sections, new_plan = normalize_sections(sections, plan, synonyms)
+            if new_plan is not None:
+                new_plan = coherent_plan(
+                    new_plan, {i.name for s in new_sections for i in s.items}, "grocery_migrate"
+                )
             items_json = json.dumps([s.model_dump(mode="json") for s in new_sections])
             plan_json = new_plan.model_dump_json() if new_plan is not None else None
             old_items = json.dumps([s.model_dump(mode="json") for s in sections])

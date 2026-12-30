@@ -237,6 +237,9 @@ const keep = (day: MealPlanDay): PlanDaySpec => {
       recipe_id: day.recipe_id,
       recipe_name: day.recipe_name,
       servings: day.servings,
+      ...(day.still_needed && day.still_needed.length > 0
+        ? { still_needed: day.still_needed }
+        : {}),
     }
   return {
     state: 'locked',
@@ -476,6 +479,10 @@ export function markCooked(
         recipe_name: day.recipe_name,
         cuisine: day.cuisine,
         servings: servingsMade ?? day.servings,
+        // A cook only takes off what the pantry holds: what this day was missing is still something to buy.
+        ...(day.missing_ingredient_names.length > 0
+          ? { still_needed: day.missing_ingredient_names }
+          : {}),
       }
     }),
   }

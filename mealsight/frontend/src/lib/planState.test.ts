@@ -287,6 +287,33 @@ describe('cooking a planned day', () => {
       'open',
     ])
   })
+
+  it('a day cooked while missing items keeps those names, and hands them back to the planner every time', () => {
+    const missing: MealPlanResult = {
+      ...five,
+      days: five.days.map((d) =>
+        d.state === 'planned' && d.day_index === 1
+          ? { ...d, missing_ingredient_names: ['saffron', 'cardamom'] }
+          : d,
+      ),
+    }
+
+    const marked = markCooked(missing, 1)
+
+    expect(marked.days[1]).toMatchObject({ state: 'done', still_needed: ['saffron', 'cardamom'] })
+    expect(swapSpecs(marked, 3)[1]).toMatchObject({
+      state: 'done',
+      still_needed: ['saffron', 'cardamom'],
+    })
+    expect(regenerateSpecs(marked, [])[1]).toMatchObject({ still_needed: ['saffron', 'cardamom'] })
+  })
+
+  it('a day cooked missing nothing carries no still_needed at all', () => {
+    const marked = markCooked(five, 1)
+
+    expect(marked.days[1]).not.toHaveProperty('still_needed')
+    expect(swapSpecs(marked, 3)[1]).not.toHaveProperty('still_needed')
+  })
 })
 
 describe('affectedDays', () => {

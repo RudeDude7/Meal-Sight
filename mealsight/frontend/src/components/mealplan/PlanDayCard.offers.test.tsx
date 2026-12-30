@@ -602,6 +602,101 @@ describe('a day cooked from the plan', () => {
       rating: null,
     })
     expect(host.querySelector('[data-testid="plan-cook-receipt"]')).toBeNull()
-    expect(host.textContent).toContain('Its ingredients came off your pantry')
+    // it does not claim a deduction it cannot show
+    expect(host.querySelector('[data-testid="cooked-line"]')?.textContent).toBe('Logged.')
+  })
+
+  const nothingTaken = {
+    meal_id: 7,
+    cooked_at: '2026-12-15T10:00:00Z',
+    rating: null,
+    receipt: { deducted: [], skipped: [] },
+  }
+
+  it('says nothing came off the pantry when nothing did, and that what it missed is still to buy', () => {
+    const host = render(
+      { ...done, still_needed: ['saffron', 'cardamom'] } as MealPlanDay,
+      true,
+      vi.fn(),
+      nothingTaken,
+    )
+
+    expect(host.querySelector('[data-testid="cooked-line"]')?.textContent).toBe(
+      'Logged. Nothing came off your pantry: it held none of this meal’s ingredients. 2 items it was missing (saffron, cardamom) were not bought and are still on the shopping list.',
+    )
+  })
+
+  it('counts what did come off, and names the one thing that is still on the list', () => {
+    const host = render({ ...done, still_needed: ['saffron'] } as MealPlanDay, true, vi.fn(), {
+      ...nothingTaken,
+      receipt: {
+        deducted: [
+          {
+            name: 'tomato',
+            before: 5,
+            after: 4,
+            quantity_removed: 1,
+            quantity_requested: 1,
+            short_by: 0,
+            unit: null,
+          },
+        ],
+        skipped: [{ name: 'garlic', reason: 'cannot_convert' }],
+      },
+    } as CookedRecord)
+
+    expect(host.querySelector('[data-testid="cooked-line"]')?.textContent).toBe(
+      'Logged. 1 ingredient came off your pantry (the rest are listed below). 1 item it was missing (saffron) was not bought and is still on the shopping list.',
+    )
+  })
+
+  it('only claims the list is clear when the day was missing nothing', () => {
+    const host = render(done, true, vi.fn(), {
+      ...nothingTaken,
+      receipt: {
+        deducted: [
+          {
+            name: 'tomato',
+            before: 5,
+            after: 4,
+            quantity_removed: 1,
+            quantity_requested: 1,
+            short_by: 0,
+            unit: null,
+          },
+        ],
+        skipped: [],
+      },
+    } as CookedRecord)
+
+    expect(host.querySelector('[data-testid="cooked-line"]')?.textContent).toBe(
+      'Logged. 1 ingredient came off your pantry. It is no longer on the shopping list.',
+    )
+  })
+})
+
+describe('cooking a day that is missing items', () => {
+  it('is warned about before the Cook form is submitted, and is not blocked', () => {
+    const host = render({
+      ...base,
+      missing_ingredient_names: ['saffron', 'cardamom'],
+    })
+    act(() => (host.querySelector('button') as HTMLButtonElement | null)?.click())
+    const cook = [...host.querySelectorAll('button')].find((b) => b.textContent === 'Cook')
+    act(() => cook?.click())
+
+    const warning = host.querySelector('[data-testid="cook-missing-warning"]')?.textContent ?? ''
+    expect(warning).toContain('missing 2 items (saffron, cardamom)')
+    expect(warning).toContain('takes off only what the pantry has')
+    expect(warning).toContain('stays on your shopping list')
+    expect(host.querySelector('[data-testid="cook-form"]')).not.toBeNull()
+  })
+
+  it('says nothing when the day is missing nothing', () => {
+    const host = render(base)
+    const cook = [...host.querySelectorAll('button')].find((b) => b.textContent === 'Cook')
+    act(() => cook?.click())
+
+    expect(host.querySelector('[data-testid="cook-missing-warning"]')).toBeNull()
   })
 })

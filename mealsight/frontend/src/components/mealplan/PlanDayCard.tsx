@@ -10,6 +10,7 @@ import { RecipeLink } from '@/components/recipe/RecipeLink'
 import { CookReceipt } from '@/components/recommend/result/CookReceipt'
 import { PantryNow } from '@/components/recommend/result/PantryNow'
 import { SufficiencyNote } from '@/components/sufficiency/SufficiencyNote'
+import { cookedSentence } from '@/lib/cookedSentence'
 import type { CookedRecord } from '@/lib/planState'
 import type { CookResponse } from '@/types/cook'
 import type {
@@ -230,9 +231,7 @@ export function PlanDayCard({
             <Stamp signal="positive">cooked</Stamp>
           </div>
           <p className="mt-3 text-body-lg text-ink-600" data-testid="cooked-line">
-            {cooked?.replayed
-              ? `Already cooked and logged earlier${cooked.rating ? `, rated ${cooked.rating}/5` : ''}. Nothing more was taken off your pantry, and it is no longer on the shopping list.`
-              : `Logged${cooked?.rating ? `, rated ${cooked.rating}/5` : ''}. Its ingredients came off your pantry and it is no longer on the shopping list.`}
+            {cookedSentence(cooked, day.still_needed ?? [])}
           </p>
           {cooked?.receipt && cooked.replayed && (
             <div className="mt-3">
@@ -506,6 +505,11 @@ export function PlanDayCard({
 
         {cooking && (
           <div className="mt-3" data-testid="cook-form">
+            {day.missing_ingredient_names.length > 0 && (
+              <p className="mb-2 text-label text-signal-active" data-testid="cook-missing-warning">
+                {`This day is missing ${day.missing_ingredient_names.length} ${day.missing_ingredient_names.length === 1 ? 'item' : 'items'} (${day.missing_ingredient_names.join(', ')}). The pantry does not hold ${day.missing_ingredient_names.length === 1 ? 'it' : 'them'}, so cooking logs the meal and takes off only what the pantry has. What is missing stays on your shopping list.`}
+              </p>
+            )}
             <CookThis
               recipeId={day.recipe_id}
               defaultServings={day.servings}

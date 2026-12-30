@@ -2471,7 +2471,7 @@ describe('a cook that only replays an earlier one', () => {
 
     const card = dayEl(1)
     expect(card.querySelector('[data-testid="cooked-line"]')?.textContent).toContain(
-      'Its ingredients came off your pantry',
+      '1 ingredient came off your pantry',
     )
     expect(card.querySelector('[data-testid="plan-cook-receipt"]')?.textContent).toContain('Butter')
     const stored = JSON.parse(localStorage.getItem(PLAN_STORAGE_KEY) ?? '{}')

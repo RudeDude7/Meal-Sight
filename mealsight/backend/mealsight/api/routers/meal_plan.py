@@ -15,7 +15,7 @@ relies on.
 from __future__ import annotations
 
 from datetime import date, timedelta
-from typing import Any, Literal
+from typing import Annotated, Any, Literal
 
 from fastapi import APIRouter
 from pydantic import BaseModel, Field
@@ -57,6 +57,8 @@ class PlanDayBody(BaseModel):
     source_index: int | None = Field(default=None, ge=0, le=MAX_PLAN_DAYS)
     # What this day was planned for (see mealsight.planning.models.PlanDaySpec); absent, the plan's servings.
     servings: int | None = Field(default=None, ge=1, le=24)
+    # done only: what the day was missing when it was cooked (see PlanDaySpec.still_needed).
+    still_needed: list[Annotated[str, Field(max_length=80)]] = Field(default_factory=list, max_length=100)
 
 
 class SeenPlan(BaseModel):

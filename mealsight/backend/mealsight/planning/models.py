@@ -23,7 +23,8 @@ class PlanDaySpec(BaseModel):
 
     open: the scheduler chooses (or re-chooses) it. locked: keep exactly this recipe. off: nothing is
         cooked that day (eating out, away). done: already cooked: the recipe still counts as used (no repeat,
-        protein cap, cuisine adjacency) but asks nothing more of the pantry or the shopping list.
+        protein cap, cuisine adjacency) but asks nothing more of the pantry or the shopping list, EXCEPT
+        `still_needed`: what it was missing when it was cooked is still something to buy.
         recipe_name only rides along so a locked recipe that no
         longer exists can still be named to the user. leftover: nothing is cooked; the day named by
         source_index cooks enough for this day too.
@@ -43,6 +44,10 @@ class PlanDaySpec(BaseModel):
     # leftover only: the earlier day whose cook this day eats (mealsight.planning.leftovers).
     source_index: int | None = None
     servings: int | None = Field(default=None, ge=1, le=24)
+    # done only: the ingredients this day was MISSING when it was cooked. A cook can only take off what the
+    # pantry holds, so these were not used from stock and were not bought: they stay on the shopping list
+    # (the ones the pantry still lacks) instead of disappearing with the day.
+    still_needed: list[str] = Field(default_factory=list, max_length=100)
 
 
 class PlanCandidate(BaseModel):

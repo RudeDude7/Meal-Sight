@@ -641,7 +641,9 @@ def _pantry_fingerprint(pantry_names: list[str]) -> str:
     return digest[:12]
 
 
-def _done_day(index: int, date_text: str, candidate: PlanCandidate, servings: int) -> dict[str, Any]:
+def _done_day(
+    index: int, date_text: str, candidate: PlanCandidate, servings: int, still_needed: list[str] | None = None
+) -> dict[str, Any]:
     return {
         "day_index": index,
         "date": date_text,
@@ -651,6 +653,7 @@ def _done_day(index: int, date_text: str, candidate: PlanCandidate, servings: in
         "recipe_name": candidate.name,
         "cuisine": candidate.cuisine,
         "servings": servings,
+        **({"still_needed": still_needed} if still_needed else {}),
     }
 
 
@@ -879,6 +882,7 @@ async def generate_meal_plan(
         conflicts_by_day: dict[int, list[str]] = {}
         unavailable: dict[int, PlanDaySpec] = {}
         done_known: dict[int, PlanCandidate] = {}
+        done_owed: dict[int, PlanCandidate] = {}  # a cooked day that still owes the shopping list something
         done_unknown: dict[int, PlanDaySpec] = {}
         for index, spec in enumerate(specs):
             if spec.state not in ("locked", "done") or not spec.recipe_id:
@@ -899,6 +903,17 @@ async def generate_meal_plan(
                     # Counts as used (no repeat, protein cap, cuisine adjacency) but asks nothing of the
                     # pantry any more: it was bought, cooked and logged.
                     done_known[index] = built[0]
+                    # What the cook could not take off the pantry and nobody has bought since: still to buy.
+                    wanted = {normalize_ingredient(n) for n in spec.still_needed}
+                    still_owed = [
+                        name
+                        for name in built[0].missing_ingredient_names
+                        if normalize_ingredient(name) in wanted
+                    ]
+                    if still_owed:
+                        done_owed[index] = built[0].model_copy(
+                            update={"missing_ingredient_names": still_owed, "covered_ingredients": []}
+                        )
                     fixed[index] = built[0].model_copy(
                         update={
                             "missing_ingredient_names": [],
@@ -1037,8 +1052,18 @@ async def generate_meal_plan(
             date_text = (start + timedelta(days=day.day_index)).isoformat()
             day_servings = cook_servings(day.day_index)
             if day.day_index in done_known:
+                owed = done_owed.get(day.day_index)
+                if owed is not None:
+                    owed_entry, _nutrition, _sufficiency, _runs = await _enrich_day(
+                        active_manager, owed, day_servings, date_text, None, None
+                    )
+                    missing_by_recipe.append(owed_entry)
                 by_index[day.day_index] = _done_day(
-                    day.day_index, date_text, done_known[day.day_index], day_servings
+                    day.day_index,
+                    date_text,
+                    done_known[day.day_index],
+                    day_servings,
+                    owed.missing_ingredient_names if owed is not None else None,
                 )
                 done_nutrition = await active_manager.call_tool(
                     "recipe_engine",

@@ -19,6 +19,8 @@ export interface PlanDaySpec {
    * day takes the plan's servings.
    */
   servings?: number | null
+  /** A cooked day: what it was missing when it was cooked (a cook only takes off what the pantry holds). */
+  still_needed?: string[]
 }
 
 export interface MealPlanRequest {
@@ -149,6 +151,11 @@ export interface DoneDay extends PlanDayBase {
   recipe_name: string | null
   cuisine: string | null
   servings: number
+  /**
+   * What the day was missing when it was cooked and nobody has bought since: not used from stock and not bought,
+   * so it is still on the shopping list.
+   */
+  still_needed?: string[]
 }
 
 /** A day no recipe could fill under the current settings (only in a partial plan). */

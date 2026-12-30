@@ -40,3 +40,15 @@ def test_webm_magic_bytes_are_recognized_as_a_valid_format() -> None:
     # bare header with no real Segment/Duration data still passes.
     webm_bytes = b"\x1a\x45\xdf\xa3" + b"\x00" * 20
     validate_audio(webm_bytes)
+
+
+def test_a_real_header_with_nothing_playable_behind_it_is_refused_in_a_sentence() -> None:
+    import os
+    import struct
+
+    mp3 = b"ID3\x03\x00\x00\x00\x00\x00\x00" + b"\xff\xfb\x90\x00" + os.urandom(4000)
+    m4a = struct.pack(">I", 24) + b"ftypM4A \x00\x00\x00\x00M4A mp42" + os.urandom(4000)
+    for name, data in (("mp3", mp3), ("m4a", m4a)):
+        with pytest.raises(AudioValidationError, match="could not be decoded"):
+            validate_audio(data)
+        assert name  # the decoder's own exception type never escapes

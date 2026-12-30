@@ -21,6 +21,7 @@ from mealsight.db.connection import get_recipe_db
 from mealsight.matching.diet import ingredient_violations
 from mealsight.matching.normalize import normalize_ingredient
 from mealsight.pantry.expiring import usable_pantry_names
+from mealsight.perception.models import stated_anything
 from mealsight.recipe_engine.search import search_recipes
 from mealsight.utils.logging import get_logger
 
@@ -192,13 +193,40 @@ async def _cuisine_notes(state: MealSightState) -> list[str]:
     ]
 
 
+def _nothing_picked_out_notes(state: MealSightState) -> list[str]:
+    """A message that was read but yielded no constraint at all is said on the page, not dropped: the person
+    typed or said something, so they are told it changed nothing. (A message that could not be read at all is
+    a different, louder notice: perceive.assess_perception.)"""
+    notes: list[str] = []
+    typed = (state.get("text_input") or "").strip()
+    text = state.get("text_result")
+    if typed and text is not None and text.failure is None and not stated_anything(text):
+        notes.append(
+            f'You wrote "{_clip(typed)}", but nothing specific could be picked out of it, so it did not '
+            "change the recommendation."
+        )
+    audio = state.get("audio_result")
+    spoken = audio.raw_transcript.strip() if audio is not None else ""
+    if audio is not None and spoken and audio.failure is None and not stated_anything(audio):
+        notes.append(
+            f'You said "{_clip(spoken)}", but nothing specific could be picked out of it, so it did not '
+            "change the recommendation."
+        )
+    return notes
+
+
+def _clip(text: str, limit: int = 120) -> str:
+    one_line = " ".join(text.split())
+    return one_line if len(one_line) <= limit else one_line[: limit - 1].rstrip() + "…"
+
+
 async def request_notes(state: MealSightState) -> list[str]:
     """One sentence per thing the user asked for that did not get through as asked. Empty when everything
     was honoured. Never raises: a failure here must not cost the user their recommendation."""
     unified = state.get("unified_request")
     if unified is None:
         return []
-    notes: list[str] = []
+    notes: list[str] = _nothing_picked_out_notes(state)
     blocked = set()
     for conflict in unified.conflicts_detected:
         if conflict.kind == "restriction":

@@ -5,10 +5,11 @@ from __future__ import annotations
 from datetime import date, datetime
 from typing import Literal
 
-from pydantic import BaseModel, ConfigDict, Field, computed_field
+from pydantic import BaseModel, ConfigDict, Field, computed_field, field_validator
 
 from mealsight.matching.assumed_available import is_assumed_available
 from mealsight.matching.models import Importance
+from mealsight.utils.names import clean_name
 
 FreshnessFilter = Literal["expiring_soon", "fresh", "all"]
 
@@ -25,6 +26,13 @@ class PantryItemInput(BaseModel):
     quantity: float | None
     unit: str | None
     category: str
+
+    @field_validator("unit", mode="before")
+    @classmethod
+    def _clean_unit(cls, value: object) -> object:
+        # A unit read from a photo or typed is text like any name: no control or steering characters.
+        return (clean_name(value) or None) if isinstance(value, str) else value
+
     # The CONDITION a photo observed ("fresh", "wilted", ...), not how old the item is: it says nothing about
     # the expiry date and stays "fresh" for food that expired weeks ago. Expiry is days_remaining (from the
     # printed or estimated date). The column keeps its old name; vision_condition is what it would be called.

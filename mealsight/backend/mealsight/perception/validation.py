@@ -8,6 +8,7 @@ never reaches the provider layer at all.
 
 from __future__ import annotations
 
+import struct
 from io import BytesIO
 
 import mutagen
@@ -28,6 +29,12 @@ MIN_IMAGE_DIMENSION_PX = 200
 UNDECODABLE_IMAGE_MESSAGE = (
     "This file couldn't be read as a photo. Try taking the photo again, or choose a JPEG, PNG or WEBP "
     "image (on an iPhone, a photo exported or shared as JPEG works)."
+)
+
+
+IMAGE_TOO_LARGE_MESSAGE = (
+    "This photo claims to be far larger than any camera produces, so it was not opened. Take the photo again "
+    "or choose a different one."
 )
 
 
@@ -74,7 +81,10 @@ def validate_image(image_bytes: bytes) -> None:
         with Image.open(BytesIO(image_bytes)) as img:
             image_format = img.format
             width, height = img.size
-    except UnidentifiedImageError as exc:
+    except Image.DecompressionBombError as exc:
+        # A small file that declares a canvas of billions of pixels: decoding it would exhaust memory.
+        raise ImageValidationError(IMAGE_TOO_LARGE_MESSAGE) from exc
+    except (UnidentifiedImageError, OSError, SyntaxError, ValueError) as exc:
         raise ImageValidationError(UNDECODABLE_IMAGE_MESSAGE) from exc
 
     if image_format not in SUPPORTED_IMAGE_FORMATS:
@@ -125,7 +135,14 @@ def _detect_format_and_duration(audio_bytes: bytes) -> tuple[str, float | None]:
     if audio_bytes[: len(_WEBM_MAGIC)] == _WEBM_MAGIC:
         return "WEBM", None
 
-    decoded = mutagen.File(BytesIO(audio_bytes))
+    try:
+        decoded = mutagen.File(BytesIO(audio_bytes))
+    except (mutagen.MutagenError, OSError, ValueError, KeyError, IndexError, struct.error) as exc:
+        # A recording that was cut off, or a file with a real header and nothing playable behind it: the
+        # decoder says so by raising, in as many ways as there are formats.
+        raise AudioValidationError(
+            "Audio bytes could not be decoded — not a recognizable audio file."
+        ) from exc
     if decoded is None or decoded.info is None:
         raise AudioValidationError("Audio bytes could not be decoded — not a recognizable audio file.")
 

@@ -242,6 +242,8 @@ def build_extraction_prompt(transcript: str) -> str:
         "in ingredients_on_hand. Empty when none stated\n"
         "- additional_context: any other concretely stated detail worth "
         "keeping that doesn't fit the fields above, or null\n"
+        "- request_summary: REQUIRED, never null. One short sentence saying what the speaker asked "
+        "for, in their own terms; an empty string only when they asked for nothing specific\n"
         "\n"
         f'Transcript:\n"""\n{transcript}\n"""\n'
     )

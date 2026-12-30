@@ -19,13 +19,12 @@ const BLOCKED_MESSAGE =
 export function BackendWakingNotice() {
   const { phase, secondsWaiting, health } = useBackendStatus()
   if (phase === 'failed') {
-    const error = health?.startup?.last_error
     return (
       <Well className="mb-6 px-3 py-1">
         <div role="alert">
           <Strip
             timestamp="!"
-            message={`The demo backend is running but could not start its components${error ? ` (${error})` : ''}. It needs a restart. This page keeps checking.`}
+            message="The demo backend is running but could not start its components. It needs a restart. This page keeps checking."
           />
         </div>
       </Well>

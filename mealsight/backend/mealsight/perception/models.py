@@ -143,6 +143,19 @@ class RawExtractedConstraints(BaseModel):
     additional_context: str | None = None
 
 
+class ExtractionAnswer(RawExtractedConstraints):
+    """What the extraction model is ASKED to return: the constraints, plus one field that is required.
+
+    Every constraint is optional (a request often states few), so `{}` and another question's JSON both pass
+    as "extracted nothing" and a request that was never read looks the same as one that asked for nothing
+    specific. `request_summary` is the marker that tells them apart: a model that read the message writes a
+    sentence about it (an empty string when it asked for nothing specific), and an answer without it is not
+    an answer to THIS question, so it is refused like any other wrong-shaped one (one repair retry, then the
+    perception reports the service as unavailable and the user is told their message was not used)."""
+
+    request_summary: str
+
+
 class AudioPerception(BaseModel):
     """What analyze_voice_memo returns. raw_transcript is the only field
     that's never empty on a genuine success — every other field is null
@@ -203,6 +216,27 @@ class TextPerception(BaseModel):
     wanted_foods: list[str] = []
     use_up: list[str] = []
     failure: PerceptionFailure | None = None
+
+
+def stated_anything(result: AudioPerception | TextPerception) -> bool:
+    """Did the person state ANY constraint that was picked out of what they said or typed? False means the
+    message was read and nothing in it could be applied (the page says so: agent/request_audit.py)."""
+    return any(
+        [
+            result.servings is not None,
+            result.max_cook_time_minutes is not None,
+            result.dietary_restrictions,
+            result.cuisine_preference is not None,
+            result.avoid_ingredients,
+            result.avoid_dishes,
+            result.mood_or_preference is not None,
+            result.protein_preference is not None,
+            result.occasion is not None,
+            result.ingredients_on_hand,
+            result.wanted_foods,
+            result.use_up,
+        ]
+    )
 
 
 ModalityName = Literal["vision", "audio", "text"]

@@ -1280,6 +1280,55 @@ async def test_reason_falls_back_when_model_returns_invalid_id(monkeypatch: pyte
     assert result["top_recommendation"]["invalid_model_choice"] is True
 
 
+class _BreakingProvider:
+    """A provider whose answer cannot be used, with text only a developer should ever read."""
+
+    def __init__(self, error: Exception) -> None:
+        self._error = error
+
+    async def complete_json(
+        self, prompt: str, schema: type[BaseModel], model_id: str, **kwargs: object
+    ) -> Any:
+        raise self._error
+
+
+@pytest.mark.parametrize(
+    "error",
+    [
+        RuntimeError("1 validation error for RecipeDecision chosen_because Input should be a valid list"),
+        KeyError("choices"),
+        TimeoutError("mistral timed out after 4 attempt(s)"),
+    ],
+    ids=["pydantic-text", "key-error", "timeout"],
+)
+async def test_reason_never_puts_the_exception_text_in_what_the_page_shows(
+    monkeypatch: pytest.MonkeyPatch, error: Exception
+) -> None:
+    monkeypatch.setattr(reason_module, "get_text_provider", lambda: _BreakingProvider(error))
+    state: MealSightState = {
+        "unified_request": _unified(),
+        "matched_recipes": [
+            {
+                "recipe_id": "top",
+                "name": "Top Recipe",
+                "cuisine": "italian",
+                "cook_time_minutes": 20,
+                "match_score": 0.9,
+                "can_cook": True,
+            }
+        ],
+        "stream_messages": [],
+    }
+
+    result = await reason(state, _runtime(FakeMCP()))
+
+    shown = result["top_recommendation"]
+    assert shown["recipe_id"] == "top"  # still answers: the best match by score
+    for text in (shown["overall_summary"], shown["invalid_choice_reason"], *result["stream_messages"]):
+        assert str(error) not in text and "validation error" not in text and "KeyError" not in text, text
+    assert shown["overall_summary"].startswith("This is the best match by score")
+
+
 async def test_reason_accepts_a_valid_model_choice(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(reason_module, "get_text_provider", lambda: FakeProvider(_decision("second")))
 

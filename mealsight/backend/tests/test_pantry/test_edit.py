@@ -68,7 +68,9 @@ async def test_a_bulk_delete_reports_each_row_and_one_failure_does_not_stop_the_
 
     by_id = {o.id: o for o in result.outcomes}
     assert by_id[ids[0]].status == "deleted" and by_id[ids[2]].status == "deleted"
-    assert by_id[ids[1]].status == "failed" and "database is locked" in (by_id[ids[1]].error or "")
+    assert (
+        by_id[ids[1]].status == "failed" and by_id[ids[1]].error == "That item could not be deleted."
+    )  # no database text
     assert by_id[9999].status == "not_found"
     assert (result.deleted_count, result.failed_count, result.not_found_count) == (2, 1, 1)
     remaining = {i.name for i in await get_pantry(pantry_db=pantry_db)}

@@ -26,6 +26,12 @@ PreferenceType = Literal[
     "budget_sensitivity",
 ]
 
+# How many disliked ingredients a person can keep, and how long one entry can be. 100 is what the matching
+# context built from them holds (matching.explore.ExploreContext); a longer list used to be stored and then
+# break a plan that needed that context.
+MAX_DISLIKED_INGREDIENTS = 100
+MAX_PREFERENCE_ITEM_LENGTH = 60
+
 # The only two fields update_preferences appends to rather than replaces
 # — everything else in PreferenceType is scalar.
 ADDITIVE_PREFERENCE_TYPES: frozenset[str] = frozenset({"dietary_restrictions", "disliked_ingredients"})

@@ -82,7 +82,7 @@ def _clean_amount(quantity: Any, unit: Any) -> tuple[float | None, str | None]:
     if unit is not None:
         if not isinstance(unit, str):
             raise PantryEditError("invalid", "The unit must be text.", "unit")
-        cleaned_unit = " ".join(unit.split()).lower() or None
+        cleaned_unit = clean_name(unit).lower() or None
         if cleaned_unit is not None and len(cleaned_unit) > MAX_UNIT_LENGTH:
             raise PantryEditError("invalid", f"Keep the unit under {MAX_UNIT_LENGTH} characters.", "unit")
     return (float(quantity) if quantity is not None else None), cleaned_unit

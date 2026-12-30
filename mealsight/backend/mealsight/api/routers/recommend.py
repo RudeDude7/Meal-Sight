@@ -18,14 +18,14 @@ import json
 from typing import Any
 
 from fastapi import APIRouter, Form, Request, UploadFile
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, ValidationError
 
 from mealsight.agent.explore_context import build_explore_context
 from mealsight.agent.mcp_client import MCPClientManager, ServiceUnavailable
 from mealsight.agent.runner import run_recommendation
 from mealsight.agent.state import MealSightState
 from mealsight.api.dependencies import MCPManagerDep, RateLimiterDep, SessionsDep
-from mealsight.api.errors import APIError
+from mealsight.api.errors import APIError, describe_validation_errors
 from mealsight.api.sessions import RecommendationSession, SessionStore
 from mealsight.config.settings import settings
 from mealsight.db import get_recipe_db
@@ -108,9 +108,16 @@ def _parse_client_profile(raw: str | None) -> dict[str, Any] | None:
         return None
     try:
         parsed = ClientProfile.model_validate(json.loads(raw))
-    except (ValueError, TypeError) as exc:  # json errors and pydantic's ValidationError are both ValueError
+    except ValidationError as exc:
         raise APIError(
-            400, "invalid_profile", f"The profile sent with this request is not valid: {exc}"
+            400,
+            "invalid_profile",
+            "The preferences sent with this request are not valid. "
+            + describe_validation_errors(exc.errors()),
+        ) from exc
+    except (ValueError, TypeError) as exc:  # not JSON at all
+        raise APIError(
+            400, "invalid_profile", "The preferences sent with this request could not be read."
         ) from exc
     return None if parsed.is_empty() else parsed.model_dump()
 

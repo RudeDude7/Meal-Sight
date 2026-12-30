@@ -45,6 +45,7 @@ from mealsight.config.settings import settings
 from mealsight.matching.avoid import ingredient_hits as avoid_ingredient_hits
 from mealsight.matching.cuisine import lookup_cuisine_score
 from mealsight.matching.diet import split_restrictions, violated_ingredient_restrictions
+from mealsight.matching.explore import fit_terms
 from mealsight.matching.normalize import normalize_ingredient
 from mealsight.pantry.deduction import amount_to_deduct, scale_factor
 from mealsight.pantry.depletion import DayRunsOut, PantryLedger, RunsOut
@@ -1266,8 +1267,8 @@ async def generate_meal_plan(
                 ][:30],
                 "pantry_names": pantry_names,
                 "dietary_restrictions": merged_restrictions,
-                "avoid_terms": avoid_ingredients,
-                "disliked_terms": disliked,
+                "avoid_terms": fit_terms(avoid_ingredients, "avoid"),
+                "disliked_terms": fit_terms(disliked, "disliked"),
                 "servings": servings,
             },
             "skip_days": {

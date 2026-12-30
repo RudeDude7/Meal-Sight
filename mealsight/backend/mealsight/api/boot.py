@@ -149,7 +149,7 @@ class Boot:
                 503,
                 {
                     "code": "service_failed",
-                    "message": f"MealSight could not load ({self._error}). It needs a restart.",
+                    "message": "MealSight could not load. It needs a restart.",
                     "trace_id": None,
                 },
             )

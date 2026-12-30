@@ -25,12 +25,15 @@ from mealsight.matching.normalize import normalize_ingredient
 from mealsight.matching.synonyms import load_synonym_map, resolve_canonical
 from mealsight.user_intelligence.models import (
     ADDITIVE_PREFERENCE_TYPES,
+    MAX_DISLIKED_INGREDIENTS,
+    MAX_PREFERENCE_ITEM_LENGTH,
     BudgetSensitivity,
     CookingSkill,
     PreferenceType,
     UserProfile,
 )
 from mealsight.user_intelligence.profile import get_user_profile
+from mealsight.utils.names import clean_name
 
 _KNOWN_PREFERENCE_TYPES: tuple[str, ...] = get_args(PreferenceType)
 _COOKING_SKILLS: tuple[str, ...] = get_args(CookingSkill)
@@ -58,9 +61,13 @@ def _as_string_list(preference_type: str, value: Any) -> list[str]:
     else:
         raise ValueError(f"{preference_type} expects a string or a list of strings, got {value!r}.")
 
-    cleaned = [item.strip() for item in candidates if isinstance(item, str) and item.strip()]
+    cleaned = [clean_name(item) for item in candidates if isinstance(item, str) and clean_name(item)]
     if not cleaned:
         raise ValueError(f"{preference_type} expects at least one non-empty string.")
+    if too_long := next((item for item in cleaned if len(item) > MAX_PREFERENCE_ITEM_LENGTH), None):
+        raise ValueError(
+            f"Keep each entry under {MAX_PREFERENCE_ITEM_LENGTH} characters ({too_long[:20]}… is longer)."
+        )
     return cleaned
 
 
@@ -138,6 +145,15 @@ async def update_preferences(
             additions = [item.lower() for item in additions]
         existing = await _read_value(user_db, preference_type) or []
         merged = list(dict.fromkeys([*existing, *additions]))
+        if (
+            preference_type == "disliked_ingredients"
+            and len(merged) > MAX_DISLIKED_INGREDIENTS
+            and len(merged) > len(existing)
+        ):
+            raise ValueError(
+                f"You can keep up to {MAX_DISLIKED_INGREDIENTS} disliked ingredients. "
+                "Remove one to add another."
+            )
         await _write_value(user_db, preference_type, merged)
     else:
         validated = _validate_scalar(preference_type, value)

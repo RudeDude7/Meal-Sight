@@ -134,6 +134,7 @@ async def test_an_import_failure_is_visible_in_health_and_does_not_crash_the_pro
     assert "MISTRAL_API_KEY" in body["startup"]["last_error"]
     status, _, body = await _http(boot, "/api/recommend", "POST")
     assert status == 503 and body["code"] == "service_failed"
+    assert body["message"] == "MealSight could not load. It needs a restart."  # the cause stays on /health
     await lifespan.shutdown()
 
 

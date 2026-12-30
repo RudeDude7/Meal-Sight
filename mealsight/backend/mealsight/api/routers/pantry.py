@@ -18,9 +18,9 @@ from __future__ import annotations
 
 import json
 from dataclasses import asdict
-from typing import Any
+from typing import Annotated, Any
 
-from fastapi import APIRouter, Form, Request, UploadFile
+from fastapi import APIRouter, Form, Path, Request, UploadFile
 from pydantic import BaseModel
 
 from mealsight.api.dependencies import MCPManagerDep, RateLimiterDep, ScansDep
@@ -37,6 +37,9 @@ from mealsight.pantry.size_needs import size_unit_fit, sizes_needed
 from mealsight.perception.processor import VISION_UNAVAILABLE_NOTE, analyze_fridge_photo
 from mealsight.perception.validation import BYTES_PER_MB, ImageValidationError, validate_image
 from mealsight.utils.images import normalize_image
+
+# Row ids are SQLite integers; a longer one is not an id (and would fail inside the database).
+MAX_ROW_ID = 2**53
 
 router = APIRouter(prefix="/api/pantry", tags=["pantry"])
 
@@ -216,7 +219,9 @@ async def forget_alias(vision_key: str, manager: MCPManagerDep) -> dict[str, Any
 
 
 @router.delete("/{item_id}")
-async def delete_pantry_item(item_id: int, manager: MCPManagerDep) -> dict[str, Any]:
+async def delete_pantry_item(
+    item_id: Annotated[int, Path(ge=1, le=MAX_ROW_ID)], manager: MCPManagerDep
+) -> dict[str, Any]:
     """Deletes one row by id. Resolves by id and not by name-plus-quantity, so a row whose quantity is
     unknown (vision often cannot tell) deletes like any other."""
     result = unwrap_mcp_result(
@@ -226,7 +231,7 @@ async def delete_pantry_item(item_id: int, manager: MCPManagerDep) -> dict[str, 
     if outcome["status"] == "not_found":
         raise APIError(404, "not_found", f"No pantry item found with id {item_id}.")
     if outcome["status"] == "failed":
-        raise APIError(500, "delete_failed", f"Could not delete this item: {outcome.get('error')}")
+        raise APIError(500, "delete_failed", "That item could not be deleted. Try again in a moment.")
     return result
 
 
@@ -289,9 +294,7 @@ async def scan_groceries(
     client_ip = request.client.host if request.client else "unknown"
     # A refused photo (too large, not an image, no photo) hands its slot back; see
     # SubmissionRateLimiter.admitted.
-    with rate_limiter.admitted(
-        client_ip, too_many="Too many photos in a minute. Wait a moment and try again."
-    ):
+    with rate_limiter.admitted(client_ip, too_many="Too many photos in a minute."):
         limit = int((settings.max_image_size_mb + 1) * BYTES_PER_MB)
         declared = request.headers.get("content-length")
         if declared is not None and int(declared) > limit:

@@ -580,7 +580,7 @@ def _fallback_decision(
     candidates: list[dict[str, Any]], reason_text: str, state: MealSightState
 ) -> dict[str, Any]:
     top = candidates[0]
-    summary = f"Falling back to the top-ranked candidate: {reason_text}"
+    summary = f"This is the best match by score: {reason_text}, so no written explanation was possible."
     return {
         "available": True,
         "recipe_id": top["recipe_id"],
@@ -766,7 +766,7 @@ async def reason(state: MealSightState, runtime: Runtime[AgentContext]) -> dict[
                 chosen=decision.chosen_recipe_id,
                 valid_ids=list(candidates_by_id),
             )
-            reason_text = f"model chose an id ({decision.chosen_recipe_id}) not among the candidates offered"
+            reason_text = "the ranking step picked something that was not on the shortlist"
             result = _fallback_decision(candidates, reason_text, state)
             messages.append(f"[{NODE_NAME}] {result['overall_summary']}")
             logger.info("node_finished", node=NODE_NAME, available=True, fallback=True)
@@ -851,9 +851,10 @@ async def reason(state: MealSightState, runtime: Runtime[AgentContext]) -> dict[
             stream, recipe_id=result["recipe_id"], summary=result["overall_summary"], available=True
         )
         return {"top_recommendation": result, "stream_messages": messages}
-    except Exception as exc:  # noqa: BLE001 — never raise out of a node
+    except Exception:  # noqa: BLE001 — never raise out of a node
         logger.error("reason_unexpected_failure", exc_info=True)
-        result = _fallback_decision(candidates, f"reasoning step failed unexpectedly ({exc})", state)
+        # What went wrong is in the log above. The page is told what happened to the answer, not why.
+        result = _fallback_decision(candidates, "the ranking step could not be completed", state)
         messages.append(f"[{NODE_NAME}] {result['overall_summary']}")
         _emit_recommendation(
             stream, recipe_id=result["recipe_id"], summary=result["overall_summary"], available=True

@@ -151,5 +151,11 @@ class FakeTextProvider:
         if self._error is not None:
             raise self._error
         assert self._result is not None
-        assert isinstance(self._result, schema)
-        return self._result
+        # The extraction call asks for ExtractionAnswer (the constraints plus a required marker); a fake hands
+        # back the constraints, which is what every caller reads.
+        from mealsight.perception.models import RawExtractedConstraints
+
+        assert isinstance(
+            self._result, RawExtractedConstraints if issubclass(schema, RawExtractedConstraints) else schema
+        )
+        return self._result  # type: ignore[return-value]

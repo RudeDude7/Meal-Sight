@@ -80,7 +80,7 @@ from mealsight.agent.context import AgentContext, StreamSink
 from mealsight.agent.state import MealSightState
 from mealsight.agent.wait_status import run_with_heartbeat
 from mealsight.config.settings import settings
-from mealsight.perception.models import AudioPerception, TextPerception, VisionPerception
+from mealsight.perception.models import AudioPerception, TextPerception, VisionPerception, stated_anything
 from mealsight.perception.processor import analyze_fridge_photo, analyze_text_input, analyze_voice_memo
 from mealsight.utils.logging import get_logger
 
@@ -136,19 +136,7 @@ def _audio_message(result: AudioPerception) -> str:
 
 
 def _text_stated_anything(result: TextPerception) -> bool:
-    return any(
-        [
-            result.servings is not None,
-            result.max_cook_time_minutes is not None,
-            result.dietary_restrictions,
-            result.cuisine_preference is not None,
-            result.avoid_ingredients,
-            result.avoid_dishes,
-            result.mood_or_preference is not None,
-            result.protein_preference is not None,
-            result.occasion is not None,
-        ]
-    )
+    return stated_anything(result)
 
 
 def _text_message(result: TextPerception) -> str:

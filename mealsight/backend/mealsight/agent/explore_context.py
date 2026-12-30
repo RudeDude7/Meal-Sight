@@ -11,7 +11,7 @@ from typing import Any
 
 from mealsight.agent.nodes.match_rank import _pantry_and_unverified_names
 from mealsight.agent.state import MealSightState
-from mealsight.matching.explore import MAX_PANTRY_NAMES, MAX_POOL, ExploreContext, ExploreStock
+from mealsight.matching.explore import MAX_PANTRY_NAMES, MAX_POOL, ExploreContext, ExploreStock, fit_terms
 
 
 def build_explore_context(state: MealSightState) -> dict[str, Any] | None:
@@ -29,9 +29,15 @@ def build_explore_context(state: MealSightState) -> dict[str, Any] | None:
         recipe_ids=ids[:MAX_POOL],
         pantry_names=list(dict.fromkeys(pantry_names))[:MAX_PANTRY_NAMES],
         dietary_restrictions=[str(r) for r in (getattr(unified, "dietary_restrictions", None) or [])],
-        avoid_terms=[str(a) for a in (getattr(unified, "avoid_ingredients", None) or []) if a],
-        avoid_dishes=[str(d) for d in (getattr(unified, "avoid_dishes", None) or []) if d],
-        disliked_terms=[str(d) for d in (profile.get("disliked_ingredients") or []) if d],
+        avoid_terms=fit_terms(
+            [str(a) for a in (getattr(unified, "avoid_ingredients", None) or []) if a], "avoid"
+        ),
+        avoid_dishes=fit_terms(
+            [str(d) for d in (getattr(unified, "avoid_dishes", None) or []) if d], "dishes"
+        ),
+        disliked_terms=fit_terms(
+            [str(d) for d in (profile.get("disliked_ingredients") or []) if d], "disliked"
+        ),
         pantry_rows=[
             ExploreStock(
                 name=str(row["name"]),

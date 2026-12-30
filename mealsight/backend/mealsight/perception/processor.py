@@ -40,6 +40,7 @@ from mealsight.pantry.shelf_life import load_shelf_life_map
 from mealsight.perception.dietary import normalize_dietary_restriction
 from mealsight.perception.models import (
     AudioPerception,
+    ExtractionAnswer,
     IdentifiedItem,
     PerceptionFailure,
     RawExtractedConstraints,
@@ -489,7 +490,7 @@ async def analyze_voice_memo(
     try:
         text_provider = get_text_provider()
         raw = await text_provider.complete_json(
-            build_extraction_prompt(transcript), RawExtractedConstraints, settings.EXTRACTION_MODEL
+            build_extraction_prompt(transcript), ExtractionAnswer, settings.EXTRACTION_MODEL
         )
     except ProviderError as exc:
         logger.warning("audio_perception_extraction_failed", error=str(exc))
@@ -584,7 +585,7 @@ async def analyze_text_input(
     try:
         text_provider = get_text_provider()
         raw = await text_provider.complete_json(
-            build_extraction_prompt(text), RawExtractedConstraints, settings.EXTRACTION_MODEL
+            build_extraction_prompt(text), ExtractionAnswer, settings.EXTRACTION_MODEL
         )
     except ProviderError as exc:
         logger.warning("text_perception_extraction_failed", error=str(exc))

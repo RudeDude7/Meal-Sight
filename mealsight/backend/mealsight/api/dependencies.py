@@ -40,8 +40,7 @@ def get_mcp_manager(request: Request) -> MCPClientManager:
         raise APIError(
             503,
             "service_failed",
-            f"MealSight could not start its components after {startup.attempt} attempts "
-            f"({startup.last_error}). It needs a restart.",
+            f"MealSight could not start its components after {startup.attempt} attempts. It needs a restart.",
         )
     return request.app.state.mcp_manager  # type: ignore[no-any-return]
 

@@ -13,6 +13,8 @@ something more distributed the current deployment doesn't have.
 
 from __future__ import annotations
 
+import asyncio
+import math
 import time
 from collections import defaultdict
 from collections.abc import Iterator
@@ -50,29 +52,50 @@ class SubmissionRateLimiter:
         key: str,
         *,
         too_many: str,
-        too_many_rejected: str = "Too many requests were refused in a minute. Wait a moment and try again.",
+        too_many_rejected: str = "Too many requests were refused in a minute.",
     ) -> Iterator[None]:
-        """Takes a slot for the work in the `with` block, and gives it back if the request is REFUSED.
+        """Takes a slot for the work in the `with` block; gives it back if the request does not get through.
 
         The slot is taken BEFORE the block, so a burst of valid requests cannot all pass the check before any
-        is counted (the limit is real). If the block raises APIError (a 4xx: too large, not an image, no
-        input) the slot is refunded, because a request the system refused did no work and should not use
-        up the quota of a person who mistyped. Any other outcome keeps the charge.
+        is counted (the limit is real). The block is the checking of what was sent: if it raises ANYTHING (a
+        4xx the person caused: too large, not an image, no input; or a failure of the system's own while
+        checking it) the slot is refunded, because a request that never became work should not use up the
+        quota of a person who mistyped or hit a fault that was not theirs. A request that passes keeps the
+        charge. A refused wait says how long: every limit message ends "Try again in N seconds." and carries
+        a Retry-After header.
 
         Refusals are not free either: each one also counts against a separate and much looser budget
         (settings.max_rejected_submissions_per_minute), so a stream of garbage uploads cannot be used to make
         the server read and decode files without limit."""
         if len(self._recent(self._rejections, key)) >= self._rejected_limit:
-            raise APIError(429, "rate_limited", too_many_rejected)
+            raise self._limited(too_many_rejected, self._rejections, key, self._rejected_limit)
         stamp = self.reserve(key)
         if stamp is None:
-            raise APIError(429, "rate_limited", too_many)
+            raise self._limited(too_many, self._submissions, key, self._limit)
         try:
             yield
-        except APIError:
+        except asyncio.CancelledError:
+            self.refund(key, stamp)  # the caller went away: no work was done, and it is not a refusal either
+            raise
+        except Exception:
             self.refund(key, stamp)
             self._rejections[key].append(time.monotonic())
             raise
+
+    def _limited(self, message: str, book: dict[str, list[float]], key: str, limit: int) -> APIError:
+        """The 429, saying when a slot frees: the oldest of the `limit` counted entries leaves the window
+        WINDOW_SECONDS after it was made. Rounded UP, so "in 12 seconds" is never a second too early."""
+        recent = sorted(self._recent(book, key))
+        counted = recent[-limit:] if limit > 0 and len(recent) >= limit else recent
+        frees_at = (counted[0] if counted else time.monotonic()) + WINDOW_SECONDS
+        wait = max(1, math.ceil(frees_at - time.monotonic()))
+        return APIError(
+            429,
+            "rate_limited",
+            f"{message} Try again in {wait} second{'s' if wait != 1 else ''}.",
+            headers={"Retry-After": str(wait)},
+            details={"retry_after_seconds": wait},
+        )
 
     def reserve(self, key: str) -> float | None:
         """Takes a slot and returns its timestamp, or None when the key is over its limit. A refused attempt

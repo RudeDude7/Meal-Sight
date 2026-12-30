@@ -56,15 +56,30 @@ from mealsight.matching.models import MatchResult
 from mealsight.matching.normalize import normalize_ingredient
 from mealsight.matching.synonyms import resolve_canonical
 from mealsight.pantry.sufficiency import Sufficiency, check_sufficiency
+from mealsight.utils.logging import get_logger
+
+logger = get_logger("mealsight.matching.explore")
 
 MAX_POOL = 30
 MAX_PANTRY_NAMES = 500
 MAX_TICKED = 200
+MAX_TERMS = 100  # avoid / dislike terms the explorer holds
 MAX_NAME_LENGTH = 80
 CLOSEST_SHOWN = 3
 UNLOCKING_RECIPES_SHOWN = 4
 
 _IMPORTANCE_RANK = {"critical": 0, "important": 1, "optional": 2}
+
+
+def fit_terms(terms: Sequence[str], label: str) -> list[str]:
+    """The terms an ExploreContext can hold. The explorer only re-checks what a ticked ingredient would
+    change; the recommendation and the plan have already been matched against EVERY term, so a list longer
+    than the context holds is cut here (and logged) instead of failing the whole result."""
+    kept = list(terms)
+    if len(kept) > MAX_TERMS:
+        logger.warning("explore_terms_cut", label=label, had=len(kept), kept=MAX_TERMS)
+        kept = kept[:MAX_TERMS]
+    return kept
 
 
 class ExploreStock(BaseModel):
@@ -88,9 +103,9 @@ class ExploreContext(BaseModel):
     recipe_ids: list[str] = Field(max_length=MAX_POOL)
     pantry_names: list[str] = Field(max_length=MAX_PANTRY_NAMES)
     dietary_restrictions: list[str] = Field(default_factory=list, max_length=30)
-    avoid_terms: list[str] = Field(default_factory=list, max_length=100)
-    avoid_dishes: list[str] = Field(default_factory=list, max_length=100)
-    disliked_terms: list[str] = Field(default_factory=list, max_length=100)
+    avoid_terms: list[str] = Field(default_factory=list, max_length=MAX_TERMS)
+    avoid_dishes: list[str] = Field(default_factory=list, max_length=MAX_TERMS)
+    disliked_terms: list[str] = Field(default_factory=list, max_length=MAX_TERMS)
     # The pantry's rows (with amounts) and the servings being cooked, so a card can say "have 1 of
     # 3": a display signal only, never part of whether a recipe can be cooked. Absent, no
     # sufficiency is shown.

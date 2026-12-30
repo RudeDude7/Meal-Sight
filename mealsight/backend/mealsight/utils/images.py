@@ -59,6 +59,6 @@ def normalize_image(image_bytes: bytes) -> bytes:
             optimize=True,
             **({"icc_profile": icc_profile} if icc_profile else {}),
         )
-    except (OSError, ValueError, SyntaxError):
+    except (OSError, ValueError, SyntaxError, Image.DecompressionBombError):
         return image_bytes
     return out.getvalue()

@@ -11,6 +11,7 @@ and reported to the caller as a generic "internal_error" message only.
 
 from __future__ import annotations
 
+from collections.abc import Iterable, Mapping
 from typing import Any
 
 from fastapi import FastAPI, Request, status
@@ -45,6 +46,55 @@ class APIError(Exception):
         self.details = details or {}
 
 
+def _field_label(loc: Iterable[Any]) -> str:
+    """The name a person would use for the field an error is about ("servings", "start date"): the last
+    named part of its location, with underscores read as spaces. Nothing about where in the request it sat."""
+    names = [str(part) for part in loc if isinstance(part, str) and part not in ("body", "query", "path")]
+    return names[-1].replace("_", " ") if names else ""
+
+
+def _problem(error: Mapping[str, Any]) -> str:
+    """One validation error in a person's words. Reads only the kind of error and its limits: never the
+    value that was sent (it can be enormous, or someone else's text), the model it was checked against, or a
+    link."""
+    kind = str(error.get("type", ""))
+    ctx = error.get("ctx") or {}
+    label = _field_label(error.get("loc") or ())
+    subject = label or "The request"
+    if kind == "json_invalid":
+        return "The request could not be read."
+    if kind == "missing":
+        return f"{subject} is required." if label else "Nothing was sent."
+    if kind == "model_attributes_type" and not label:
+        return "The request was not in the expected form."
+    if kind in ("string_too_long", "too_long"):
+        unit = "characters" if kind == "string_too_long" else "entries"
+        return f"{subject} is too long (at most {ctx.get('max_length')} {unit})."
+    if kind in ("string_too_short", "too_short"):
+        return f"{subject} is too short (at least {ctx.get('min_length')})."
+    for name, bound, words in (
+        ("greater_than_equal", "ge", "must be at least"),
+        ("less_than_equal", "le", "must be at most"),
+        ("greater_than", "gt", "must be more than"),
+        ("less_than", "lt", "must be less than"),
+    ):
+        if kind == name:
+            return f"{subject} {words} {ctx.get(bound)}."
+    if kind == "value_error":
+        # A rule MealSight wrote itself raised this: its own sentence is meant to be read.
+        text = str(error.get("msg", "")).removeprefix("Value error, ")
+        return text if text.endswith((".", "?", "!")) else f"{text}."
+    return f"{subject} is not valid." if label else "The request is not valid."
+
+
+def describe_validation_errors(errors: Iterable[Mapping[str, Any]], limit: int = 3) -> str:
+    """What was wrong with a request, for the person who made it: at most `limit` problems, as sentences."""
+    problems = list(dict.fromkeys(_problem(e) for e in errors))
+    shown = problems[:limit]
+    extra = len(problems) - len(shown)
+    return " ".join(shown) + (f" (and {extra} more.)" if extra > 0 else "")
+
+
 def error_envelope(code: str, message: str, **details: Any) -> dict[str, Any]:
     return {"code": code, "message": message, "trace_id": current_trace_id(), **details}
 
@@ -72,7 +122,7 @@ def register_error_handlers(app: FastAPI) -> None:
     async def _handle_validation_error(request: Request, exc: RequestValidationError) -> JSONResponse:
         return JSONResponse(
             status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
-            content=error_envelope("validation_error", str(exc.errors())),
+            content=error_envelope("validation_error", describe_validation_errors(exc.errors())),
         )
 
     @app.exception_handler(Exception)

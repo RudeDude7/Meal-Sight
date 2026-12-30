@@ -115,7 +115,7 @@ def _clean_changes(changes: Mapping[str, Any]) -> dict[str, Any]:
                 raise PantryEditError("invalid", problem, "quantity")
         cleaned["quantity"] = quantity
     if "unit" in changes:
-        unit = " ".join(str(changes["unit"] or "").split())
+        unit = clean_name(str(changes["unit"] or ""))
         if len(unit) > MAX_UNIT_LENGTH:
             raise PantryEditError("invalid", f"Keep the unit under {MAX_UNIT_LENGTH} characters.", "unit")
         cleaned["unit"] = unit or None
@@ -604,11 +604,11 @@ async def delete_items_by_id(item_ids: Sequence[int], pantry_db: Database | None
                 continue
             await pantry_db.execute("DELETE FROM pantry WHERE id = ?", (item_id,))
             outcomes.append(DeleteItemOutcome(id=item_id, name=str(row["name"]), status="deleted"))
-        except Exception as exc:  # noqa: BLE001 - one bad row must not hide the others' results
+        except Exception:  # noqa: BLE001 - one bad row must not hide the others' results
             logger.error("pantry_delete_failed", item_id=item_id, exc_info=True)
             outcomes.append(
                 DeleteItemOutcome(
-                    id=item_id, name=None, status="failed", error=str(exc) or type(exc).__name__
+                    id=item_id, name=None, status="failed", error="That item could not be deleted."
                 )
             )
     return DeleteItemsResult(

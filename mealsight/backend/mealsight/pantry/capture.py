@@ -146,6 +146,12 @@ class ConfirmItem(BaseModel):
     # what the recipe needs; what was bought is this item.
     grocery_line: str | None = None
 
+    @field_validator("unit", "package_amount_unit", "grocery_line", mode="before")
+    @classmethod
+    def _clean_typed_text(cls, value: object) -> object:
+        # The same cleaning as a name; a field left with nothing in it is simply not given.
+        return (clean_name(value) or None) if isinstance(value, str) else value
+
     @field_validator("name", mode="before")
     @classmethod
     def _clean_typed_name(cls, value: object) -> object:
@@ -557,11 +563,11 @@ async def confirm_items(
             outcomes.append(
                 ConfirmOutcome(name=item.name, stored_name=None, status="failed", error=exc.message)
             )
-        except Exception as exc:  # noqa: BLE001 - one bad item must not hide the others' results
+        except Exception:  # noqa: BLE001 - one bad item must not hide the others' results
             logger.error("pantry_confirm_item_failed", name=item.name, exc_info=True)
             outcomes.append(
                 ConfirmOutcome(
-                    name=item.name, stored_name=None, status="failed", error=str(exc) or type(exc).__name__
+                    name=item.name, stored_name=None, status="failed", error="That item could not be saved."
                 )
             )
     return ConfirmResult(

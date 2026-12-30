@@ -30,7 +30,9 @@ from mealsight.pantry.aliases import record_correction
 from mealsight.pantry.amounts import (
     EMPTY_EPSILON,
     PACKAGE_UNITS,
+    IncoherentAmounts,
     container_count,
+    settle_amounts,
     snap_amount,
     to_package_amount,
 )
@@ -398,6 +400,21 @@ async def edit_pantry_item(
     sizes_differ = (
         row["sizes_differ"] if "package_amount" not in cleaned and package_amount is not None else None
     )
+    # Whatever the edit worked out, what is stored is what the one rule makes of it (a row that cannot be
+    # stored coherently is refused here, before anything is written).
+    try:
+        settled = settle_amounts(
+            quantity=quantity_after,
+            package_amount=package_amount,
+            package_unit=package_unit,
+            remaining_amount=remaining_amount,
+            sizes_differ=sizes_differ,
+        )
+    except IncoherentAmounts as exc:
+        raise PantryEditError("invalid", str(exc)) from exc
+    quantity_after = settled.quantity
+    package_amount, package_unit = settled.package_amount, settled.package_unit
+    remaining_amount, sizes_differ = settled.remaining_amount, settled.sizes_differ
     notes: list[str] = []
     if quantity_before is None and quantity_after is not None and package_amount is not None:
         # An amount per container needs a number of containers; "unknown" is not one, so it is one, and said.

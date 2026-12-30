@@ -160,7 +160,9 @@ async def log_waste(
 
     row_id = await pantry_db.execute(
         "INSERT INTO waste_log (item_name, quantity_wasted, unit, reason) VALUES (?, ?, ?, ?)",
-        (canonical, quantity_wasted, unit, reason),
+        # A caller that did not know how much (the Pantry sends 0 for a row with no quantity) is logged as
+        # unknown (NULL), not as a recorded waste of zero.
+        (canonical, quantity_wasted if quantity_wasted > 0 else None, unit, reason),
     )
 
     reason_rows = await pantry_db.fetch_all("SELECT reason FROM waste_log WHERE item_name = ?", (canonical,))

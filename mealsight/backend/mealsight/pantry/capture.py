@@ -31,7 +31,7 @@ from mealsight.db.connection import Database
 from mealsight.matching.normalize import normalize_ingredient
 from mealsight.matching.synonyms import load_synonym_map, resolve_canonical
 from mealsight.pantry.aliases import record_correction
-from mealsight.pantry.amounts import container_count, snap_amount, to_package_amount
+from mealsight.pantry.amounts import settle_amounts, snap_amount, to_package_amount
 from mealsight.pantry.category import PANTRY_CATEGORIES, resolve_category
 from mealsight.pantry.deduction import whole_only_problem
 from mealsight.pantry.edit import PantryEditError, edit_pantry_item, validate_expiry_changes
@@ -330,15 +330,21 @@ async def _add_package(
     size_after = old_size if not differs else (old_size * old_containers + size * containers) / new_containers
     if problem := total_problem(existing["remaining_amount"], containers * size, "amount"):
         raise PantryEditError("conflict", problem)
-    remaining = snap_amount(float(existing["remaining_amount"]) + containers * size)
+    settled = settle_amounts(
+        quantity=None,
+        package_amount=size_after,
+        package_unit=unit,
+        remaining_amount=float(existing["remaining_amount"]) + containers * size,
+        sizes_differ=differs or existing["sizes_differ"],
+    )
     await pantry_db.execute(
         "UPDATE pantry SET quantity = ?, package_amount = ?, remaining_amount = ?, sizes_differ = ?, "
         "last_seen_date = CURRENT_TIMESTAMP WHERE id = ?",
         (
-            float(container_count(remaining, size_after)),
-            size_after,
-            remaining,
-            1 if differs or existing["sizes_differ"] else None,
+            settled.quantity,
+            settled.package_amount,
+            settled.remaining_amount,
+            settled.sizes_differ,
             existing["id"],
         ),
     )
@@ -421,9 +427,25 @@ async def _confirm_one(
         row = await pantry_db.fetch_one("SELECT id FROM pantry WHERE name = ?", (canonical,))
         row_id = int(row["id"]) if row is not None else None
         if package is not None and row_id is not None and quantity is not None:
+            # "0.5 of a 200 ml bottle" is ONE container with 100 ml in it: the quantity the row was inserted
+            # with is not kept, the one rule says what it holds.
+            settled = settle_amounts(
+                quantity=quantity,
+                package_amount=package[0],
+                package_unit=package[1],
+                remaining_amount=quantity * package[0],
+            )
             await pantry_db.execute(
-                "UPDATE pantry SET package_amount = ?, package_unit = ?, remaining_amount = ? WHERE id = ?",
-                (package[0], package[1], snap_amount(quantity * package[0]), row_id),
+                "UPDATE pantry SET quantity = ?, package_amount = ?, package_unit = ?, remaining_amount = ?, "
+                "sizes_differ = ? WHERE id = ?",
+                (
+                    settled.quantity,
+                    settled.package_amount,
+                    settled.package_unit,
+                    settled.remaining_amount,
+                    settled.sizes_differ,
+                    row_id,
+                ),
             )
     elif item.mode == "replace":
         changes: dict[str, Any] = {"quantity": quantity, "category": category}

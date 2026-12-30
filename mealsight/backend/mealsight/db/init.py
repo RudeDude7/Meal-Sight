@@ -93,6 +93,27 @@ async def _retire_extra_active_lists(db: Database) -> int:
     return extra
 
 
+async def _enforce_unique_pantry_names(db: Database) -> bool:
+    """One row per pantry name, enforced by a unique index (every lookup is by name, so two rows with one name
+    make them ambiguous). The index cannot exist while a name is held twice, and choosing which row survives
+    would be a guess about someone's data: so duplicates are reported loudly and the index is left out until
+    they are resolved, never merged here. Idempotent. Returns whether the index is in place."""
+    if "pantry" not in await _table_names(db):
+        return False
+    duplicates = await db.fetch_all(
+        "SELECT name, COUNT(*) AS n FROM pantry GROUP BY name HAVING COUNT(*) > 1"
+    )
+    if duplicates:
+        logger.error(
+            "pantry_names_not_unique_index_skipped",
+            db=db.name,
+            names=[row["name"] for row in duplicates],
+        )
+        return False
+    await db.execute("CREATE UNIQUE INDEX IF NOT EXISTS pantry_name_unique ON pantry(name)")
+    return True
+
+
 async def init_database(db: Database, schema_path: Path) -> SchemaInitResult:
     before = set(await _table_names(db))
 
@@ -100,6 +121,7 @@ async def init_database(db: Database, schema_path: Path) -> SchemaInitResult:
     sql = schema_path.read_text()
     await db.executescript(sql)
     await _add_missing_columns(db)
+    await _enforce_unique_pantry_names(db)
 
     after = await _table_names(db)
     created = sorted(set(after) - before)

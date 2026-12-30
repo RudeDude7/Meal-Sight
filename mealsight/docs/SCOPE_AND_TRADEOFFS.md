@@ -225,6 +225,8 @@ balance all talk about the same number.
   left, but the row stores one size and a count worked out from it, which describe no real container. A row built that way is
   flagged and shows only what is left; stating a size, or Replace, clears the flag. The proper model, a size per container, is
   logged ([KNOWN_ISSUES.md](KNOWN_ISSUES.md) #22). Amounts are kept on a 0.01 grid and a size has a floor of 0.1 g or ml.
+  For the same reason, removing "1 of 3" containers takes an average share of what is left (a third of it), not a container's
+  worth: a row that stores one average size cannot know what any one container holds.
 
 ### Indivisible items
 

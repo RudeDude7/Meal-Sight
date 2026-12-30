@@ -123,3 +123,65 @@ async def test_the_evaluation_reset_loads_the_pantry_without_amounts(isolated_da
 
     await load_demo_pantry(with_amounts=False)
     assert [i.name for i in await get_pantry(pantry_db=get_pantry_db()) if i.fullness is not None] == []
+
+
+@pytest.mark.parametrize("with_amounts", [True, False])
+async def test_a_demo_reset_produces_rows_that_satisfy_the_container_rule(
+    isolated_data: Path, with_amounts: bool
+) -> None:
+    from mealsight.pantry.amounts import amounts_problems
+    from mealsight.seed.demo_pantry import load_demo_pantry
+
+    await load_demo_pantry(with_amounts=with_amounts)
+
+    rows = [dict(r) for r in await get_pantry_db().fetch_all("SELECT * FROM pantry")]
+    assert len(rows) == _fixture_row_count()
+    assert [(r["name"], amounts_problems(r)) for r in rows if amounts_problems(r)] == []
+    assert len({r["name"] for r in rows}) == len(rows)
+    assert sum(r["package_amount"] is not None for r in rows) == (7 if with_amounts else 0)
+
+
+async def test_a_demo_amount_that_would_change_the_container_count_is_skipped_not_stored(
+    isolated_data: Path, tmp_path: Path
+) -> None:
+    from mealsight.seed.demo_pantry import load_demo_pantry
+
+    fixture = json.loads(settings.demo_pantry_fixture_path.read_text())
+    bad = tmp_path / "fx" / "demo_pantry.json"
+    bad.parent.mkdir()
+    bad.write_text(json.dumps(fixture))
+    # Two bottles' worth in a one-bottle row (remaining above the size), a unit that is not g or ml, and a
+    # row that is not a single container: none may be stored, the rest of the pantry loads as usual.
+    (bad.parent / "demo_pantry_amounts.json").write_text(
+        json.dumps(
+            {
+                "items": {
+                    "olive oil": {"size": 500, "unit": "ml", "remaining": 900},
+                    "honey": {"size": 340, "unit": "oz", "remaining": 100},
+                }
+            }
+        )
+    )
+
+    await load_demo_pantry(fixture_path=bad, with_amounts=True)
+
+    rows = await get_pantry_db().fetch_all(
+        "SELECT name, package_amount FROM pantry WHERE package_amount IS NOT NULL"
+    )
+    assert [dict(r) for r in rows] == []
+
+
+async def test_a_demo_pantry_that_breaks_the_rule_is_reported_with_the_rows_not_seeded_silently(
+    isolated_data: Path,
+) -> None:
+    from mealsight.seed.demo_pantry import _require_rule, load_demo_pantry
+
+    await load_demo_pantry()  # applies the schemas (and so the triggers) to the isolated database
+    db = get_pantry_db()
+    await db.execute("DROP TRIGGER pantry_rule_on_insert")
+    await db.execute("DROP TRIGGER pantry_rule_on_update")
+    await db.execute("DELETE FROM pantry")
+    await db.execute("INSERT INTO pantry (name, quantity, category) VALUES ('thyme', 0, 'spice')")
+
+    with pytest.raises(RuntimeError, match="thyme"):
+        await _require_rule(db)

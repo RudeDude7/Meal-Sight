@@ -54,6 +54,11 @@ DEFAULT_DATA_DIR = REPO_ROOT / "data"
 BACKUP_ROOT = SCRIPT_DIR / "_test_backups"
 RESET_SCRIPT = SCRIPT_DIR / "reset_demo_pantry.py"
 
+# The container rule lives in the backend package; a row this script inserts is settled by it, not by SQL
+# that happens to comply.
+sys.path.insert(0, str(BACKEND_DIR))
+from mealsight.pantry.amounts import IncoherentAmounts, settle_amounts  # noqa: E402
+
 # The settings' own environment variables win, as they do for the app (mealsight/config/settings.py).
 DB_ENV = {
     "pantry": "PANTRY_DB_PATH",
@@ -422,7 +427,23 @@ def top_up(state: State, checks: list[Check]) -> list[str]:
             "vision_text": None,
             "vision_uncertain": 0,
         }
-        pantry_rows.append((base["name"], {**base, **fields}, why))
+        row = {**base, **fields}
+        try:
+            settled = settle_amounts(
+                quantity=row["quantity"],
+                package_amount=row["package_amount"],
+                package_unit=row["package_unit"],
+                remaining_amount=row["remaining_amount"],
+            )
+        except IncoherentAmounts as exc:
+            raise HardFailure(f"The test row {base['name']!r} cannot be stored: {exc}") from exc
+        row.update(
+            quantity=settled.quantity,
+            package_amount=settled.package_amount,
+            package_unit=settled.package_unit,
+            remaining_amount=settled.remaining_amount,
+        )
+        pantry_rows.append((base["name"], row, why))
 
     def has(prefix: str) -> bool:
         return any(name.startswith(prefix) for name in failing)

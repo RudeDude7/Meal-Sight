@@ -11,6 +11,7 @@ becoming two.
 from __future__ import annotations
 
 import math
+import sqlite3
 from collections.abc import Mapping, Sequence
 from datetime import datetime
 
@@ -104,13 +105,23 @@ async def update_pantry(
     added_count = 0
     updated_count = 0
 
-    for item in items:
+    pending = list(items)
+    retried: set[int] = set()  # indexes (in `items`) already re-run after losing an insert race
+    order = {id(item): index for index, item in enumerate(items)}
+    while pending:
+        item = pending.pop(0)
+        original = item
         canonical = resolve_canonical(normalize_ingredient(item.name), synonym_map)
         if not canonical:
             # A name of only packaging words ("fresh", "canned") names no food: never store a nameless row.
             logger.warning("pantry_item_without_ingredient_skipped", name=item.name)
             continue
         typed = clean_name(item.name)
+        # A count of nothing or less is not a count ("I see it, I cannot say how many"): it is stored as
+        # unknown, never as 0 (the database refuses a quantity that is not above 0).
+        if item.quantity is not None and not (math.isfinite(item.quantity) and item.quantity > 0):
+            logger.info("sighting_count_not_positive_stored_unknown", name=canonical, was=item.quantity)
+            item = item.model_copy(update={"quantity": None})
         # A photo cannot see half an egg. A count that is a fraction of something used whole (the cook never
         # splits it) is rounded to the nearest whole one, and says so; the sighting itself is kept.
         rounded_from: float | None = None
@@ -163,7 +174,13 @@ async def update_pantry(
                 # added_date is deliberately untouched: a sighting proves
                 # the item exists, not how old it is. freshness_status is
                 # only overwritten by an actual observation.
-                new_quantity = (existing["quantity"] or 0.0) + (item.quantity or 0.0)
+                # Unknown plus unknown is unknown: "leave it blank if you don't know" has to survive adding.
+                # (An unknown amount plus a known one is the known one: that much is sure.)
+                new_quantity = (
+                    None
+                    if existing["quantity"] is None and item.quantity is None
+                    else (existing["quantity"] or 0.0) + (item.quantity or 0.0)
+                )
                 if total_problem(existing["quantity"], item.quantity):
                     # Never write a sum a row cannot hold (it would read back as null or infinity). The typed
                     # path refuses before it gets here; a photo count cannot reach this, so keep what was
@@ -196,28 +213,38 @@ async def update_pantry(
             )
         else:
             shelf_days = resolve_shelf_life(canonical, item.category, shelf_life_map)
-            await pantry_db.execute(
-                """
-                INSERT INTO pantry (
-                    name, quantity, unit, category, freshness_status,
-                    estimated_shelf_days, added_date, last_seen_date, source,
-                    vision_text, vision_confidence, vision_uncertain, display_name
-                ) VALUES (?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, 'photo', ?, ?, ?, ?)
-                """,
-                (
-                    canonical,
-                    item.quantity,
-                    item.unit,
-                    item.category,
-                    item.freshness_status,
-                    shelf_days,
-                    item.vision_text,
-                    item.vision_confidence,
-                    int(item.vision_uncertain),
-                    # The name as typed, shown back as typed. The match key above is untouched.
-                    typed if typed != canonical else None,
-                ),
-            )
+            try:
+                await pantry_db.execute(
+                    """
+                    INSERT INTO pantry (
+                        name, quantity, unit, category, freshness_status,
+                        estimated_shelf_days, added_date, last_seen_date, source,
+                        vision_text, vision_confidence, vision_uncertain, display_name
+                    ) VALUES (?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, 'photo', ?, ?, ?, ?)
+                    """,
+                    (
+                        canonical,
+                        item.quantity,
+                        item.unit,
+                        item.category,
+                        item.freshness_status,
+                        shelf_days,
+                        item.vision_text,
+                        item.vision_confidence,
+                        int(item.vision_uncertain),
+                        # The name as typed, shown back as typed. The match key above is untouched.
+                        typed if typed != canonical else None,
+                    ),
+                )
+            except sqlite3.IntegrityError as exc:
+                # The name is unique in the database. Another request inserted this item between our look
+                # and our insert: it is a sighting of a row that exists now, so run it again as one (once).
+                if "UNIQUE" not in str(exc) or order[id(original)] in retried:  # a rule trigger is not a race
+                    raise
+                retried.add(order[id(original)])
+                logger.info("pantry_insert_lost_race_retried_as_merge", name=canonical)
+                pending.insert(0, original)
+                continue
             added_count += 1
             details.append(
                 PantryChangeDetail(

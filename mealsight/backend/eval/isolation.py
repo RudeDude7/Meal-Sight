@@ -31,6 +31,7 @@ from typing import Any
 from mealsight.config.settings import settings
 from mealsight.db.connection import SCHEMA_DIR, Database
 from mealsight.db.init import init_database
+from mealsight.pantry.amounts import settle_amounts
 from mealsight.pantry.query import get_pantry
 from mealsight.user_intelligence.meal_history import log_meal
 from mealsight.user_intelligence.preferences import update_preferences
@@ -169,10 +170,13 @@ class IsolatedWorld:
             added = datetime.combine(today - timedelta(days=age), datetime.min.time()).strftime(
                 "%Y-%m-%d %H:%M:%S"
             )
+            quantity = settle_amounts(
+                quantity=item.quantity, package_amount=None, package_unit=None, remaining_amount=None
+            ).quantity
             await self.pantry_db.execute(
                 "INSERT INTO pantry (name, quantity, unit, category, freshness_status, estimated_shelf_days, "
                 "added_date, last_seen_date, source) VALUES (?, ?, ?, ?, 'fresh', ?, ?, ?, 'eval')",
-                (item.name, item.quantity, item.unit, item.category, shelf, added, added),
+                (item.name, quantity, item.unit, item.category, shelf, added, added),
             )
 
     async def seed_profile(self, profile: ProfileSeed, today: date | None = None) -> None:

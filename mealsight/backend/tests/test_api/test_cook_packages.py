@@ -7,6 +7,7 @@ from typing import Any
 import pytest
 
 from mealsight.db.connection import Database
+from mealsight.pantry.amounts import settle_amounts
 from tests.test_api.test_app import running_client
 from tests.test_api.test_cook_quantities import MEAL, RECIPE, RealRemovalManager, pantry  # noqa: F401
 
@@ -28,9 +29,14 @@ async def _manager(db: Database, rows: list[tuple[str, float, str | None]]) -> R
 
 
 async def _track(db: Database, name: str, size: float, remaining: float, unit: str = "g") -> None:
+    # What the row holds is what the container rule makes of it (the count follows from what is left).
+    settled = settle_amounts(
+        quantity=None, package_amount=size, package_unit=unit, remaining_amount=remaining
+    )
     await db.execute(
-        "UPDATE pantry SET package_amount = ?, package_unit = ?, remaining_amount = ? WHERE name = ?",
-        (size, unit, remaining, name),
+        "UPDATE pantry SET quantity = ?, package_amount = ?, package_unit = ?, remaining_amount = ? "
+        "WHERE name = ?",
+        (settled.quantity, settled.package_amount, settled.package_unit, settled.remaining_amount, name),
     )
 
 

@@ -400,6 +400,13 @@ user states a size (the edit form, or Replace) or the row stops being tracked or
 a bag of the average size do not clear it, because none of those say what the containers are. Rows built from mixed sizes BEFORE the column
 existed read as "sizes do not differ" and cannot be told apart; the real pantry had none (every tracked row held one container).
 
+**Removing by count takes an average share, not a container's worth.** Taking "1 of 3 jars" off a tracked row removes one third of what
+is left (`remaining x removed / containers`), because a row that stores one average size cannot know what any one container really holds:
+if the three jars were 500 g, 500 g and 100 g with 700 g left, the jar that was thrown out may have been the 100 g one, and the row cannot
+say. It is the same limit `sizes_differ` exists for, and it is the honest choice for a row that keeps one size (taking a fixed size per
+jar would leave the count and the amount disagreeing, which the container rule forbids). Taking every container deletes the row; taking
+more than there are removes everything and records the discrepancy. A per-container size (below) is what would make this exact.
+
 **What the proper fix involves:** a size per container (a child table or a list on the row), so the count, the size and "how many bags are
 left" are all true. Deferred: a schema change for a case no demo reaches.
 
@@ -483,3 +490,24 @@ banner from that.
 - Stock a line, add it back by hand, remove it by hand, then sync while the pantry holds it: the line comes back, because the
   hand-added line was the user's own and its removal records nothing for the plan.
 - Stocking a line only partly takes it off the list until the next sync (tracked as #24).
+- Undoing a removal (`restore_grocery_items`) can bring back a line whose name is in `plan.stocked`; it should skip those.
+
+## 29. The container rule was defined once and enforced nowhere (resolved 2026-12-29)
+
+**Description:** A pantry row's amount columns obey one rule: untracked, `quantity` is above 0 or NULL (unknown); tracked, `package_amount`,
+`package_unit` (g or ml) and `remaining_amount` are all set and `quantity = ceil(remaining / size)`. Only the application knew it, and three
+write paths broke it (a count-only removal on a tracked row, blank plus blank becoming 0, a fractional container count given with a size),
+while the scripts that seed the pantry wrote SQL directly.
+
+**Resolution:** `pantry/amounts.py::settle_amounts` is the one definition and every write path (capture, edit, remove, waste, update, the demo
+loader, the test-session and plan-demo scripts, the evaluation seeder) settles its result through it. The database now enforces the same
+rule: triggers in `db/schema/pantry.sql` refuse a violating INSERT or UPDATE on `pantry` (all-or-none package columns, g or ml, positive
+amounts, `sizes_differ` 0/1/NULL, `quantity` above 0, `quantity = ceil(remaining / size)`, `remaining <= quantity x size`), a unique index
+`pantry_name_unique` makes a second row for one name impossible (`update_pantry` runs an insert that loses that race again as a merge), and
+triggers keep `grocery_lists.status` to `active`, `replaced` or `recommendation`. They were added to the real `pantry.db` after a backup
+(`data/backups/pantry.pre_rules_20261229_193105.db`); every row of every table was identical afterwards.
+
+**Limits:** SQLite cannot add a CHECK to an existing table, so these are triggers: they look at the row being written, never at rows already
+stored, and a hand-written script that drops them can still bypass them. If a database ever holds one name twice, startup logs it and leaves
+the unique index out rather than guessing which row survives. The plan JSON inside `grocery_lists` (`stocked`, `dismissed`, answers) and the
+references between the three databases are still conventions, not constraints.

@@ -134,6 +134,30 @@ def seed_through_api(api: str) -> int:
 logger = logging.getLogger("seed_plan_demo")
 
 
+def trim_lime_to_one(conn: sqlite3.Connection) -> None:
+    """One lime left. A plain count is set to 1; a lime with a container amount is cut down to one container's
+    worth, and the count is then whatever the container rule says (1), never set on its own."""
+    sys.path.insert(0, str(REPO_ROOT / "backend"))
+    from mealsight.pantry.amounts import settle_amounts
+
+    row = conn.execute(
+        "SELECT id, quantity, package_amount, package_unit, remaining_amount FROM pantry WHERE name = 'lime'"
+    ).fetchone()
+    if row is None or row[1] is None or row[1] <= 1:
+        return
+    tracked = row[2] is not None
+    settled = settle_amounts(
+        quantity=1,
+        package_amount=row[2],
+        package_unit=row[3],
+        remaining_amount=min(row[4], row[2]) if tracked else None,
+    )
+    conn.execute(
+        "UPDATE pantry SET quantity = ?, remaining_amount = ? WHERE id = ?",
+        (settled.quantity, settled.remaining_amount, row[0]),
+    )
+
+
 def pantry_path() -> Path:
     override = os.environ.get("PANTRY_DB_PATH")
     return Path(override).expanduser().resolve() if override else REPO_ROOT / "data" / "pantry.db"
@@ -200,7 +224,7 @@ def main() -> int:
             names = [r[0] for r in conn.execute(select)]
             conn.execute(delete)
             print(f"removed {len(names):2d}: {', '.join(names) or '(none)'}")
-        conn.execute("UPDATE pantry SET quantity = 1 WHERE name = 'lime' AND quantity > 1")
+        trim_lime_to_one(conn)
         after = conn.execute("SELECT COUNT(*) FROM pantry").fetchone()[0]
     print(f"\npantry rows: {before} -> {after}")
     print("A 7-day plan should now have about 5 cookable days and a shopping list for the rest.")

@@ -13,7 +13,7 @@ from mealsight.db import get_pantry_db, get_recipe_db
 from mealsight.db.connection import Database
 from mealsight.matching.normalize import normalize_ingredient
 from mealsight.matching.synonyms import load_synonym_map, resolve_canonical
-from mealsight.pantry.amounts import EMPTY_EPSILON, container_count, snap_amount
+from mealsight.pantry.amounts import EMPTY_EPSILON, container_count, settle_amounts, snap_amount
 from mealsight.pantry.models import RemovalDetail, RemovalItemInput, RemovalResult
 from mealsight.pantry.unit_compat import COUNT_EXHAUSTED_BELOW, is_discrete
 
@@ -31,15 +31,24 @@ async def _draw_from_amount(
     taken = min(item.amount_used, before_remaining)
     left = snap_amount(before_remaining - taken)
     emptied = left <= EMPTY_EPSILON
-    containers_after = 0 if emptied else container_count(left, package)
+    containers_after = 0
 
     if emptied:
         await pantry_db.execute("DELETE FROM pantry WHERE id = ?", (existing["id"],))
         left = 0.0
     else:
+        # What is stored is what the one rule makes of what is left (the container count follows from it).
+        settled = settle_amounts(
+            quantity=None,
+            package_amount=package,
+            package_unit=str(existing["package_unit"]),
+            remaining_amount=left,
+            sizes_differ=existing["sizes_differ"],
+        )
+        containers_after = int(settled.quantity or 0)
         await pantry_db.execute(
             "UPDATE pantry SET remaining_amount = ?, quantity = ? WHERE id = ?",
-            (left, containers_after, existing["id"]),
+            (settled.remaining_amount, settled.quantity, existing["id"]),
         )
     await pantry_db.execute(
         "INSERT INTO consumption_log (item_name, quantity_used, used_for_recipe, unit) VALUES (?, ?, ?, ?)",
@@ -59,6 +68,49 @@ async def _draw_from_amount(
         amount_removed=taken,
         amount_remaining=left,
         containers_before=float(containers_before),
+    )
+
+
+async def _draw_containers(
+    pantry_db: Database, canonical: str, existing: Any, item: RemovalItemInput
+) -> RemovalDetail:
+    """A removal BY COUNT from a row that tracks an amount: `quantity_used` is a number of containers, and it
+    takes that share of what is left, whole or in part (1 of 3 containers takes a third of what is left, so
+    the row keeps agreeing with itself: containers = ceil(left / size)). Taking every container empties and
+    deletes the row. Asking for more containers than there are clamps, and reports the gap.
+
+    It used to fall through to the plain-count branch, which lowered `quantity` and left `remaining_amount`
+    where it was: two containers claimed against three containers' worth of amount."""
+    package = float(existing["package_amount"])
+    remaining = float(existing["remaining_amount"])
+    containers = float(container_count(remaining, package))
+    removed = min(item.quantity_used, containers)
+    share = remaining if removed >= containers else remaining * removed / containers
+    drawn = RemovalItemInput(
+        name=item.name,
+        quantity_used=0.0,
+        used_for_recipe=item.used_for_recipe,
+        amount_used=share,
+        amount_unit=existing["package_unit"],
+    )
+    if share <= 0:  # nothing asked for: nothing changes, and nothing is logged as used
+        return RemovalDetail(
+            name=item.name,
+            canonical_name=canonical,
+            found=True,
+            quantity_requested=item.quantity_used,
+            quantity_removed=0.0,
+            quantity_remaining=containers,
+            discrepancy=item.quantity_used,
+            deleted=False,
+        )
+    detail = await _draw_from_amount(pantry_db, canonical, existing, drawn)
+    return detail.model_copy(
+        update={
+            "quantity_requested": item.quantity_used,
+            "quantity_removed": removed,
+            "discrepancy": item.quantity_used - removed,
+        }
     )
 
 
@@ -90,7 +142,7 @@ async def remove_items(
     for item in items:
         canonical = resolve_canonical(normalize_ingredient(item.name), synonym_map)
         existing = await pantry_db.fetch_one(
-            "SELECT id, quantity, unit, package_amount, package_unit, remaining_amount "
+            "SELECT id, quantity, unit, package_amount, package_unit, remaining_amount, sizes_differ "
             "FROM pantry WHERE name = ?",
             (canonical,),
         )
@@ -119,6 +171,12 @@ async def remove_items(
             details.append(await _draw_from_amount(pantry_db, canonical, existing, item))
             continue
 
+        if existing["package_amount"] is not None and existing["remaining_amount"] is not None:
+            # A row that tracks an amount is never counted down on its own: the count is taken out of the
+            # amount, so the two cannot disagree.
+            details.append(await _draw_containers(pantry_db, canonical, existing, item))
+            continue
+
         available = existing["quantity"] or 0.0
         actual_removed = min(item.quantity_used, available)
         remaining = available - actual_removed
@@ -134,9 +192,11 @@ async def remove_items(
                 "UPDATE pantry SET quantity = ? WHERE id = ?", (remaining, existing["id"])
             )
 
+        # A row whose quantity was never known took off an amount nobody knows: logged as unknown (NULL),
+        # not as a recorded use of zero.
         await pantry_db.execute(
             "INSERT INTO consumption_log (item_name, quantity_used, used_for_recipe) VALUES (?, ?, ?)",
-            (canonical, actual_removed, item.used_for_recipe),
+            (canonical, None if existing["quantity"] is None else actual_removed, item.used_for_recipe),
         )
 
         details.append(

@@ -32,6 +32,7 @@ from mealsight.db.connection import Database
 from mealsight.db.init import init_all_databases
 from mealsight.matching.normalize import normalize_ingredient
 from mealsight.matching.synonyms import load_synonym_map, resolve_canonical
+from mealsight.pantry.amounts import IncoherentAmounts, amounts_problems, settle_amounts
 from mealsight.pantry.models import PantryItemInput
 from mealsight.pantry.update import update_pantry
 from mealsight.seed.load_shelf_life import load_shelf_life
@@ -78,9 +79,33 @@ async def _apply_amounts(pantry_db: Database, amounts_path: Path, synonyms: dict
         if row is None or row["quantity"] != 1 or not 0 < remaining <= size:
             logger.warning("demo_amount_skipped", name=name)
             continue
+        # The one rule decides what the row holds (the count follows from what is left); a fixture line it
+        # would not store is skipped like any other that does not fit, and one that would change the count
+        # the baseline hashes is skipped too.
+        try:
+            settled = settle_amounts(
+                quantity=row["quantity"],
+                package_amount=size,
+                package_unit=spec["unit"],
+                remaining_amount=remaining,
+            )
+        except IncoherentAmounts as exc:
+            logger.warning("demo_amount_skipped", name=name, reason=str(exc))
+            continue
+        if settled.quantity != row["quantity"]:
+            logger.warning("demo_amount_skipped", name=name, reason="would change the container count")
+            continue
         await pantry_db.execute(
-            "UPDATE pantry SET package_amount = ?, package_unit = ?, remaining_amount = ? WHERE id = ?",
-            (size, spec["unit"], remaining, row["id"]),
+            "UPDATE pantry SET quantity = ?, package_amount = ?, package_unit = ?, remaining_amount = ?, "
+            "sizes_differ = ? WHERE id = ?",
+            (
+                settled.quantity,
+                settled.package_amount,
+                settled.package_unit,
+                settled.remaining_amount,
+                settled.sizes_differ,
+                row["id"],
+            ),
         )
         count += 1
     return count
@@ -116,7 +141,19 @@ async def load_demo_pantry(
         amounts = (fixture_path or settings.demo_pantry_fixture_path).with_name(AMOUNTS_NAME)
         await _apply_amounts(pantry_db, amounts, synonyms)
     await pantry_db.execute("PRAGMA wal_checkpoint(TRUNCATE)")
+    await _require_rule(pantry_db)
     return result.added_count
+
+
+async def _require_rule(pantry_db: Database) -> None:
+    """A demo pantry that breaks the container rule (or holds one name twice) is a bug in the loader or the
+    fixture: say so now, with the rows, rather than seed a pantry the rest of the app believes impossible."""
+    rows = [dict(r) for r in await pantry_db.fetch_all("SELECT * FROM pantry")]
+    problems = [f"{row['name']}: {text}" for row in rows for text in amounts_problems(row)]
+    names = [row["name"] for row in rows]
+    problems += [f"{name}: held more than once" for name in sorted({n for n in names if names.count(n) > 1})]
+    if problems:
+        raise RuntimeError("The demo pantry breaks the container rule:\n  " + "\n  ".join(problems))
 
 
 def _marker_path() -> Path:

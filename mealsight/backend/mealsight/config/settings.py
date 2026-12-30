@@ -28,6 +28,11 @@ class RateLimitSpec(BaseModel):
 
     rps: float
     tpm: int
+    # How many requests the provider accepts in any one minute, when that is a measured burst allowance rather
+    # than an even spacing: the limiter then allows that many at once and makes the next wait until the
+    # oldest leaves the minute (a sliding window), which is what the provider enforces. None: the requests
+    # are spaced 1 / rps apart (a token bucket of one), the safe reading when a burst has not been measured.
+    window_requests: int | None = None
 
 
 # MEASURED 2026-11-07 from live x-ratelimit response headers (python -m eval.preflight prints them), NOT
@@ -42,8 +47,12 @@ class RateLimitSpec(BaseModel):
 # whisper-large-v3-turbo (Groq): the 20-requests-a-minute figure is from the Groq console and is NOT
 # exposed in response headers, so it is unverified. What the headers do show is x-ratelimit-limit-requests:
 # 2000 (per day, one request refilling every 43.2 s), a ceiling this limiter does not model.
+#
+# MEASURED 2026-12-30: two tiny requests a second apart, then the x-ratelimit-remaining-req-minute header.
+# The 2 a minute is a WINDOW, not a spacing: both were accepted at once and the header counted 2 -> 1 -> 0.
+# The counter is per MODEL (ministral-3b-2512 and ministral-8b-2512 count separately). Hence window_requests.
 MODEL_RATE_LIMITS: dict[str, RateLimitSpec] = {
-    "ministral-8b-2512": RateLimitSpec(rps=2 / 60, tpm=40_000),
+    "ministral-8b-2512": RateLimitSpec(rps=2 / 60, tpm=40_000, window_requests=2),
     "whisper-large-v3-turbo": RateLimitSpec(rps=20 / 60, tpm=0),
 }
 

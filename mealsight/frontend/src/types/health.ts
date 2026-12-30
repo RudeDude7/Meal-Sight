@@ -42,5 +42,7 @@ export interface HealthReport {
   demo?: {
     active_runs: number
     seconds_between_requests: number | null
+    /** Requests the provider accepts in a minute (a burst up to this goes straight through). */
+    requests_per_minute?: number | null
   }
 }

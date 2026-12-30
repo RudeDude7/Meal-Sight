@@ -12,24 +12,29 @@ export function DemoNotice() {
   const { health } = useBackendStatus()
   const demo = health?.demo
   const interval = demo?.seconds_between_requests ?? null
+  const perMinute = demo?.requests_per_minute ?? null
   const active = demo?.active_runs ?? 0
 
   return (
     <Well className="px-3 py-2">
       <p className="text-label text-ink-600">
         <strong className="font-medium text-ink-900">Free demo, so it is slow:</strong>{' '}
-        {interval !== null
-          ? `allow at least ${Math.round(interval)} seconds for text, ${Math.round(interval * 2)} with a photo.`
-          : 'a recommendation can take a minute or more.'}{' '}
+        {perMinute !== null
+          ? `the free AI tier allows ${perMinute} requests a minute and a text recommendation uses 2 (a photo 3), so the first is quick and the next may wait up to a minute.`
+          : interval !== null
+            ? `allow at least ${Math.round(interval)} seconds for text, ${Math.round(interval * 2)} with a photo.`
+            : 'a recommendation can take a minute or more.'}{' '}
         {active > 0 ? `${active} already running ahead of you.` : 'Nothing else is running.'} Saved
         data is temporary.
       </p>
       <details className="mt-1">
         <summary className="cursor-pointer text-label text-ink-600">Why?</summary>
         <p className="mt-1 text-label text-ink-600">
-          {interval !== null
-            ? `The AI provider lets one request start every ${Math.round(interval)} seconds; a text request makes two, a photo three.`
-            : 'The AI provider’s free tier allows only a few requests a minute.'}{' '}
+          {perMinute !== null
+            ? `The AI provider accepts ${perMinute} requests a minute, all at once; a text request makes two, a photo three. So a lone request goes straight through, and the next one waits until the oldest of those is a minute old.`
+            : interval !== null
+              ? `The AI provider lets one request start every ${Math.round(interval)} seconds; a text request makes two, a photo three.`
+              : 'The AI provider’s free tier allows only a few requests a minute.'}{' '}
           The demo resets whenever it restarts.
         </p>
       </details>

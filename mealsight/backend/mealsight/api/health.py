@@ -140,6 +140,8 @@ def _demo_capacity(sessions: SessionStore | None) -> dict[str, Any]:
     return {
         "active_runs": sessions.active_count() if sessions is not None else 0,
         "seconds_between_requests": round(1 / spec.rps, 1) if spec.rps > 0 else None,
+        # What the provider accepts in a minute, taken at once: a lone request is quick, the next waits.
+        "requests_per_minute": spec.window_requests if spec.window_requests else round(spec.rps * 60),
     }
 
 

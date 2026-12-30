@@ -17,9 +17,26 @@ The project is a single-user demo on free tiers. Everything below follows from t
 
 ## Model and provider constraints
 
-- **A recommendation takes about 62 seconds, almost all of it waiting.** The free tier allows 2 requests and 40,000
-  tokens per minute (measured from response headers), and one run makes several model calls. The pipeline spends that
-  time on a visible countdown rather than failing.
+- **A lone text recommendation takes about 3 seconds; the next one within the minute waits.** The free tier allows
+  2 requests and 40,000 tokens per minute per model (measured from response headers), and a text run makes two model
+  calls. The limiter is a sliding "2 in any 60 seconds" window, because that is what the provider enforces (two
+  requests a second apart were both accepted and the header counted 2, 1, 0). Before 2026-12-30 it spaced calls 30 s
+  apart, which refused a burst the provider accepts: a lone text run took 32 s, 28 of them waiting. Throughput is
+  unchanged at 2 requests a minute; when a request does have to wait, the page counts down the real wait ("this
+  minute's 2 are already used. About N s to go"), measured from the oldest request in the window.
+- **Latency options considered and not built (2026-12-30).**
+  - *Extraction on `ministral-3b-2512`* (it has its own 2-a-minute counter, so extraction and reasoning would not
+    queue). Buys throughput a demo does not need, and costs an extraction-quality evaluation on a smaller model that
+    reads the request.
+  - *Extraction on Groq* (`gpt-oss-20b` or `qwen3.8-27b`; about 0.3 s a call). Capped at 100 requests a day (about 50
+    recommendations), needs a new chat provider, and sends the user's typed text to a second provider.
+  - *One call for extraction and reasoning.* Impossible for a good reason, and one that will be proposed again:
+    reasoning chooses among candidate recipes, and the candidates come from a search that needs the extracted
+    constraints. One call would choose first and filter afterwards, applying the dietary filter AFTER the choice. A
+    restriction is a hard filter and must run before anything is chosen.
+  - *Skipping the reasoning call when one candidate remains.* A product decision, not a latency fix: with one
+    candidate the model is justifying a result rather than choosing one, and what it writes is the explanation the
+    user sees.
 - **Dimension 1 fails at 0.5478 against a 0.60 threshold, and the threshold was kept.** It was set against
   `mistral-medium-2505` (mean F1 0.64). The provider retired that model and the medium tier is unavailable on this
   account's free plan. Lowering the bar to fit the replacement would turn a measured result into a pass by definition.

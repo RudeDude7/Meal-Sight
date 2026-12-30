@@ -24,6 +24,7 @@ from __future__ import annotations
 
 import asyncio
 import time
+from collections import deque
 from contextvars import ContextVar
 from dataclasses import dataclass
 
@@ -86,11 +87,45 @@ class _Bucket:
         self.tokens = min(self.capacity, self.tokens + amount)
 
 
+WINDOW_SECONDS = 60.0
+# The provider counts a request when IT receives it, a little after we send it. Waiting this much longer than
+# the window means a request we send as the oldest one leaves the window cannot arrive while the provider
+# still counts that oldest one, which would be a third request in a minute and a 429.
+WINDOW_SAFETY_SECONDS = 1.0
+
+
+class _SlidingWindow:
+    """At most `limit` requests in any WINDOW_SECONDS: the rule a provider that counts "2 a minute" applies.
+    The first `limit` go at once; the next waits until the oldest of them is a window old."""
+
+    def __init__(self, limit: int) -> None:
+        self.limit = limit
+        self._stamps: deque[float] = deque()
+
+    def _prune(self, now: float) -> None:
+        while self._stamps and now - self._stamps[0] >= WINDOW_SECONDS + WINDOW_SAFETY_SECONDS:
+            self._stamps.popleft()
+
+    def time_until_available(self) -> float:
+        now = time.monotonic()
+        self._prune(now)
+        if len(self._stamps) < self.limit:
+            return 0.0
+        return self._stamps[0] + WINDOW_SECONDS + WINDOW_SAFETY_SECONDS - now
+
+    def record(self) -> None:
+        now = time.monotonic()
+        self._prune(now)
+        self._stamps.append(now)
+
+
 class RateLimiter:
-    """Async token-bucket limiter, one pair of buckets per model id."""
+    """Async limiter, one set of buckets per model id: a sliding request window where the provider's burst is
+    measured (RateLimitSpec.window_requests), a token bucket of one request otherwise, plus a token budget."""
 
     def __init__(self) -> None:
         self._locks: dict[str, asyncio.Lock] = {}
+        self._windows: dict[str, _SlidingWindow] = {}
         self._request_buckets: dict[str, _Bucket] = {}
         self._token_buckets: dict[str, _Bucket | None] = {}
         self._last_wait: dict[str, WaitInfo] = {}
@@ -101,6 +136,16 @@ class RateLimiter:
             lock = asyncio.Lock()
             self._locks[model_id] = lock
         return lock
+
+    def _window_for(self, model_id: str) -> _SlidingWindow | None:
+        spec = settings.get_rate_limit(model_id)
+        if spec.window_requests is None:
+            return None
+        window = self._windows.get(model_id)
+        if window is None:
+            window = _SlidingWindow(spec.window_requests)
+            self._windows[model_id] = window
+        return window
 
     def _buckets_for(self, model_id: str) -> tuple[_Bucket, _Bucket | None]:
         if model_id not in self._request_buckets:
@@ -117,7 +162,10 @@ class RateLimiter:
         async with self._lock_for(model_id):
             request_bucket, token_bucket = self._buckets_for(model_id)
 
-            request_wait = request_bucket.time_until_available(1.0)
+            window = self._window_for(model_id)
+            request_wait = (
+                window.time_until_available() if window else request_bucket.time_until_available(1.0)
+            )
             token_wait = token_bucket.time_until_available(float(estimated_tokens)) if token_bucket else 0.0
             wait_seconds = max(request_wait, token_wait)
 
@@ -155,7 +203,10 @@ class RateLimiter:
                 if token_bucket is not None:
                     token_bucket.refill()
 
-            request_bucket.consume(1.0)
+            if window:
+                window.record()
+            else:
+                request_bucket.consume(1.0)
             if token_bucket is not None:
                 token_bucket.consume(float(estimated_tokens))
 

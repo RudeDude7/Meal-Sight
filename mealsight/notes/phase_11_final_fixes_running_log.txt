@@ -12,7 +12,7 @@ copies: section 3 (numbers), section 4 (open items: strike or delete what is don
 section 5 (what the recorded evaluation scores describe). Keep entries short; if one
 needs a page, give it its own notes file and leave a pointer here.
 
-Last updated: 2026-12-27 (entries 1-119; 119a-119j unnumbered extras). Sections 1, 3, 4, 5 and 6 were rewritten on that date: they had not been kept in
+Last updated: 2026-12-27 (entries 1-119; 119a-119k unnumbered extras). Sections 1, 3, 4, 5 and 6 were rewritten on that date: they had not been kept in
 place since 2026-12-14 and described a system that no longer exists.
 
 
@@ -2405,6 +2405,21 @@ place since 2026-12-14 and described a system that no longer exists.
    report only. 32.0 s run: 30.1 s was reasoning waiting on the 2 requests/minute bucket shared with extraction. Part purchase demonstrated: 500 g line, 100 g stocked, sync returns 400 g with
    remainder=true, new_since_confirm=false.
  - CHECKS. Backend 3560 passed, 3 deselected; frontend 71 files / 731 tests; ruff, mypy clean; 13 + 9 mutations each fail a test. Eval run and baseline re-record still owed.
+
+119k. THE "ABOUT YOUR REQUEST" WORDING, THE CONTAINER ERROR, VISION NAMES IN THE SESSION STATE, AND THE RATE LIMITER AS A SLIDING WINDOW (2026-12-30; uncommitted)
+ - WORDING. The quote now comes last: 'Nothing specific could be picked out of "<words>", so it did not change the recommendation.' (voice: '...out of what you said ("<words>")...'). Container error trimmed to
+   what was entered, what it implies and ONE fix; the valid range was dropped.
+ - VISION NAMES (demo_pantry_session.json only; the fixture and its hash are untouched, the eval reset keeps the raw output). 5 real hedges keep their wording and gain the uncertainty flag so the page
+   shows "Vision wrote ..."; 8 garbled/truncated names are rewritten (5 stay flagged as guesses: ham or pork, pork or beef, unidentified meat/nut/dairy product; 2 plain: light cream, strawberries in a
+   container; 1 merged into cream semi skimmed). Session pantry = 89 rows; the page shows 10 markers and no garbled name.
+ - RATE LIMITER. Measured against the provider: Mistral's 2 requests/minute is a WINDOW, counted per MODEL (ministral-3b and -8b separately); two requests a second apart were both accepted. The limiter
+   spaced calls 30 s apart, so a lone text recommendation took 32 s (28 of them waiting). Now a sliding "2 in any 60 s" window (RateLimitSpec.window_requests, ministral-8b only; Whisper keeps the old
+   spacing; +1 s safety margin). Lone text recommendation 32 s -> 3.0 s, timed through the real page. A second request 20 s later waited ~31 s and the page's countdown (28 s -> 2 s) matched it; the page
+   showed the countdown in both the before and after runs (11 distinct values each). 0 provider retries/429s live; a property test (8 seeds x 40 requests) never exceeds 2 sends in any 60 s. The wait text
+   no longer says "one every 30s"; /health reports requests_per_minute and the demo banner says the first request is quick and the next may wait up to a minute.
+ - NOT BUILT, LOGGED in SCOPE_AND_TRADEOFFS: extraction on ministral-3b (own counter, but needs an extraction eval on a smaller model); extraction on Groq (about 50 recommendations a day, a second
+   provider sees the text); ONE CALL FOR EXTRACTION AND REASONING IS IMPOSSIBLE (it would apply the dietary filter after the choice); skipping reasoning for one candidate is a product decision.
+ - CHECKS. Backend 3577 passed, 3 deselected; frontend 71 files / 731 tests; ruff, mypy clean; 14 mutations each fail a test. Eval run and baseline re-record still owed (the extraction prompt moved).
 
 ---------------------------------------------------------------------
 5. WHAT THE RECORDED EVALUATION SCORES DESCRIBE

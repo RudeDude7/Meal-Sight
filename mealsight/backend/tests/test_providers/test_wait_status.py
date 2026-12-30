@@ -19,7 +19,8 @@ def test_a_queued_call_gets_a_countdown_that_names_the_real_reason() -> None:
     text = describe_wait(MODEL, _info(30.0, started_ago=10.0))
     assert text is not None
     assert "rate limit, not computing" in text and "2 requests a minute" in text
-    assert "one every 30s" in text and "20s to go" in text
+    assert "this minute's 2 are already used" in text and "20s to go" in text
+    assert "one every" not in text  # it is a window, not a spacing: the old wording would be false
 
 
 def test_a_finished_wait_or_no_wait_says_nothing_about_the_limiter() -> None:
@@ -30,10 +31,13 @@ def test_a_finished_wait_or_no_wait_says_nothing_about_the_limiter() -> None:
 
 async def test_heartbeat_reports_the_countdown_for_the_call_that_waits_not_for_its_neighbour() -> None:
     limiter = RateLimiter()
-    await limiter.acquire(MODEL, 10)  # uses the free slot
+    await limiter.acquire(MODEL, 10)  # the two requests a minute the provider allows at once
+    await limiter.acquire(MODEL, 10)
 
     async def queued() -> str:
-        await limiter.acquire(MODEL, 10)  # has to wait ~30 s; the test cancels long before
+        await limiter.acquire(
+            MODEL, 10
+        )  # the third has to wait most of a minute; the test cancels long before
         return "done"
 
     async def in_flight() -> str:
@@ -59,6 +63,7 @@ async def test_heartbeat_reports_the_countdown_for_the_call_that_waits_not_for_i
 
 async def test_a_finished_call_is_not_blocked_behind_another_calls_wait() -> None:
     limiter = RateLimiter()
+    await limiter.acquire(MODEL, 10)
     await limiter.acquire(MODEL, 10)
     sleeper = asyncio.create_task(limiter.acquire(MODEL, 10))  # holds the model lock while it waits ~30 s
     await asyncio.sleep(0.05)

@@ -85,3 +85,117 @@ async def test_model_with_zero_tpm_has_no_token_bucket(monkeypatch: pytest.Monke
 
     request_bucket, token_bucket = limiter._buckets_for("test-no-tpm-model")
     assert token_bucket is None
+
+
+# ---- a measured burst is a sliding window: "2 in any 60 seconds", not "one every 30" -----------------
+
+MIN = "ministral-8b-2512"  # window_requests=2: measured against the provider (2026-12-30)
+
+
+class _Clock:
+    """Time that only moves when something sleeps, so a minute of limiter behaviour runs in no time."""
+
+    def __init__(self) -> None:
+        self.now = 1000.0
+
+    def monotonic(self) -> float:
+        return self.now
+
+    async def sleep(self, seconds: float) -> None:
+        self.now += seconds
+
+
+@pytest.fixture
+def clock(monkeypatch: pytest.MonkeyPatch) -> _Clock:
+    from types import SimpleNamespace
+
+    from mealsight.providers import rate_limiter as module
+
+    fake = _Clock()
+    monkeypatch.setattr(module, "time", fake)
+    monkeypatch.setattr(module, "asyncio", SimpleNamespace(Lock=asyncio.Lock, sleep=fake.sleep))
+    return fake
+
+
+async def test_the_first_two_requests_a_minute_go_at_once_and_the_third_waits_for_the_oldest(
+    clock: _Clock,
+) -> None:
+    from mealsight.providers.rate_limiter import WINDOW_SAFETY_SECONDS, WINDOW_SECONDS
+
+    limiter = RateLimiter()
+    start = clock.now
+    await limiter.acquire(MIN, 100)
+    await limiter.acquire(MIN, 100)
+    assert clock.now == start  # a lone text request (two calls) is not made to wait
+    first = limiter.last_wait(MIN)
+    assert first is not None and first.wait_seconds == 0
+
+    await limiter.acquire(MIN, 100)
+
+    waited = limiter.last_wait(MIN)
+    assert waited is not None and waited.binding_bucket == "rps"
+    assert waited.wait_seconds == WINDOW_SECONDS + WINDOW_SAFETY_SECONDS
+    assert clock.now == start + WINDOW_SECONDS + WINDOW_SAFETY_SECONDS  # it really waited what it said
+
+
+async def test_the_wait_is_measured_from_the_oldest_request_so_a_countdown_never_overstates_it(
+    clock: _Clock,
+) -> None:
+    limiter = RateLimiter()
+    await limiter.acquire(MIN, 100)  # t = 0
+    clock.now += 57
+    await limiter.acquire(MIN, 100)  # t = 57: still room for it (2 in the window)
+    clock.now += 1  # t = 58
+
+    before = clock.now
+    await limiter.acquire(MIN, 100)
+
+    info = limiter.last_wait(MIN)
+    assert info is not None and info.wait_seconds == pytest.approx(
+        61 - 58
+    )  # the first leaves at 61, not 30 on
+    assert clock.now - before == pytest.approx(
+        info.wait_seconds
+    )  # and the wait it announced is the wait it did
+
+
+async def test_a_request_after_a_quiet_minute_is_not_made_to_wait(clock: _Clock) -> None:
+    limiter = RateLimiter()
+    await limiter.acquire(MIN, 100)
+    await limiter.acquire(MIN, 100)
+    clock.now += 120
+
+    await limiter.acquire(MIN, 100)
+    await limiter.acquire(MIN, 100)
+
+    info = limiter.last_wait(MIN)
+    assert info is not None and info.wait_seconds == 0
+
+
+@pytest.mark.parametrize("seed", range(1, 9))
+async def test_the_provider_is_never_sent_more_than_two_requests_in_any_minute(
+    clock: _Clock, seed: int
+) -> None:
+    import random
+
+    rng = random.Random(seed)
+    limiter = RateLimiter()
+    sent: list[float] = []
+    for _ in range(40):
+        clock.now += rng.choice([0, 0, 0.5, 3, 12, 29, 31, 45, 60, 75])
+        await limiter.acquire(MIN, rng.choice([100, 1000, 6000]))
+        sent.append(clock.now)  # the moment the request would be sent
+
+    for i, moment in enumerate(sent):
+        in_window = [t for t in sent if moment <= t < moment + 60.0]
+        assert len(in_window) <= 2, f"{len(in_window)} requests in the minute starting at call {i}"
+    assert max(b - a for a, b in zip(sent, sent[1:], strict=False)) <= 75 + 61  # and it never stalls for long
+
+
+async def test_a_model_with_no_measured_burst_is_still_spaced_one_interval_apart(clock: _Clock) -> None:
+    limiter = RateLimiter()
+    start = clock.now
+    for _ in range(3):
+        await limiter.acquire(FAST_MODEL, 1)
+
+    assert clock.now - start == pytest.approx(2 / FAST_RPS)  # the old token bucket, untouched

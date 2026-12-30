@@ -226,6 +226,7 @@ async def test_health_reports_demo_capacity_from_the_live_limiter_and_active_run
     assert busy["seconds_between_requests"] == round(
         1 / settings.get_rate_limit(settings.REASONING_MODEL).rps, 1
     )
+    assert busy["requests_per_minute"] == 2  # a burst of two goes straight through: the notice says so
 
 
 async def test_health_returns_503_when_a_server_is_missing_tools() -> None:

@@ -40,7 +40,14 @@ def describe_wait(model_id: str, info: WaitInfo | None, *, now: float | None = N
     except KeyError:
         return f"Waiting on the provider's rate limit, about {remaining:.0f}s to go."
     per_minute = spec.rps * 60
-    if info.binding_bucket in ("rps", "both") and per_minute < 30:
+    if info.binding_bucket in ("rps", "both") and spec.window_requests is not None:
+        # A burst up to the allowance goes straight through; a wait means this minute's requests are used up,
+        # and the number is when the oldest of them leaves the minute.
+        reason = (
+            f"the free tier allows {spec.window_requests} requests a minute and this minute's "
+            f"{spec.window_requests} {'are' if spec.window_requests != 1 else 'is'} already used"
+        )
+    elif info.binding_bucket in ("rps", "both") and per_minute < 30:
         reason = (
             f"the free tier allows {per_minute:.0f} request{'s' if per_minute != 1 else ''} a minute "
             f"(one every {1 / spec.rps:.0f}s)"

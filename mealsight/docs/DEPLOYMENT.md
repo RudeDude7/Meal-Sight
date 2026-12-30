@@ -78,8 +78,9 @@ suggests.
 ## The rate limit is a deployment constraint
 
 At 2 provider requests a minute (measured, see the README), the whole deployment shares one limiter. A text-only
-recommendation makes 2 requests and a photo one makes 3; the first starts at once and each further request waits for the
-next 30 s slot. Two simultaneous text-only visitors against the container: A finished at 61.6 s and B at 91.8 s, and
+recommendation makes 2 requests and a photo one makes 3; the first two start at once (the provider accepts a burst of two) and
+each further request waits until the oldest of the last two is a minute old. (The timings in this paragraph were
+measured before 2026-12-30, when requests were spaced 30 s apart; a lone request is now about 3 s.) Two simultaneous text-only visitors against the container: A finished at 61.6 s and B at 91.8 s, and
 `/health` reported `active_runs: 2` then `1` then `0`. Concurrent runs queue; they do not fail.
 
 Disclosed before the visitor waits: the Home page shows a "Free demo, so it is slow" notice built from `GET /health`

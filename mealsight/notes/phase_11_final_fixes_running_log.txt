@@ -12,7 +12,7 @@ copies: section 3 (numbers), section 4 (open items: strike or delete what is don
 section 5 (what the recorded evaluation scores describe). Keep entries short; if one
 needs a page, give it its own notes file and leave a pointer here.
 
-Last updated: 2026-12-27 (entries 1-119; 119a-119k unnumbered extras). Sections 1, 3, 4, 5 and 6 were rewritten on that date: they had not been kept in
+Last updated: 2026-12-27 (entries 1-126; 119a-119f unnumbered extras). Sections 1, 3, 4, 5 and 6 were rewritten on that date: they had not been kept in
 place since 2026-12-14 and described a system that no longer exists.
 
 
@@ -2347,79 +2347,92 @@ place since 2026-12-14 and described a system that no longer exists.
    not across browsers/devices; two Confirms make two plan ids). Verified with two real tabs; the missed-event case simulated by writing from inside the page (no event is raised in the writer).
  - Backend 3332, frontend 726, ruff, ruff format, mypy --strict clean. Not committed. The tester pass's findings 1-8 are now all closed.
 
-119g. THE CONTAINER RULE HAS ONE DEFINITION, EVERY WRITER IS HELD TO IT, AND THE DATABASE ENFORCES IT (2026-12-29; uncommitted; real pantry.db migrated)
- - DATA-INVARIANTS TESTER PASS. Audit (scratch copies, real rows read-only) found the real data clean; fuzzing the write paths found three ways to break the rule: a count-only removal on a tracked
-   row (remove_items / log_waste), blank + blank = 0.0 (update_pantry), and a fractional container count given with a size (0.5 of 200 ml kept quantity 0.5). One bug: no writer was held to the rule.
- - FIX. pantry/amounts.py::settle_amounts is THE rule (untracked: quantity > 0 or None, None stays None; tracked: size, g/ml unit, amount left all set, quantity DERIVED = ceil(remaining/size)).
-   capture, edit, remove, waste, update, the demo loader, prepare_test_session, seed_plan_demo (trim_lime_to_one) and the eval seeder settle through it. Count removal on a tracked row takes
-   that share of what is left (average, not a container's worth: a row with one average size cannot know a container's contents; documented, KNOWN_ISSUES #22). consumption_log / waste_log
-   carry NULL for an unknown amount (no reader aggregates them; the 12 old 0.0 rows untouched). A photo count of 0 or less is stored as unknown.
- - DATABASE. pantry.sql triggers (insert + update): all-or-none package columns, g/ml, positive, sizes_differ 0/1/NULL, quantity > 0, quantity = ceil(remaining/size), remaining <= quantity x size;
-   grocery_lists.status in its three words; pantry_name_unique index (init.py, skipped and logged if a name is held twice, never merged); an insert that loses the name race re-runs as a merge.
-   Real pantry.db backed up first (data/backups/pantry.pre_rules_20261229_193105.db); every row of every table identical afterwards; 19/19 violating statements refused on the migrated copy.
- - SCRIPTS: 0 rows violated the rule today; seed_plan_demo's lime update was a latent violation. demo_pantry.json NOT rewritten (its hash is in the stale baseline).
- - CHECKS. Fuzz 1,006 ops scratch + 720 in-suite, no violations; 11 + 16 mutations each fail a test (one found a gap in edit's settle, test added). 3,442 passed, 3 deselected; ruff, mypy clean.
- - OPEN: bug 4 (undo can resurrect a stocked line; KNOWN_ISSUES #28), eval run and baseline re-record still owed, the running app on 8000 needs a restart to load the new code.
+120. THE CONTAINER RULE HAS ONE DEFINITION, EVERY WRITER IS HELD TO IT, AND THE DATABASE ENFORCES IT (2026-12-29; uncommitted; real pantry.db migrated)
+ - FINDING. A data-invariants tester pass (scratch copies, real rows read-only) found the real data clean (95 pantry rows, no dangling cross-DB refs) but the write paths unguarded: fuzzing found three ways to
+   break the container rule (untracked: quantity > 0 or NULL; tracked: size, g/ml unit and amount left all set, quantity = ceil(remaining/size)): a count-only removal on a tracked row (remove_items /
+   log_waste), blank + blank = 0.0 (update_pantry), a fractional container count given with a size (0.5 of 200 ml kept quantity 0.5). One bug: no writer was held to the rule.
+ - FIX 1 (application). pantry/amounts.py::settle_amounts is THE rule; capture, edit, remove, waste, update, the demo loader, prepare_test_session, seed_plan_demo (trim_lime_to_one) and the eval seeder settle
+   through it. A count removal on a tracked row takes that share of what is left (documented in KNOWN_ISSUES #22: a row with one average size cannot know any container's contents). consumption_log and
+   waste_log carry NULL, not 0.0, for an unknown amount (12 old 0.0 rows left alone). A photo count of 0 or less is stored as unknown.
+ - FIX 2 (database). pantry.sql triggers (insert + update): package columns all-or-none, g/ml, positive, sizes_differ 0/1/NULL, quantity > 0, quantity = ceil(remaining/size), remaining <= quantity x size;
+   grocery_lists.status in active/replaced/recommendation; pantry_name_unique index (db/init.py; skipped and logged, never merged, if a name is held twice); an insert that loses the name race re-runs as a
+   merge. 4 triggers + 1 index. Real pantry.db backed up first (data/backups/pantry.pre_rules_20261229_193105.db, backup API); every row of all 9 tables identical afterwards (95 pantry rows, 16 grocery
+   lists, 160 consumption_log, 35 waste_log). 19 of 19 violating statements refused on the migrated copy of the real data (and on the rehearsal); a lawful insert accepted.
+ - SCRIPTS. 0 rows written by reset_demo_pantry / prepare_test_session violated the rule; seed_plan_demo's lime UPDATE was a latent violation (a tracked lime). A syntax slip (an apostrophe inside a trigger
+   message) once made the schema fail to load and the pantry tests hang: fixed and covered.
+ - CHECKS. Fuzz: 1,006 pantry operations on scratch copies with no violation (seeds 1-5: 286 + 288 + 143 + 145 + 144) plus 720 in-suite (6 seeds x 120). Mutations: 11 on the rule (one survived until a
+   test forced edit's own settle step) + 16 on triggers/scripts, each failing a test. Backend 3372 -> 3442 passed, 3 deselected; ruff, mypy clean. KNOWN_ISSUES #29 records the limits (triggers look only at the
+   row written; plan JSON and cross-DB references are still conventions).
 
-119h. BUG 4 FIXED (UNDO RESURRECTED A BOUGHT LINE) AND THE GROCERY PLAN JSON IS HELD TO ITS OWN RULES ON EVERY WRITE (2026-12-29; uncommitted)
- - BUG 4. Remove a line, a sync brings it back, buy it, press the old undo: the line returned while plan.stocked still named it (3 of 6 fuzz seeds). Undo now skips names the plan
-   records as bought and says so (GroceryList.not_restored; the Grocery page shows "X is already in your pantry (you bought it), so it was not put back" in its existing error line).
- - SECOND WRITER, found by adding a rename to the fuzz: renaming a line onto a bought or removed name left it stocked/dismissed AND on the list, and a later purchase put it in both
-   lists. Rename now treats the new name as the user's own line, as add already did. Every other writer held.
- - THE CHECK. pantry/plan_coherence.py::coherent_plan, called by the list write, the plan sync and the startup migration: no repeats in stocked/dismissed, no name in both, neither
-   on the list, stocked_as only for stocked, answers only for stocked/dismissed, answer kind matches (bought/declined). settings.strict_invariants (on in tests) REFUSES with
-   IncoherentPlan; otherwise it REPAIRS (keeps the line on the list, bought beats removed, drops untrustworthy answers) and logs at error level with the writer. Refusing in
-   production could leave the page unable to save, since the sync is what heals a plan.
- - CHECKS. Strict-mode fuzz 8 seeds x 120 steps clean (3 of the first 6 reproduced before); real active plan #657 and #656 pass unchanged (backup-API copy); 17 mutations each fail
-   a test (+1 frontend). Backend 3477 passed, 3 deselected; frontend 71 files / 727 tests; ruff, mypy clean.
- - LIMITS: an application check, not a trigger (the plan is JSON in a text column); a script writing grocery_lists.plan directly bypasses it; plan dates/day_count not checked.
-   The app on 8000 needs a restart to load it. Eval run and baseline re-record still owed.
+121. GROCERY PLAN JSON IS HELD TO ITS OWN RULES ON EVERY WRITE; UNDO AND RENAME BUGS (2026-12-29; uncommitted)
+ - BUG 4. Remove a line, a sync brings it back, buy it, press the old undo: the line returned while plan.stocked still named it (3 of the first 6 fuzz seeds). Undo now skips names the plan records as bought
+   and says so (GroceryList.not_restored; the Grocery page shows "X is already in your pantry (you bought it), so it was not put back" in its existing error line).
+ - SECOND WRITER, found by adding a rename to the fuzz: renaming a line onto a bought or removed name left it stocked/dismissed AND on the list, and a later purchase put it in both lists. Rename now treats
+   the new name as the user's own line, as add already did. Every other writer held.
+ - THE CHECK. pantry/plan_coherence.py::coherent_plan, called by the list write, the plan sync and the startup migration: no repeats in stocked/dismissed, no name in both, neither on the list, stocked_as only
+   for stocked, answers only for stocked/dismissed, answer kind matches (bought/declined). settings.strict_invariants (on in tests) REFUSES with IncoherentPlan; otherwise it REPAIRS (keeps the line on the
+   list, bought beats removed, drops untrustworthy answers) and logs at error level with the writer: a refused write inside a sync could leave the page unable to save, and the sync is what heals a plan.
+ - CHECKS. Strict-mode fuzz: 8 seeds x 120 steps clean (before the fixes the same fuzz showed violations on seeds 1, 3 and 4 of the first 6 without the rename operation, and on seeds 1, 3 and 6 with it); in-suite property test 6 seeds x 80 ops. The real active plan #657
+   (stocked ['yeast']) and the replaced #656 pass unchanged (backup-API copy). 17 backend mutations + 1 frontend each fail a test. Backend 3442 -> 3477 passed, 3 deselected; frontend 726 -> 727.
+ - LIMITS. An application check, not a trigger (the plan is JSON in a text column); a script writing grocery_lists.plan directly bypasses it; plan dates / day_count are not checked.
 
-119i. GUARDRAIL AUDIT, LEAKED INTERNALS FIXED, THEN THE USER-REACHABLE GAPS (2026-12-30; uncommitted)
- - AUDIT (scratch backend on dummy provider keys; 2,001 API probes, 490 MCP tool calls, 12 provider-failure scenarios, uploads, audio, MCP kills). LEAKS FIXED: every 422 returned the raw pydantic
-   list with the value sent back (api/errors.py now says "servings must be at most 24."); the reasoning step's fallback put the exception in the recommendation text (reason.py); startup failure
-   text on the page and in the API (boot.py, dependencies.py, BackendWakingNotice); database text in per-item delete/save errors and a 500 for an oversized row id; pydantic text for a bad browser
-   profile. Providers (12 failure shapes), MCP death (respawn 3 per 5 min, then an honest 503) and silence (local speech check) were already right.
- - WRONG-SHAPE JSON. Every extraction field was optional, so {} or another question's JSON passed as "asked for nothing specific". Now a REQUIRED marker (ExtractionAnswer.request_summary) is asked
-   for in the prompt (eval baseline owed again) and an answer without it is refused like any wrong shape; a message that was read but yielded no constraint is said under "About your request".
- - REACHABLE GAPS FIXED. >100 dislikes + a plan that finds nothing was a generic 500: the profile now refuses the 101st dislike (and entries over 60 characters), and the explore context is cut to
-   what it holds (fit_terms, logged). Pasted control/steering characters (NUL, bidi overrides and isolates, zero-width space, word joiner, BOM) are STRIPPED from names and now from units on every
-   path. The rate limiter refunds ANY failure while a request is being checked (not only a 4xx); every 429 says "Try again in N seconds." with Retry-After. Decompression-bomb PNG = a 400 sentence,
-   free. Found while probing audio: MP3/M4A with a real header over garbage was a 500, now a 400.
- - LEFT FOR THE NEXT PASS (crafted-only): echoed values in 400/404, NaN/Infinity quantities, waste quantity bound, unbounded limit/days_back/max_results/days_threshold, end_date 0, 10 MB
-   package_amount_unit. Also open: a failure AFTER admission still keeps the charge; garbage WebM/8-bit noise reaches the speech provider; a truncated JPEG with an intact header reaches vision.
- - CHECKS. 18 + 11 mutations each fail a test. Backend 3543 passed, 3 deselected; frontend 71 files / 727 tests; ruff, mypy clean. Eval run and baseline re-record still owed.
+122. GUARDRAIL AUDIT: WHAT A REQUEST MEETS AND WHAT IT IS TOLD WHEN SOMETHING FAILS (2026-12-30; uncommitted; report, plus leaked internal text fixed)
+ - METHOD. Scratch backend on dummy provider keys; 2,001 API probes (every endpoint, every field, bad types, 10 KB and 10 MB values, NaN, negatives), 490 MCP tool calls, 12 provider-failure shapes x text and
+   photo, upload files (corrupt, bomb, non-image), audio files, MCP subprocess kills, WebSocket ids.
+ - LEAKS FIXED. 1,495 of the 2,001 probes were 422s that returned the raw pydantic error list (field path, type, the value sent back, up to 10 MB of it): api/errors.py now says "servings must be at most 24."
+   The reasoning step's fallback put the exception in the recommendation text and in invalid_choice_reason (reason.py); startup failure text reached the page (boot.py, dependencies.py, BackendWakingNotice);
+   database text reached per-item delete/save errors and a 500 for an oversized row id; pydantic text for a bad browser profile. After the fixes no 422 carried a leak marker (1,496 of 1,998 on the rerun).
+ - ALREADY RIGHT. 12 provider failure shapes (500, 503, 429, timeout, connection, non-JSON, wrong shape, truncated, wrong types, prose) all end in the same plain sentence; silence and room noise are caught by a
+   local speech check before any provider call; MCP death respawns (3 per 5 minutes) then answers an honest 503; MCP tool errors (42 tools gave a raw ToolError) never reach the page as-is.
+ - NOT FIXED (crafted-only): echoed values in 400/404, NaN/Infinity quantities, unbounded waste quantity, limit/days_back/max_results/days_threshold, end_date 0, a 10 MB package_amount_unit.
+ - CHECKS. 11 mutations on the fixes, each failing a test. Backend 3477 -> 3497 passed, 3 deselected; frontend 727.
 
-119j. THE TEST SESSION STATE, THEN THE MANUAL PASS (2026-12-30; uncommitted; real databases reset)
- - TEST SESSION. scripts/prepare_test_session.py now resets to a state worth testing: the 45 rows a recipe line can come off carry container sizes (test_data/demo_pantry_amounts.json; the evaluation
-   fixture and its hash are untouched, the eval reset loads without it); test_data/demo_pantry_session.json adds a printed date 2 days / 1 day / 3 days away, one expired, rows aged, two unseen for
-   weeks, unknown quantities, one row of two container sizes (brown sugar, 900 g left). It then clears waste_log TEST rows, trims interaction_history to the 25 real UUID-traced rows (175 eval/throwaway
-   removed), retires the active grocery list (nothing starts stocked) and prunes backups (--keep-backups, default 1). Creates no TEST row, seeds no plan. --eval-state loads the old fixture. The plan
-   lives in localStorage: the script prints a console line that clears its three keys and the click path. Cook share 14% -> 70% (typical recipe 75%) over 59 recipes.
- - RUN FOR REAL (app stopped, then restarted on 8000/5173): 90 rows, 12/12 preconditions, 0 rule violations, 0 trigger rejections, /health healthy, 90 MB + 6.9 MB of backups freed. scripts/_test_backups
-   was tracked in git: 48 files `git rm --cached` (already in .gitignore). Not committed.
- - MANUAL PASS. (1) The "About your request" sentence was garbled because the USER typed that phrase (interaction 719); the frame breaks for sentence-like input; reword proposed, not applied.
-   (2) What-if panel: it read `considered` (after exclusions) as the shortlist; a disliked ingredient (cilantro) emptied the only Mexican candidate. Panel now reads pool_size and names the real reasons;
-   the explorer keeps a lone disliked recipe (a dislike is weaker than an avoid-list entry, as in match_rank) and says so. (3) Pantry edit form: "Left now" says "in total (unit)", defaults to
-   containers x size, and the mismatch error is written in the user's terms. (4) Raw vision names reach the page from the demo fixture's `photos`, stored in pantry.name with no uncertainty flag;
-   report only. 32.0 s run: 30.1 s was reasoning waiting on the 2 requests/minute bucket shared with extraction. Part purchase demonstrated: 500 g line, 100 g stocked, sync returns 400 g with
-   remainder=true, new_since_confirm=false.
- - CHECKS. Backend 3560 passed, 3 deselected; frontend 71 files / 731 tests; ruff, mypy clean; 13 + 9 mutations each fail a test. Eval run and baseline re-record still owed.
+123. WRONG-SHAPE JSON NO LONGER COUNTS AS SUCCESS; THE USER-REACHABLE GAPS (2026-12-30; uncommitted)
+ - THE MARKER. Every extraction field was optional, so {} or another question's JSON validated as "the user asked for nothing specific". ExtractionAnswer adds a REQUIRED request_summary (asked for in the prompt:
+   eval baseline owed again); an answer without it is refused like any wrong shape (one repair retry, then "language service unavailable"). A message read but yielding no constraint is said under "About your
+   request" instead of being dropped. stated_anything() also fixed the progress line that ignored wanted foods, foods on hand and use-up items.
+ - USER-REACHABLE FIXES. More than 100 dislikes plus a plan that finds nothing was a generic 500 (ExploreContext holds 100): the profile refuses the 101st dislike and entries over 60 characters, and the
+   context is cut with a log line (fit_terms). Pasted NUL, bidi overrides/isolates, zero-width space, word joiner and BOM are STRIPPED (not refused) from names and now units on every path. The rate limiter
+   refunds ANY failure while a request is being checked (not only a 4xx); every 429 says "Try again in N seconds." with Retry-After. A decompression-bomb PNG is a 400 sentence (no 500, no charge). MP3/M4A with
+   a real header over garbage was a 500, now a 400. Audio probes: 200 s and 299 s of silence return "No speech was detected" in ~0.6 s without a provider call; 301 s and 28.8 MB are refused.
+ - CHECKS. 18 mutations each fail a test. Backend 3497 -> 3543 passed, 3 deselected; frontend 727.
+ - OPEN. A failure AFTER admission still keeps the charge; garbage WebM and 8-bit noise reach the speech provider; a truncated JPEG with an intact header reaches vision.
 
-119k. THE "ABOUT YOUR REQUEST" WORDING, THE CONTAINER ERROR, VISION NAMES IN THE SESSION STATE, AND THE RATE LIMITER AS A SLIDING WINDOW (2026-12-30; uncommitted)
- - WORDING. The quote now comes last: 'Nothing specific could be picked out of "<words>", so it did not change the recommendation.' (voice: '...out of what you said ("<words>")...'). Container error trimmed to
-   what was entered, what it implies and ONE fix; the valid range was dropped.
- - VISION NAMES (demo_pantry_session.json only; the fixture and its hash are untouched, the eval reset keeps the raw output). 5 real hedges keep their wording and gain the uncertainty flag so the page
-   shows "Vision wrote ..."; 8 garbled/truncated names are rewritten (5 stay flagged as guesses: ham or pork, pork or beef, unidentified meat/nut/dairy product; 2 plain: light cream, strawberries in a
-   container; 1 merged into cream semi skimmed). Session pantry = 89 rows; the page shows 10 markers and no garbled name.
- - RATE LIMITER. Measured against the provider: Mistral's 2 requests/minute is a WINDOW, counted per MODEL (ministral-3b and -8b separately); two requests a second apart were both accepted. The limiter
-   spaced calls 30 s apart, so a lone text recommendation took 32 s (28 of them waiting). Now a sliding "2 in any 60 s" window (RateLimitSpec.window_requests, ministral-8b only; Whisper keeps the old
-   spacing; +1 s safety margin). Lone text recommendation 32 s -> 3.0 s, timed through the real page. A second request 20 s later waited ~31 s and the page's countdown (28 s -> 2 s) matched it; the page
-   showed the countdown in both the before and after runs (11 distinct values each). 0 provider retries/429s live; a property test (8 seeds x 40 requests) never exceeds 2 sends in any 60 s. The wait text
-   no longer says "one every 30s"; /health reports requests_per_minute and the demo banner says the first request is quick and the next may wait up to a minute.
- - NOT BUILT, LOGGED in SCOPE_AND_TRADEOFFS: extraction on ministral-3b (own counter, but needs an extraction eval on a smaller model); extraction on Groq (about 50 recommendations a day, a second
-   provider sees the text); ONE CALL FOR EXTRACTION AND REASONING IS IMPOSSIBLE (it would apply the dietary filter after the choice); skipping reasoning for one candidate is a product decision.
- - CHECKS. Backend 3577 passed, 3 deselected; frontend 71 files / 731 tests; ruff, mypy clean; 14 mutations each fail a test. Eval run and baseline re-record still owed (the extraction prompt moved).
+124. THE TEST SESSION STATE (2026-12-30; uncommitted; real databases reset)
+ - APPROACH. The evaluation fixture's hash is in the baseline, so demo_pantry.json is NOT edited. The state is two overlays applied on top: test_data/demo_pantry_amounts.json (container sizes for the 45 rows a
+   recipe line can come off, up from 7; also used by the deployed demo) and test_data/demo_pantry_session.json (session only: printed expiry dates 2 days / 1 day / 3 days away, one already expired, rows aged,
+   rice and lentil unseen for 20-21 days, unknown quantities, brown sugar built from a 500 g and a 1 kg bag). Dates use the tester's local clock (a UTC "today" made an "expired" row read "expires today").
+ - SCRIPT. prepare_test_session.py resets to it by default (--eval-state for the old state): waste_log TEST rows removed (2), interaction_history trimmed 200 -> 25 real UUID-traced rows (175 removed: 166 eval
+   + 9 throwaway), the active grocery list retired (it held stocked ['yeast']), kept recommendation and dismissals cleared, backups pruned (--keep-backups, default 1: 90.0 MB freed by hand, 6.9 MB by the run).
+   No TEST row and no plan is seeded; the plan lives in localStorage, so the script prints a console line that clears its three keys and the click path. scripts/_test_backups was tracked in git: 48 files
+   `git rm --cached` (already ignored).
+ - FIGURES. Cook share over 59 recipes, each from the same fresh pantry: 14% of matched lines deducted in the evaluation state (51 of 359; typical recipe 14%) vs 70% in the session state (253 of 359; typical
+   75%). Real run: app stopped, 90 rows written, 12 of 12 preconditions, 0 rule violations, 0 trigger rejections, /health healthy afterwards. Page check: 1 expired, 10 expiring, 3 "quantity unknown", 2 unseen.
+ - CHECKS. 13 mutations each fail a test. Backend 3543 -> 3554 passed, 3 deselected; frontend 727.
+
+125. THE MANUAL PASS (2026-12-30; uncommitted)
+ - WHAT-IF PANEL. It read `considered` (what is left after exclusions) as the shortlist: "Searches the 0 recipes" with one excluded. Cause, reproduced: a disliked ingredient (cilantro) emptied the only Mexican
+   candidate (the explorer treated a dislike as hard; match_rank keeps a disliked recipe rather than recommend nothing). The panel now reads pool_size and names the real reasons; the explorer keeps a lone
+   disliked recipe and says so (kept_despite_dislike). Avoid-list and diet exclusions stay hard.
+ - PANTRY EDIT FORM. "Left now" says "in total (unit)", defaults to containers x size (not asked for), and the mismatch error is two sentences: what was entered and what it implies, then ONE fix
+   ("2 containers of 250 g hold 500 g in all, so 1 g left in total is only 1 container's worth, not 2. Change the number of containers to 1, or enter what is left across all 2 together.").
+ - "ABOUT YOUR REQUEST" WORDING. The garble was the user's own typed phrase (interaction 719), not a template substitution; the quote now comes last ('Nothing specific could be picked out of "<words>", so
+   it did not change the recommendation.'; voice: '...out of what you said ("<words>")...').
+ - VISION NAMES (session overlay only; the fixture keeps the raw output). The 11 hedged or garbled names come from the fixture's `photos` section and are stored in pantry.name with no flag. 5 real hedges keep
+   their wording and gain the uncertainty flag (the page shows "Vision wrote ..."); 8 garbled names are rewritten (5 stay flagged, 2 plain, 1 merged into cream semi skimmed): 10 markers, 89 rows.
+ - PART PURCHASE DEMONSTRATED (HTTP, scratch): 500 g line, 100 g stocked, sync returns 400 g with remainder=true and new_since_confirm=false.
+ - CHECKS. 9 + 7 mutations each fail a test. Backend 3554 -> 3560 -> 3565 passed, 3 deselected; frontend 727 -> 731; the fixture file has no diff and the baseline hash test passes.
+
+126. THE RATE LIMITER IS A SLIDING WINDOW (2026-12-30; uncommitted)
+ - MEASURED. Mistral's 2 requests/minute is a WINDOW counted per MODEL: two tiny requests a second apart were both accepted (x-ratelimit-remaining-req-minute 1 then 0); ministral-3b and -8b counted
+   separately; mistral-small is refused on this key (limit 0). Groq chat on this key (gpt-oss-20b, qwen3.8-27b): 100 requests/day, 8,000 tokens/minute, ~0.3 s a call.
+ - CHANGE. The limiter spaced calls 30 s apart, so a lone text recommendation took 32 s, 28 of them waiting (the page's countdown was real: 11 values, 26 s -> 1 s, observed). RateLimitSpec.window_requests=2
+   (ministral-8b only; Whisper keeps the spacing, its 20 a minute being unverified) makes it "2 in any 60 s" with a 1 s margin. Lone text recommendation 31.9 s and 32.2 s -> 3.0 s, timed through the real
+   page. A second request 20 s later waited ~31 s and the countdown (28 s -> 2 s) matched; 0 provider retries or 429s live; a property test (8 seeds x 40 requests) never exceeds 2 sends in any 60 s. The
+   wait text no longer says "one every 30s"; /health reports requests_per_minute and the demo banner says the first request is quick and the next may wait up to a minute.
+ - NOT BUILT, LOGGED in SCOPE_AND_TRADEOFFS: extraction on ministral-3b (needs an extraction eval on a smaller model); extraction on Groq (~50 recommendations a day, a second provider sees the text); ONE CALL
+   FOR EXTRACTION AND REASONING IS IMPOSSIBLE (it would apply the dietary filter after the choice); skipping reasoning for one candidate is a product decision, not a latency fix.
+ - CHECKS. 7 mutations each fail a test. Backend 3565 -> 3577 passed, 3 deselected; frontend 731; ruff, mypy clean. Eval run and baseline re-record still owed (the extraction prompt moved).
 
 ---------------------------------------------------------------------
 5. WHAT THE RECORDED EVALUATION SCORES DESCRIBE

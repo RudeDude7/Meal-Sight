@@ -129,6 +129,41 @@ describe('PantryItemRow', () => {
     )
   })
 
+  it('fills in "Left now" as containers x size, says it is the total and in which unit, and sends nothing for it', async () => {
+    const onEdit = vi.fn(async (_item: PantryItem, _changes: PantryEditChanges) => undefined)
+    const chicken: PantryItem = { ...ITEM, name: 'chicken', quantity: 2, unit: 'pieces' }
+    const el = mount(row(chicken, { onEdit }))
+    act(() => button(el, 'Edit').click())
+    type(el, 'Amount for chicken', '250')
+
+    const left = el.querySelector('[aria-label="Amount left for chicken"]') as HTMLInputElement
+    expect(left.value).toBe('500') // 2 x 250 g, never asked for
+    expect(el.textContent).toContain('Left now, in total (g)')
+    expect(el.textContent).toContain('All 2 together, not each.')
+    expect(el.textContent).toContain('Filled in as 2 × 250 g')
+    await act(async () => button(el, 'Save').click())
+    expect(onEdit).toHaveBeenCalledTimes(1)
+    const sent = onEdit.mock.calls[0]?.[1] as PantryEditChanges
+    expect(sent.package_amount).toBe(250)
+    expect(sent).not.toHaveProperty('remaining_amount') // the server defaults it to the full total
+  })
+
+  it('follows the size and the unit until the person types a left amount, then stops following', () => {
+    const chicken: PantryItem = { ...ITEM, name: 'chicken', quantity: 2, unit: 'pieces' }
+    const el = mount(row(chicken))
+    act(() => button(el, 'Edit').click())
+    type(el, 'Amount for chicken', '250')
+    type(el, 'Amount unit for chicken', 'ml')
+    const left = (): string =>
+      (el.querySelector('[aria-label="Amount left for chicken"]') as HTMLInputElement).value
+    expect(left()).toBe('500')
+    expect(el.textContent).toContain('Left now, in total (ml)')
+
+    type(el, 'Amount left for chicken', '300')
+    type(el, 'Amount for chicken', '400')
+    expect(left()).toBe('300')
+  })
+
   it('says "quantity unknown" for a row vision could not count, instead of a blank', () => {
     const el = mount(row({ ...ITEM, quantity: null, unit: null }))
     expect(el.textContent).toContain('quantity unknown')

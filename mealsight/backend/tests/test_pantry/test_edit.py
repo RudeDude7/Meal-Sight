@@ -237,3 +237,70 @@ def test_the_frontend_category_list_matches_the_backends() -> None:
     # and every category the rules can produce is one a user may pick
     for name in ("pork", "cumin", "water", "milk", "rice", "ketchup", "apple", "carrot"):
         assert resolve_category(name, {}) in PANTRY_CATEGORIES
+
+
+# ---- the amount fields disagreeing: said in the user's terms ----------------------------------------------
+
+
+async def _chicken(pantry_db: Database) -> int:
+    await pantry_db.execute(
+        "INSERT INTO pantry (name, quantity, unit, category) VALUES ('chicken', 2, 'pieces', 'protein')"
+    )
+    row = await pantry_db.fetch_one("SELECT id FROM pantry WHERE name = 'chicken'")
+    assert row is not None
+    return int(row["id"])
+
+
+async def test_a_left_amount_that_does_not_fit_the_containers_says_what_was_entered_and_what_it_implies(
+    pantry_db: Database,
+) -> None:
+    item_id = await _chicken(pantry_db)
+
+    with pytest.raises(PantryEditError) as caught:
+        await edit_pantry_item(
+            item_id,
+            {"package_amount": 250.0, "package_unit": "g", "remaining_amount": 1.0},
+            pantry_db=pantry_db,
+            synonym_map={},
+        )
+
+    message = caught.value.message
+    assert caught.value.parameter == "remaining_amount"
+    assert "You entered 2 containers of 250 g (holding 500 g in all) and 1 g left in total" in message
+    assert "which fills 1 container at most, not 2" in message
+    assert "more than 250 g and at most 500 g" in message  # what WOULD be valid for two containers
+    assert "fits in" not in message and "agree" not in message  # not the constraint's phrasing
+
+
+async def test_more_left_than_the_containers_hold_says_left_is_the_total(pantry_db: Database) -> None:
+    item_id = await _chicken(pantry_db)
+
+    with pytest.raises(PantryEditError) as caught:
+        await edit_pantry_item(
+            item_id,
+            {"package_amount": 250.0, "package_unit": "g", "remaining_amount": 900.0},
+            pantry_db=pantry_db,
+            synonym_map={},
+        )
+
+    assert "cannot have more left than they hold" in caught.value.message
+    assert '"Left" is the total across all containers: at most 500 g' in caught.value.message
+
+
+async def test_giving_the_count_and_the_size_alone_defaults_what_is_left_to_the_total(
+    pantry_db: Database,
+) -> None:
+    item_id = await _chicken(pantry_db)
+
+    await edit_pantry_item(
+        item_id, {"package_amount": 250.0, "package_unit": "g"}, pantry_db=pantry_db, synonym_map={}
+    )
+
+    row = await pantry_db.fetch_one(
+        "SELECT quantity, package_amount, remaining_amount FROM pantry WHERE id = ?", (item_id,)
+    )
+    assert row is not None and (row["quantity"], row["package_amount"], row["remaining_amount"]) == (
+        2.0,
+        250.0,
+        500.0,
+    )

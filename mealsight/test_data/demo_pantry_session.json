@@ -1,0 +1,37 @@
+{
+  "_about": "Applied only by a TEST SESSION reset (scripts/prepare_test_session.py), never by the evaluation reset or the deployed demo. It gives the pantry things worth looking at without doing anything a tester should do themselves: no grocery list, no stocked or part-bought line, no plan. Dates are days from the moment of the reset.",
+  "printed_expiry_days": {
+    "milk": 2,
+    "yogurt": 1,
+    "lettuce": 3,
+    "strawberry": -1,
+    "cream semi skimmed": 9,
+    "tomato": 6,
+    "heavy cream": 14
+  },
+  "added_days_ago": {
+    "chicken": 1,
+    "banana": 4,
+    "mushroom": 3,
+    "blueberry": 6,
+    "avocado": 2
+  },
+  "last_seen_days_ago": {
+    "rice": 20,
+    "lentil": 21
+  },
+  "unknown_quantity": [
+    "sweetcorn",
+    "sugar granulated"
+  ],
+  "mixed_sizes": {
+    "brown sugar": {
+      "unit": "g",
+      "sizes": [
+        500,
+        1000
+      ],
+      "remaining": 900
+    }
+  }
+}

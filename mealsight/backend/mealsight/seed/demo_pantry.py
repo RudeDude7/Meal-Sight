@@ -23,6 +23,7 @@ from __future__ import annotations
 
 import json
 import time
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any, Literal
 
@@ -61,13 +62,15 @@ def merged_fixture_items(fixture: dict[str, Any], synonyms: dict[str, str]) -> d
 
 
 AMOUNTS_NAME = "demo_pantry_amounts.json"
+SESSION_NAME = "demo_pantry_session.json"
 
 
 async def _apply_amounts(pantry_db: Database, amounts_path: Path, synonyms: dict[str, str]) -> int:
     """Gives the listed items a real container amount (see demo_pantry_amounts.json). Returns how many.
 
-    Every listed item must be a single container already in the pantry (quantity 1), so the row's quantity,
-    which the evaluation baseline hashes, stays what the fixture says: quantity = ceil(remaining / size) = 1.
+    The row's container count, which the evaluation baseline hashes, stays what the fixture says: a listed
+    item must already be in the pantry with a count, `remaining` can be up to size x that count, and a line
+    whose amounts the container rule would turn into a different count is skipped.
     """
     if not amounts_path.exists():
         return 0
@@ -76,7 +79,7 @@ async def _apply_amounts(pantry_db: Database, amounts_path: Path, synonyms: dict
         canonical = resolve_canonical(normalize_ingredient(name), synonyms)
         size, remaining = float(spec["size"]), float(spec["remaining"])
         row = await pantry_db.fetch_one("SELECT id, quantity FROM pantry WHERE name = ?", (canonical,))
-        if row is None or row["quantity"] != 1 or not 0 < remaining <= size:
+        if row is None or not row["quantity"] or not 0 < remaining <= size * row["quantity"]:
             logger.warning("demo_amount_skipped", name=name)
             continue
         # The one rule decides what the row holds (the count follows from what is left); a fixture line it
@@ -111,17 +114,103 @@ async def _apply_amounts(pantry_db: Database, amounts_path: Path, synonyms: dict
     return count
 
 
+async def apply_session_extras(
+    pantry_db: Database, session_path: Path, synonyms: dict[str, str], now: datetime | None = None
+) -> dict[str, int]:
+    """What a TEST SESSION adds on top of the sized demo pantry: rows with different freshness (a printed date
+    a day or two away, one already past, some that only age), one not seen for weeks, rows whose quantity is
+    deliberately unknown, and one row built from containers of two sizes. It does NOT do anything a tester is
+    there to do: no grocery list, no stocked or part-bought line, no plan. Every amount goes through the
+    container rule and every printed date through the same edit the Pantry page uses. Returns what it did.
+    A name that is not in the pantry is skipped, loudly."""
+    from mealsight.pantry.amounts import settle_amounts
+    from mealsight.pantry.edit import edit_pantry_item
+
+    # The tester's own clock, not UTC: a printed date "tomorrow" is tomorrow where the page is read (the
+    # page counts days in the browser's zone), and a UTC "today" is not yet today for someone behind it.
+    now = now or datetime.now().astimezone()
+    spec = json.loads(session_path.read_text())
+    done = {"printed_dates": 0, "aged": 0, "unseen": 0, "unknown": 0, "mixed_sizes": 0}
+
+    async def row_id(name: str) -> int | None:
+        canonical = resolve_canonical(normalize_ingredient(name), synonyms)
+        row = await pantry_db.fetch_one("SELECT id FROM pantry WHERE name = ?", (canonical,))
+        if row is None:
+            logger.warning("session_row_missing", name=name)
+            return None
+        return int(row["id"])
+
+    for name, days in spec.get("printed_expiry_days", {}).items():
+        if (item_id := await row_id(name)) is not None:
+            due = (now + timedelta(days=int(days))).date().isoformat()
+            await edit_pantry_item(
+                item_id, {"expiry_date": due}, pantry_db=pantry_db, synonym_map=synonyms, today=now.date()
+            )
+            done["printed_dates"] += 1
+    stamp = "%Y-%m-%d %H:%M:%S"
+    for name, days in spec.get("added_days_ago", {}).items():
+        if (item_id := await row_id(name)) is not None:
+            when = (now - timedelta(days=int(days))).astimezone(UTC).strftime(stamp)
+            await pantry_db.execute(
+                "UPDATE pantry SET added_date = ?, last_seen_date = ? WHERE id = ?", (when, when, item_id)
+            )
+            done["aged"] += 1
+    for name, days in spec.get("last_seen_days_ago", {}).items():
+        if (item_id := await row_id(name)) is not None:
+            await pantry_db.execute(
+                "UPDATE pantry SET last_seen_date = ? WHERE id = ?",
+                ((now - timedelta(days=int(days))).astimezone(UTC).strftime(stamp), item_id),
+            )
+            done["unseen"] += 1
+    for name in spec.get("unknown_quantity", []):
+        if (item_id := await row_id(name)) is not None:
+            await pantry_db.execute(
+                "UPDATE pantry SET quantity = NULL, package_amount = NULL, package_unit = NULL, "
+                "remaining_amount = NULL, sizes_differ = NULL WHERE id = ?",
+                (item_id,),
+            )
+            done["unknown"] += 1
+    for name, mixed in spec.get("mixed_sizes", {}).items():
+        if (item_id := await row_id(name)) is not None:
+            sizes = [float(s) for s in mixed["sizes"]]
+            average = sum(sizes) / len(sizes)  # what the row stores when two sizes are added to it
+            settled = settle_amounts(
+                quantity=None,
+                package_amount=average,
+                package_unit=mixed["unit"],
+                remaining_amount=float(mixed["remaining"]),
+                sizes_differ=True,
+            )
+            await pantry_db.execute(
+                "UPDATE pantry SET quantity = ?, package_amount = ?, package_unit = ?, remaining_amount = ?, "
+                "sizes_differ = ? WHERE id = ?",
+                (
+                    settled.quantity,
+                    settled.package_amount,
+                    settled.package_unit,
+                    settled.remaining_amount,
+                    settled.sizes_differ,
+                    item_id,
+                ),
+            )
+            done["mixed_sizes"] += 1
+    return done
+
+
 async def load_demo_pantry(
     pantry_db: Database | None = None,
     recipe_db: Database | None = None,
     fixture_path: Path | None = None,
     with_amounts: bool = True,
+    session: bool = False,
 ) -> int:
     """Replaces the pantry table with the fixture, stamped now. Returns the number of rows added.
 
     with_amounts also gives a few items a real container amount, from demo_pantry_amounts.json beside the
     fixture (nothing happens when that file is absent). The evaluation reset turns it off, so a scored run
-    sees the pantry its baseline was measured on.
+    sees the pantry its baseline was measured on. session=True is a TEST SESSION: the sized pantry plus
+    apply_session_extras (varied freshness, an unknown quantity, mixed container sizes); it implies
+    with_amounts and is only for scripts/prepare_test_session.py.
     """
     pantry_db = pantry_db or get_pantry_db()
     recipe_db = recipe_db or get_recipe_db()
@@ -137,9 +226,13 @@ async def load_demo_pantry(
     await pantry_db.execute("DELETE FROM sqlite_sequence WHERE name = 'pantry'")
     await pantry_db.execute("PRAGMA wal_checkpoint(TRUNCATE)")
     result = await update_pantry(list(merged.values()), pantry_db=pantry_db, synonym_map=synonyms)
-    if with_amounts:
+    if with_amounts or session:
         amounts = (fixture_path or settings.demo_pantry_fixture_path).with_name(AMOUNTS_NAME)
         await _apply_amounts(pantry_db, amounts, synonyms)
+    if session:
+        extras = (fixture_path or settings.demo_pantry_fixture_path).with_name(SESSION_NAME)
+        if extras.exists():
+            await apply_session_extras(pantry_db, extras, synonyms)
     await pantry_db.execute("PRAGMA wal_checkpoint(TRUNCATE)")
     await _require_rule(pantry_db)
     return result.added_count

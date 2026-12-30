@@ -1,12 +1,230 @@
 {
-  "_about": "Real container amounts for a few demo pantry items, so the fullness bar is visible on a fresh start. Kept apart from demo_pantry.json on purpose: that file's hash is recorded in the evaluation baseline, and every item here is ONE container, so the pantry's names, quantities and shelf lives (what the baseline hashes) are unchanged. size is one container in g or ml; remaining is what is left in it.",
+  "_about": "Real container amounts for the 45 pantry rows a recipe line can come off (the ones the Pantry page's \"Set sizes\" strip lists), so cooking deducts and the fullness bars show. Kept apart from demo_pantry.json on purpose: that file's hash is recorded in the evaluation baseline, and the evaluation reset loads without this file, so the scored pantry is unchanged. size is ONE container in g or ml; remaining is what is left across all containers (up to size x the fixture's count: chickpeas and kidney beans are two cans). Every row's container count stays what the fixture says.",
   "items": {
-    "olive oil": {"size": 750, "unit": "ml", "remaining": 750},
-    "soy sauce": {"size": 500, "unit": "ml", "remaining": 410},
-    "sugar": {"size": 1000, "unit": "g", "remaining": 650},
-    "all purpose flour": {"size": 2000, "unit": "g", "remaining": 1000},
-    "honey": {"size": 340, "unit": "g", "remaining": 120},
-    "ground cumin": {"size": 42, "unit": "g", "remaining": 6},
-    "vanilla extract": {"size": 59, "unit": "ml", "remaining": 9}
+    "butter": {
+      "size": 250,
+      "unit": "g",
+      "remaining": 180
+    },
+    "garlic": {
+      "size": 50,
+      "unit": "g",
+      "remaining": 50
+    },
+    "olive oil": {
+      "size": 750,
+      "unit": "ml",
+      "remaining": 750
+    },
+    "sugar": {
+      "size": 1000,
+      "unit": "g",
+      "remaining": 650
+    },
+    "all purpose flour": {
+      "size": 2000,
+      "unit": "g",
+      "remaining": 1000
+    },
+    "milk": {
+      "size": 1000,
+      "unit": "ml",
+      "remaining": 700
+    },
+    "salt": {
+      "size": 500,
+      "unit": "g",
+      "remaining": 400
+    },
+    "soy sauce": {
+      "size": 500,
+      "unit": "ml",
+      "remaining": 410
+    },
+    "chicken stock": {
+      "size": 1000,
+      "unit": "ml",
+      "remaining": 1000
+    },
+    "tomato puree": {
+      "size": 200,
+      "unit": "g",
+      "remaining": 200
+    },
+    "vegetable oil": {
+      "size": 1000,
+      "unit": "ml",
+      "remaining": 800
+    },
+    "cumin": {
+      "size": 42,
+      "unit": "g",
+      "remaining": 6
+    },
+    "paprika": {
+      "size": 45,
+      "unit": "g",
+      "remaining": 40
+    },
+    "green onion": {
+      "size": 100,
+      "unit": "g",
+      "remaining": 100
+    },
+    "baking powder": {
+      "size": 110,
+      "unit": "g",
+      "remaining": 90
+    },
+    "cinnamon": {
+      "size": 45,
+      "unit": "g",
+      "remaining": 35
+    },
+    "ginger": {
+      "size": 40,
+      "unit": "g",
+      "remaining": 30
+    },
+    "celery": {
+      "size": 400,
+      "unit": "g",
+      "remaining": 400
+    },
+    "vanilla extract": {
+      "size": 59,
+      "unit": "ml",
+      "remaining": 9
+    },
+    "beef stock": {
+      "size": 1000,
+      "unit": "ml",
+      "remaining": 1000
+    },
+    "vegetable stock": {
+      "size": 1000,
+      "unit": "ml",
+      "remaining": 1000
+    },
+    "allspice": {
+      "size": 35,
+      "unit": "g",
+      "remaining": 30
+    },
+    "black pepper": {
+      "size": 50,
+      "unit": "g",
+      "remaining": 45
+    },
+    "honey": {
+      "size": 340,
+      "unit": "g",
+      "remaining": 120
+    },
+    "thyme": {
+      "size": 30,
+      "unit": "ml",
+      "remaining": 25
+    },
+    "cabbage": {
+      "size": 900,
+      "unit": "g",
+      "remaining": 900
+    },
+    "chili powder": {
+      "size": 50,
+      "unit": "g",
+      "remaining": 45
+    },
+    "heavy cream": {
+      "size": 250,
+      "unit": "ml",
+      "remaining": 250
+    },
+    "oregano": {
+      "size": 20,
+      "unit": "g",
+      "remaining": 18
+    },
+    "rice": {
+      "size": 1000,
+      "unit": "g",
+      "remaining": 1000
+    },
+    "garlic powder": {
+      "size": 60,
+      "unit": "g",
+      "remaining": 55
+    },
+    "turmeric": {
+      "size": 40,
+      "unit": "g",
+      "remaining": 35
+    },
+    "basil": {
+      "size": 15,
+      "unit": "g",
+      "remaining": 12
+    },
+    "chickpea": {
+      "size": 400,
+      "unit": "g",
+      "remaining": 800
+    },
+    "mustard": {
+      "size": 200,
+      "unit": "g",
+      "remaining": 150
+    },
+    "nutmeg": {
+      "size": 30,
+      "unit": "g",
+      "remaining": 28
+    },
+    "baking soda": {
+      "size": 200,
+      "unit": "g",
+      "remaining": 180
+    },
+    "kidney bean": {
+      "size": 400,
+      "unit": "g",
+      "remaining": 800
+    },
+    "lentil": {
+      "size": 500,
+      "unit": "g",
+      "remaining": 500
+    },
+    "spaghetti": {
+      "size": 500,
+      "unit": "g",
+      "remaining": 500
+    },
+    "cheese": {
+      "size": 200,
+      "unit": "g",
+      "remaining": 200
+    },
+    "white wine vinegar": {
+      "size": 500,
+      "unit": "ml",
+      "remaining": 450
+    },
+    "yogurt": {
+      "size": 500,
+      "unit": "g",
+      "remaining": 500
+    },
+    "bay leaf": {
+      "size": 8,
+      "unit": "ml",
+      "remaining": 8
+    },
+    "brown sugar": {
+      "size": 500,
+      "unit": "g",
+      "remaining": 500
+    }
   }
 }

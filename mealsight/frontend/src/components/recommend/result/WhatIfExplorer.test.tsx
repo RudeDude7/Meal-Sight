@@ -24,7 +24,7 @@ const CONTEXT: ExploreContext = {
 }
 
 const base: ExploreResult = {
-  pool_size: 20,
+  pool_size: 19,
   considered: 18,
   excluded: [{ name: 'Chicken Soup', reason: 'not vegetarian' }],
   ticked: [],
@@ -163,9 +163,43 @@ describe('WhatIfExplorer', () => {
   it('always says the search is a filtered shortlist, not the whole corpus, and what was left out', async () => {
     const el = await mount()
     const scope = el.querySelector('[data-testid="explore-scope"]')?.textContent ?? ''
-    expect(scope).toMatch(/18 recipes shortlisted/)
+    expect(scope).toMatch(/Searches the 19 recipes shortlisted/)
     expect(scope).toMatch(/not every recipe/)
-    expect(scope).toMatch(/1 shortlisted recipe was left out because it breaks your diet/)
+    expect(scope).toMatch(/1 of the shortlist was left out: Chicken Soup not vegetarian\./)
+  })
+
+  it('counts the shortlist, not what is left of it, and says why when nothing is left (a disliked ingredient)', async () => {
+    exploreWhatIf.mockResolvedValue({
+      ...base,
+      pool_size: 1,
+      considered: 0,
+      excluded: [{ name: 'Chickpea Fajitas', reason: 'contains cilantro, which you dislike' }],
+      ingredients: [],
+    })
+    const el = await mount()
+    const scope = el.querySelector('[data-testid="explore-scope"]')?.textContent ?? ''
+    expect(scope).toMatch(/Searches the 1 recipe shortlisted/)
+    expect(scope).not.toMatch(/Searches the 0/)
+    expect(scope).toMatch(/Chickpea Fajitas contains cilantro, which you dislike/)
+    expect(scope).not.toMatch(/breaks your diet or avoid list/)
+    expect(el.textContent).toMatch(/Every recipe on the shortlist was left out/)
+    expect(el.textContent).not.toMatch(/Nothing missing across the shortlist/)
+  })
+
+  it('says a disliked recipe was kept when everything left on the shortlist contains it', async () => {
+    exploreWhatIf.mockResolvedValue({
+      ...base,
+      pool_size: 1,
+      considered: 1,
+      excluded: [],
+      kept_despite_dislike: [
+        { name: 'Chickpea Fajitas', reason: 'contains cilantro, which you dislike' },
+      ],
+    })
+    const el = await mount()
+    expect(el.querySelector('[data-testid="explore-scope"]')?.textContent).toMatch(
+      /Kept although Chickpea Fajitas contains something you dislike: nothing else on the shortlist is free of it/,
+    )
   })
 
   it('shows the transition: one tick opens nothing, two open the recipe', async () => {

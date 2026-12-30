@@ -20,19 +20,23 @@ angles, so they are collapsed to a single entry (largest quantity) rather
 than summed. Every row gets added_date = now, so days_remaining equals the
 shelf-life estimate and no item starts out expiring or expired.
 
-The pantry is loaded WITHOUT the demo container amounts (test_data/demo_pantry_amounts.json) that the
-app's own startup adds for the fullness bars, so a scored run sees exactly the pantry its baseline was
-measured on.
+By default the pantry is loaded WITHOUT the demo container amounts (test_data/demo_pantry_amounts.json) that
+the app's own startup adds for the fullness bars, so a scored run sees exactly the pantry its baseline was
+measured on. With --session it is loaded the way a TEST SESSION wants it (scripts/prepare_test_session.py
+passes this): the 45 rows a recipe can draw from carry container sizes, and apply_session_extras adds
+varied freshness, an unknown quantity and a row built from two container sizes. Nothing else is touched.
 
 Only the pantry table is touched; grocery_lists, consumption_log, waste_log
 and user_intelligence.db are left as they are.
 
 Run from the backend directory:
-    PYTHONPATH=. .venv/bin/python ../scripts/reset_demo_pantry.py
+    PYTHONPATH=. .venv/bin/python ../scripts/reset_demo_pantry.py             # the evaluation state
+    PYTHONPATH=. .venv/bin/python ../scripts/reset_demo_pantry.py --session   # the test-session state
 """
 
 from __future__ import annotations
 
+import argparse
 import asyncio
 import sqlite3
 import subprocess
@@ -88,7 +92,7 @@ def _live_processes() -> list[str]:
     return found
 
 
-async def _reset() -> int:
+async def _reset(session: bool = False) -> int:
     from mealsight.config.settings import settings
     from mealsight.db import close_all
     from mealsight.seed.demo_pantry import load_demo_pantry
@@ -111,13 +115,20 @@ async def _reset() -> int:
             return 1
         print(f"Backed up to {backup}")
 
-    added = await load_demo_pantry(fixture_path=FIXTURE, with_amounts=False)
-    print(f"Pantry reset: {added} rows (fixture: {FIXTURE.name}).")
+    added = await load_demo_pantry(fixture_path=FIXTURE, with_amounts=False, session=session)
+    print(f"Pantry reset: {added} rows (fixture: {FIXTURE.name}{', test-session state' if session else ''}).")
     await close_all()  # every singleton, including the user database that schema init opened
     return 0
 
 
 if __name__ == "__main__":
-    code = asyncio.run(_reset())
+    parser = argparse.ArgumentParser(description="Resets the pantry table to the demo state.")
+    parser.add_argument(
+        "--session",
+        action="store_true",
+        help="the test-session state: container sizes on the rows that matter, varied freshness, an unknown "
+        "quantity and mixed container sizes (the default is the evaluation state)",
+    )
+    code = asyncio.run(_reset(parser.parse_args().session))
     sys.stdout.flush()
     sys.exit(code)

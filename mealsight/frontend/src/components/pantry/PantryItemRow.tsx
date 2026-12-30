@@ -132,6 +132,8 @@ export function PantryItemRow({
   const [amountDraft, setAmountDraft] = useState<AmountDraft>(() => amountDraftFrom(item))
   const [leftDraft, setLeftDraft] = useState(() => leftDraftFrom(item))
   const [sizeTouched, setSizeTouched] = useState(false)
+  // True once the person has typed in "Left now": until then it follows containers x size.
+  const [leftTouched, setLeftTouched] = useState(false)
   // Which of g and ml the recipes can be drawn from this row in, asked once a size is being typed.
   const [fit, setFit] = useState<SizeUnitFit | null>(null)
   const sizing = editing && amountDraft.size.trim() !== ''
@@ -169,6 +171,21 @@ export function PantryItemRow({
   const busy = saving || removing || wasting
   const quantityText = formatQuantity(item)
   const fullness = fullnessView(item)
+  // "Left now" is the TOTAL across every container, in the unit chosen for the size. When the row is not tracked
+  // yet and it has not been typed in, it shows what containers x size comes to, so it is never asked for.
+  const containersNow = quantityDraft.trim() === '' ? 1 : Number(quantityDraft)
+  const sizeNow = Number(amountDraft.size)
+  const defaultLeft =
+    Number.isFinite(containersNow) && containersNow > 0 && Number.isFinite(sizeNow) && sizeNow > 0
+      ? String(Number((containersNow * sizeNow).toFixed(2)))
+      : ''
+  const leftShown = leftTouched || item.package_amount != null ? leftDraft : defaultLeft
+  const leftHint =
+    containersNow > 1
+      ? `All ${containersNow} together, not each. ${leftTouched || item.package_amount != null ? '' : `Filled in as ${containersNow} × ${amountDraft.size} ${amountDraft.unit}; change it if some is used.`}`.trim()
+      : leftTouched || item.package_amount != null
+        ? 'What is left of it.'
+        : 'Filled in as the full amount; change it if some is used.'
 
   function startEditing(): void {
     setNameDraft(label)
@@ -179,6 +196,7 @@ export function PantryItemRow({
     setAmountDraft(amountDraftFrom(item))
     setLeftDraft(leftDraftFrom(item))
     setSizeTouched(false)
+    setLeftTouched(false)
     setEditError(null)
     setEditing(true)
   }
@@ -208,7 +226,9 @@ export function PantryItemRow({
       setEditError(amountProblem)
       return
     }
-    const left = leftDraft.trim() === '' ? null : Number(leftDraft)
+    // An untouched "Left now" on a row that is not tracked yet is just the default (all of it): nothing to send.
+    const leftText = leftTouched || item.package_amount != null ? leftDraft : ''
+    const left = leftText.trim() === '' ? null : Number(leftText)
     if (left !== null && (Number.isNaN(left) || left <= 0)) {
       setEditError('What is left must be more than 0. Remove the item if it is all gone.')
       return
@@ -372,18 +392,23 @@ export function PantryItemRow({
             />
             {amountDraft.size.trim() !== '' && (
               <label className="flex flex-col gap-1">
-                <span className="text-label text-ink-600">Left now</span>
+                <span className="text-label text-ink-600">
+                  {`Left now, in total (${amountDraft.unit})`}
+                </span>
                 <input
                   type="number"
                   min={0}
                   step="any"
-                  value={leftDraft}
-                  onChange={(event) => setLeftDraft(event.target.value)}
-                  placeholder="all of it"
+                  value={leftShown}
+                  onChange={(event) => {
+                    setLeftTouched(true)
+                    setLeftDraft(event.target.value)
+                  }}
                   disabled={saving}
                   className={`${fieldClass} w-28 font-mono`}
                   aria-label={`Amount left for ${label}`}
                 />
+                <span className="text-label text-steel-400">{leftHint}</span>
               </label>
             )}
           </div>

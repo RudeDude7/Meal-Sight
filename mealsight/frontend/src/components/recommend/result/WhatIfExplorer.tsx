@@ -141,12 +141,15 @@ export function WhatIfExplorer({ explore, snapshotNote = null }: WhatIfExplorerP
         Ticking is only a what-if. Nothing is added unless you press the button below.
       </p>
       <p className="text-label text-ink-600" data-testid="explore-scope">
-        Searches the {result.considered} recipes shortlisted for your request, not every recipe; one
-        outside it might still work.
+        {`Searches the ${result.pool_size} ${result.pool_size === 1 ? 'recipe' : 'recipes'} shortlisted for your request, not every recipe; one outside it might still work.`}
         {result.excluded.length > 0 &&
-          ` ${result.excluded.length} shortlisted ${result.excluded.length === 1 ? 'recipe was' : 'recipes were'} left out because ${
-            result.excluded.length === 1 ? 'it breaks' : 'they break'
-          } your diet or avoid list.`}
+          ` ${result.excluded.length} of the shortlist ${result.excluded.length === 1 ? 'was' : 'were'} left out: ${result.excluded
+            .map((e) => `${e.name} ${e.reason}`)
+            .join('; ')}.`}
+        {(result.kept_despite_dislike ?? []).length > 0 &&
+          ` Kept although ${listNames((result.kept_despite_dislike ?? []).map((e) => e.name))} ${
+            (result.kept_despite_dislike ?? []).length === 1 ? 'contains' : 'contain'
+          } something you dislike: nothing else on the shortlist is free of it.`}
         {result.unenforced_restrictions.length > 0 &&
           ` Not checked, because the system cannot verify it: ${listNames(result.unenforced_restrictions)}.`}
       </p>
@@ -221,7 +224,11 @@ export function WhatIfExplorer({ explore, snapshotNote = null }: WhatIfExplorerP
           </Button>
         )}
         {result.ingredients.length === 0 && tickedAccepted.length === 0 && (
-          <p className="text-label text-steel-400">Nothing missing across the shortlist.</p>
+          <p className="text-label text-steel-400">
+            {result.considered === 0
+              ? 'Every recipe on the shortlist was left out (see above), so there is nothing to search.'
+              : 'Nothing missing across the shortlist.'}
+          </p>
         )}
       </Well>
 

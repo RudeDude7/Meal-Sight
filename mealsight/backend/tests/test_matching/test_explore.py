@@ -295,3 +295,48 @@ def test_the_context_builder_carries_the_pantry_rows_and_servings() -> None:
     assert context is not None
     assert context["servings"] == 3
     assert context["pantry_rows"][0]["name"] == "egg"
+
+
+# ---- a dislike is weaker than an avoid-list entry ---------------------------------------------------------
+
+
+async def test_the_only_shortlisted_recipe_is_kept_when_it_contains_a_dislike(db: Database) -> None:
+    """The recommendation keeps a disliked recipe rather than recommending nothing; the explorer must not
+    empty its own search of the one recipe the result is showing (it once said "Searches the 0 recipes")."""
+    await seed(db)
+
+    result = await explore(db, context(recipe_ids=["cookies"], disliked_terms=["egg"]), [])
+
+    assert (result.pool_size, result.considered) == (1, 1)
+    assert result.excluded == []
+    assert [(r.name, r.reason) for r in result.kept_despite_dislike] == [
+        ("Peanut Butter Cookies", "contains egg, which you dislike")
+    ]
+    assert [i.name for i in result.ingredients] == ["egg", "sugar"]  # and its missing ingredients are offered
+
+
+async def test_a_disliked_recipe_is_left_out_while_another_on_the_shortlist_is_free_of_it(
+    db: Database,
+) -> None:
+    await seed(db)
+
+    result = await explore(db, context(recipe_ids=["cookies", "omelette"], disliked_terms=["sugar"]), [])
+
+    assert (result.pool_size, result.considered) == (2, 1)
+    assert [(e.name, e.reason) for e in result.excluded] == [
+        ("Peanut Butter Cookies", "contains sugar, which you dislike")
+    ]
+    assert result.kept_despite_dislike == []
+
+
+async def test_an_avoid_list_entry_stays_a_hard_exclusion_even_when_it_empties_the_shortlist(
+    db: Database,
+) -> None:
+    await seed(db)
+
+    result = await explore(db, context(recipe_ids=["cookies"], avoid_terms=["egg"]), [])
+
+    assert (result.pool_size, result.considered) == (1, 0)
+    assert [e.name for e in result.excluded] == [
+        "Peanut Butter Cookies"
+    ] and result.kept_despite_dislike == []

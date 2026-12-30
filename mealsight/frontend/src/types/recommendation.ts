@@ -244,10 +244,12 @@ export interface ExploreRecipe {
 }
 
 export interface ExploreResult {
-  /** Recipes in the shortlist, and how many were still considered after the diet and avoid-list checks. */
+  /** Recipes in the shortlist (pool_size), and how many are still searched after the diet, avoid-list and dislike checks (considered). */
   pool_size: number
   considered: number
   excluded: { name: string; reason: string }[]
+  /** Shortlisted recipes with something disliked that were kept because every recipe left contains it. */
+  kept_despite_dislike?: { name: string; reason: string }[]
   ticked: string[]
   dropped_ticks: { name: string; reason: string }[]
   unenforced_restrictions: string[]

@@ -9,8 +9,18 @@ Order of work (see main()):
               until none remain. The databases run in WAL mode, and touching them while a writer holds them
               has corrupted demo data before.
   2. BACKUP   Copy every database (and its -wal/-shm files) to scripts/_test_backups/<utc-timestamp>/ and
-              verify each copy by SHA-256. Aborts if any copy differs. Prints the restore command.
-  3. MODE     --reset (default) runs scripts/reset_demo_pantry.py as it is; --check-only skips it.
+              verify each copy by SHA-256. Aborts if any copy differs. Prints the restore command. Then older
+              backup folders there are removed (--keep-backups N keeps the N newest, default 1: this one)
+              and the space freed is printed.
+  3. MODE     --reset (default) runs scripts/reset_demo_pantry.py --session: the pantry a tester wants (the 45
+              rows a recipe can draw from carry container sizes; printed expiry dates a day or two away, one
+              already past, some unseen for weeks, one unknown quantity, one row of two container sizes) and
+              the data around it cleaned: waste-log rows from earlier TEST runs, eval and throwaway traces in
+              interaction_history (the real UUID-traced ones stay), the active grocery list retired (so
+              nothing is already bought or stocked), kept recommendation and dismissals cleared. It creates
+              NO row named "TEST ..." and does none of the things a tester is there to do. --eval-state
+              loads the evaluation fixture instead (what the baseline hash describes). --check-only skips
+              the reset.
   4. REPORT   Queries the databases directly and prints one PASS/FAIL row per precondition.
   5. TOP-UP   With --top-up only: inserts the minimum rows (names prefixed "TEST ") needed for the FAILING
               preconditions, and says what and why. Never invents recipes.
@@ -22,7 +32,8 @@ Order of work (see main()):
 Exit codes: 0 every hard precondition passes and so does every soft one; 1 the recipe corpus is missing or a
 database is unreachable (or a safety/backup step failed); 2 only soft preconditions failed.
 
-    python scripts/prepare_test_session.py                 # reset to the demo state, then report
+    python scripts/prepare_test_session.py                 # reset to the test-session state, then report
+    python scripts/prepare_test_session.py --eval-state    # reset to the evaluation fixture instead
     python scripts/prepare_test_session.py --check-only    # inspect only
     python scripts/prepare_test_session.py --check-only --top-up
 """
@@ -208,12 +219,13 @@ def backend_python() -> str:
     return str(venv) if venv.exists() else sys.executable
 
 
-def run_reset() -> None:
-    """Runs the existing reset script as it is (its logic is not reimplemented here)."""
+def run_reset(session: bool = True) -> None:
+    """Runs the existing reset script (its logic is not reimplemented here), in the test-session state unless
+    the evaluation state was asked for."""
     env = {**os.environ, "PYTHONPATH": str(BACKEND_DIR)}
-    logger.info("Running %s", RESET_SCRIPT.name)
+    logger.info("Running %s%s", RESET_SCRIPT.name, " --session" if session else "")
     done = subprocess.run(
-        [backend_python(), str(RESET_SCRIPT)],
+        [backend_python(), str(RESET_SCRIPT), *(["--session"] if session else [])],
         cwd=BACKEND_DIR,
         env=env,
         capture_output=True,
@@ -225,6 +237,84 @@ def run_reset() -> None:
             logger.info("reset: %s", line.strip()[:200])
     if done.returncode != 0:
         raise HardFailure(f"{RESET_SCRIPT.name} exited {done.returncode}.")
+
+
+# ---- 3b. the data around the pantry ----------------------------------------------------------------------
+
+UUID_TRACE = re.compile(r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$")
+BACKUP_FOLDER = re.compile(r"^\d{8}T\d{6}Z$")
+
+
+def clean_session_data() -> dict[str, int]:
+    """What a tester must start without, and nothing a tester is there to do.
+
+      * waste_log rows from earlier test runs ("test expired milk", written by --top-up);
+      * interaction_history rows that are not real API sessions. A real request is traced by a UUID; the
+        evaluation writes "eval-dimension..." traces and a few scripts left "timing-AFTER", "disc", "dfy".
+        Real ones stay, so there is a realistic amount of history and none of the exhaust;
+      * the ACTIVE grocery list becomes 'replaced' (the row stays): a list already holding a stocked or
+        part-bought line means those things have already happened. The tester makes one by confirming a plan;
+      * the kept recommendation and the "not now" dismissals.
+    Returns what it removed. Writes only through SQL on the files named by the settings' own variables."""
+    done = {
+        "test_waste_rows": 0,
+        "history_removed": 0,
+        "history_kept": 0,
+        "lists_retired": 0,
+        "kept_cleared": 0,
+    }
+    with sqlite3.connect(db_path("pantry"), timeout=10) as conn:
+        done["test_waste_rows"] = conn.execute(
+            "DELETE FROM waste_log WHERE lower(item_name) LIKE 'test %'"
+        ).rowcount
+        done["lists_retired"] = conn.execute(
+            "UPDATE grocery_lists SET status = 'replaced' WHERE status = 'active'"
+        ).rowcount
+        done["kept_cleared"] = conn.execute("DELETE FROM kept_recommendation").rowcount
+        conn.execute("DELETE FROM grocery_dismissed")
+    with sqlite3.connect(db_path("user_intelligence"), timeout=10) as conn:
+        rows = conn.execute("SELECT id, trace_id FROM interaction_history").fetchall()
+        doomed = [(row_id,) for row_id, trace in rows if not (trace and UUID_TRACE.match(str(trace)))]
+        conn.executemany("DELETE FROM interaction_history WHERE id = ?", doomed)
+        done["history_removed"], done["history_kept"] = len(doomed), len(rows) - len(doomed)
+    return done
+
+
+def prune_backups(keep: int = 1, root: Path | None = None) -> tuple[int, int]:
+    """Removes all but the `keep` newest backup folders (the one just taken is the newest). Only folders named
+    like a backup (<utc-timestamp>) are ever touched. Returns (folders removed, bytes freed)."""
+    root = root or BACKUP_ROOT
+    if not root.is_dir():
+        return 0, 0
+    folders = sorted((p for p in root.iterdir() if p.is_dir() and BACKUP_FOLDER.match(p.name)), reverse=True)
+    removed = freed = 0
+    for folder in folders[max(keep, 1) :]:
+        size = sum(f.stat().st_size for f in folder.rglob("*") if f.is_file())
+        shutil.rmtree(folder)
+        removed, freed = removed + 1, freed + size
+    return removed, freed
+
+
+PLAN_CLEAR_LINE = (
+    "['mealsight.mealplan.v1','mealsight.mealplan.active.v1','mealsight.plans.seen.v1']"
+    ".forEach(k => localStorage.removeItem(k)); location.reload()"
+)
+
+
+def print_plan_guidance() -> None:
+    """The meal plan lives in the browser (localStorage), so no script can seed it, and a plan left over from
+    an earlier session describes a pantry and a grocery list that no longer exist."""
+    lines = [
+        "",
+        "Meal plan (it lives in your browser, not the database):",
+        "  Clear any plan an earlier session left, once, in the browser console on the app's page:",
+        f"    {PLAN_CLEAR_LINE}",
+        "  Then make one: Meal plan > Plan my week (pick days and servings) > Confirm plan. That is two",
+        "  clicks and it creates the grocery list, so it is yours to do: a plan confirmed for you would",
+        "  arrive with that list already created. Nothing here seeds a plan, a stocked line, a part-bought",
+        "  line or a leftover.",
+    ]
+    print("\n".join(lines))
 
 
 # ---- 4. preconditions --------------------------------------------------------------------------------------
@@ -679,9 +769,23 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     mode.add_argument("--reset", action="store_true", help="reset the pantry to the demo state (default)")
     mode.add_argument("--check-only", action="store_true", help="inspect only; do not reset")
     parser.add_argument(
+        "--eval-state",
+        action="store_true",
+        help="reset to the evaluation fixture (no container sizes, no dates): the state the baseline hash "
+        "describes. The default is the test-session state.",
+    )
+    parser.add_argument(
+        "--keep-backups",
+        type=int,
+        default=1,
+        metavar="N",
+        help="after taking this run's backup keep the N newest folders in scripts/_test_backups (default 1)",
+    )
+    parser.add_argument(
         "--top-up",
         action="store_true",
-        help="insert the minimum 'TEST ' rows needed for FAILING preconditions",
+        help="insert the minimum 'TEST ' rows needed for FAILING preconditions (the session state needs "
+        "none; this leaves rows named TEST behind)",
     )
     return parser.parse_args(argv)
 
@@ -689,8 +793,21 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
 def run(args: argparse.Namespace) -> int:
     stop_writers()
     backup_databases()
+    removed, freed = prune_backups(args.keep_backups)
+    kept = max(args.keep_backups, 1)
+    megabytes = freed / 1_000_000
+    print(f"Older backups removed: {removed} folder(s), {megabytes:.1f} MB freed (kept the newest {kept}).")
     if not args.check_only:
-        run_reset()
+        run_reset(session=not args.eval_state)
+        if not args.eval_state:
+            cleaned = clean_session_data()
+            print(
+                "Session data: "
+                f"{cleaned['test_waste_rows']} TEST waste row(s) removed; interaction_history kept "
+                f"{cleaned['history_kept']} real, removed {cleaned['history_removed']} eval/throwaway; "
+                f"{cleaned['lists_retired']} active grocery list(s) retired; "
+                f"{cleaned['kept_cleared']} kept recommendation(s) cleared."
+            )
     state = read_state()
     checks = evaluate(state)
     print_table("Preconditions" + (" (after reset)" if not args.check_only else " (check only)"), checks)
@@ -711,7 +828,15 @@ def run(args: argparse.Namespace) -> int:
     print("\nProviders (python -m eval.preflight):")
     for line in check_providers():
         print(f"  {line}")
-    report_hash()
+    if args.eval_state or args.check_only:
+        report_hash()
+    else:
+        print("\nPantry hash: not compared. The test-session pantry carries sizes and dates the evaluation")
+        print(
+            "fixture does not, so its hash differs from the baseline's on purpose (use --eval-state for it)."
+        )
+    if not args.check_only:
+        print_plan_guidance()
     return finish(checks)
 
 

@@ -161,6 +161,9 @@ class ExploreResult(BaseModel):
     pool_size: int
     considered: int
     excluded: list[ExcludedRecipe]
+    # Shortlisted recipes that contain something disliked but were KEPT, because every recipe left on the
+    # shortlist does (a dislike is weaker than an avoid-list entry).
+    kept_despite_dislike: list[ExcludedRecipe] = []
     ticked: list[str]
     dropped_ticks: list[DroppedTick]
     unenforced_restrictions: list[str]
@@ -223,13 +226,19 @@ def _exclusion_reason(
     avoided = avoid_ingredient_hits(context.avoid_terms, names)
     if avoided:
         return f"contains {', '.join(avoided)}, which you asked to avoid"
-    disliked = avoid_ingredient_hits(context.disliked_terms, names)
-    if disliked:
-        return f"contains {', '.join(disliked)}, which you dislike"
     dish = avoid_dish_hits(context.avoid_dishes, str(row["name"]))
     if dish:
         return f"is a dish you asked to avoid ({', '.join(dish)})"
     return None
+
+
+def _dislike_reason(context: ExploreContext, row: dict[str, object]) -> str | None:
+    """A dislike is weaker than an allergy or an avoid-list entry (the recommendation treats it the same way:
+    match_rank drops a disliked recipe only while something else you can cook remains), so it is judged
+    apart from _exclusion_reason."""
+    names = [str(item["name"]) for item in json.loads(str(row["ingredients"]))]
+    disliked = avoid_ingredient_hits(context.disliked_terms, names)
+    return f"contains {', '.join(disliked)}, which you dislike" if disliked else None
 
 
 def _result_for(prepared: _Prepared, result: MatchResult, before: dict[str, bool]) -> ExploreRecipe:
@@ -274,15 +283,29 @@ async def explore(
         rows = {str(r["id"]): dict(r) for r in fetched}
     prepared: list[_Prepared] = []
     excluded: list[ExcludedRecipe] = []
+    survivors: list[tuple[str, dict[str, object]]] = []
     for recipe_id in ids:
         row = rows.get(recipe_id)
         if row is None:
             continue
-        minutes = row["cook_time_minutes"]
         reason = _exclusion_reason(context, split_tags, split.ingredient, row)
         if reason is not None:
             excluded.append(ExcludedRecipe(name=str(row["name"]), reason=reason))
             continue
+        survivors.append((recipe_id, row))
+    # A dislike removes a recipe only while another one on the shortlist is free of it; if every recipe left
+    # contains something disliked they all stay, and the result says so.
+    disliked_reasons = {rid: _dislike_reason(context, row) for rid, row in survivors}
+    some_free_of_dislikes = any(reason is None for reason in disliked_reasons.values())
+    kept_despite_dislike: list[ExcludedRecipe] = []
+    for recipe_id, row in survivors:
+        minutes = row["cook_time_minutes"]
+        dislike = disliked_reasons[recipe_id]
+        if dislike is not None:
+            if some_free_of_dislikes:
+                excluded.append(ExcludedRecipe(name=str(row["name"]), reason=dislike))
+                continue
+            kept_despite_dislike.append(ExcludedRecipe(name=str(row["name"]), reason=dislike))
         prepared.append(
             _Prepared(
                 recipe_id=recipe_id,
@@ -388,6 +411,7 @@ async def explore(
         pool_size=len(ids),
         considered=len(prepared),
         excluded=excluded,
+        kept_despite_dislike=kept_despite_dislike,
         ticked=accepted,
         dropped_ticks=dropped,
         unenforced_restrictions=split.unenforced,

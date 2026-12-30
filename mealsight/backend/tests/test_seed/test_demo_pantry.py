@@ -138,7 +138,7 @@ async def test_a_demo_reset_produces_rows_that_satisfy_the_container_rule(
     assert len(rows) == _fixture_row_count()
     assert [(r["name"], amounts_problems(r)) for r in rows if amounts_problems(r)] == []
     assert len({r["name"] for r in rows}) == len(rows)
-    assert sum(r["package_amount"] is not None for r in rows) == (7 if with_amounts else 0)
+    assert sum(r["package_amount"] is not None for r in rows) == (45 if with_amounts else 0)
 
 
 async def test_a_demo_amount_that_would_change_the_container_count_is_skipped_not_stored(
@@ -185,3 +185,80 @@ async def test_a_demo_pantry_that_breaks_the_rule_is_reported_with_the_rows_not_
 
     with pytest.raises(RuntimeError, match="thyme"):
         await _require_rule(db)
+
+
+# ---- the TEST SESSION state ----------------------------------------------------------------------------
+
+
+async def _session_rows() -> list[dict[str, object]]:
+    from mealsight.seed.demo_pantry import load_demo_pantry
+
+    await load_demo_pantry(session=True)
+    return [dict(r) for r in await get_pantry_db().fetch_all("SELECT * FROM pantry ORDER BY id")]
+
+
+async def test_a_test_session_pantry_sizes_the_rows_a_recipe_can_draw_from(isolated_data: Path) -> None:
+    import json
+
+    from mealsight.pantry.amounts import amounts_problems
+
+    rows = await _session_rows()
+    wanted = json.loads(settings.demo_pantry_fixture_path.with_name("demo_pantry_amounts.json").read_text())[
+        "items"
+    ]
+
+    tracked = {str(r["name"]) for r in rows if r["package_amount"] is not None}
+    assert len(wanted) == 45 and len(tracked) == 45
+    assert {"butter", "garlic", "olive oil", "sugar", "all purpose flour", "milk"} <= tracked
+    assert [
+        (r["name"], amounts_problems(r)) for r in rows if amounts_problems(r)
+    ] == []  # and the triggers took every row
+    assert len(rows) == _fixture_row_count()
+
+
+async def test_a_test_session_pantry_keeps_the_counts_the_fixture_says(isolated_data: Path) -> None:
+    from mealsight.seed.demo_pantry import load_demo_pantry
+
+    session = {str(r["name"]): r["quantity"] for r in await _session_rows()}
+    await load_demo_pantry(with_amounts=False)
+    plain = {str(r["name"]): r["quantity"] for r in await get_pantry_db().fetch_all("SELECT * FROM pantry")}
+
+    changed = {n for n in plain if plain[n] != session[n]}
+    assert changed == {"brown sugar"}, "only the row built from two container sizes has a count of its own"
+
+
+async def test_a_test_session_pantry_has_freshness_an_unknown_quantity_and_mixed_sizes(
+    isolated_data: Path,
+) -> None:
+    from datetime import datetime, timedelta
+
+    rows = {str(r["name"]): r for r in await _session_rows()}
+    today = datetime.now().astimezone().date()  # the tester's own clock, as the loader uses
+
+    printed = {n: str(r["expiry_date"]) for n, r in rows.items() if r["expiry_source"] == "printed"}
+    assert printed["strawberry"] < today.isoformat()  # one already expired
+    soon = {
+        n for n, d in printed.items() if today.isoformat() <= d <= (today + timedelta(days=3)).isoformat()
+    }
+    assert {"milk", "yogurt", "lettuce"} <= soon  # inside the 3-day window
+    assert (
+        sum(r["expiry_source"] == "estimated" for r in rows.values()) > 60
+    )  # most rows have no printed date
+    assert str(rows["rice"]["last_seen_date"]) < str(rows["tomato"]["last_seen_date"])  # unseen for weeks
+    unknown = rows["sugar granulated"]
+    assert unknown["quantity"] is None and unknown["package_amount"] is None
+    mixed = rows["brown sugar"]
+    assert (mixed["sizes_differ"], mixed["quantity"], mixed["package_amount"]) == (1, 2.0, 750.0)
+    assert mixed["remaining_amount"] == 900.0
+
+
+async def test_a_test_session_pantry_has_no_test_rows_and_does_nothing_a_tester_should_do(
+    isolated_data: Path,
+) -> None:
+    rows = await _session_rows()
+    db = get_pantry_db()
+
+    assert [r["name"] for r in rows if str(r["name"]).lower().startswith("test")] == []
+    assert await db.fetch_all("SELECT 1 FROM grocery_lists") == []
+    assert await db.fetch_all("SELECT 1 FROM consumption_log") == []
+    assert await db.fetch_all("SELECT 1 FROM waste_log") == []

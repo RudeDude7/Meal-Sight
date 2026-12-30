@@ -12,7 +12,7 @@ copies: section 3 (numbers), section 4 (open items: strike or delete what is don
 section 5 (what the recorded evaluation scores describe). Keep entries short; if one
 needs a page, give it its own notes file and leave a pointer here.
 
-Last updated: 2026-12-27 (entries 1-119; 119a-119i unnumbered extras). Sections 1, 3, 4, 5 and 6 were rewritten on that date: they had not been kept in
+Last updated: 2026-12-27 (entries 1-119; 119a-119j unnumbered extras). Sections 1, 3, 4, 5 and 6 were rewritten on that date: they had not been kept in
 place since 2026-12-14 and described a system that no longer exists.
 
 
@@ -2389,6 +2389,22 @@ place since 2026-12-14 and described a system that no longer exists.
  - LEFT FOR THE NEXT PASS (crafted-only): echoed values in 400/404, NaN/Infinity quantities, waste quantity bound, unbounded limit/days_back/max_results/days_threshold, end_date 0, 10 MB
    package_amount_unit. Also open: a failure AFTER admission still keeps the charge; garbage WebM/8-bit noise reaches the speech provider; a truncated JPEG with an intact header reaches vision.
  - CHECKS. 18 + 11 mutations each fail a test. Backend 3543 passed, 3 deselected; frontend 71 files / 727 tests; ruff, mypy clean. Eval run and baseline re-record still owed.
+
+119j. THE TEST SESSION STATE, THEN THE MANUAL PASS (2026-12-30; uncommitted; real databases reset)
+ - TEST SESSION. scripts/prepare_test_session.py now resets to a state worth testing: the 45 rows a recipe line can come off carry container sizes (test_data/demo_pantry_amounts.json; the evaluation
+   fixture and its hash are untouched, the eval reset loads without it); test_data/demo_pantry_session.json adds a printed date 2 days / 1 day / 3 days away, one expired, rows aged, two unseen for
+   weeks, unknown quantities, one row of two container sizes (brown sugar, 900 g left). It then clears waste_log TEST rows, trims interaction_history to the 25 real UUID-traced rows (175 eval/throwaway
+   removed), retires the active grocery list (nothing starts stocked) and prunes backups (--keep-backups, default 1). Creates no TEST row, seeds no plan. --eval-state loads the old fixture. The plan
+   lives in localStorage: the script prints a console line that clears its three keys and the click path. Cook share 14% -> 70% (typical recipe 75%) over 59 recipes.
+ - RUN FOR REAL (app stopped, then restarted on 8000/5173): 90 rows, 12/12 preconditions, 0 rule violations, 0 trigger rejections, /health healthy, 90 MB + 6.9 MB of backups freed. scripts/_test_backups
+   was tracked in git: 48 files `git rm --cached` (already in .gitignore). Not committed.
+ - MANUAL PASS. (1) The "About your request" sentence was garbled because the USER typed that phrase (interaction 719); the frame breaks for sentence-like input; reword proposed, not applied.
+   (2) What-if panel: it read `considered` (after exclusions) as the shortlist; a disliked ingredient (cilantro) emptied the only Mexican candidate. Panel now reads pool_size and names the real reasons;
+   the explorer keeps a lone disliked recipe (a dislike is weaker than an avoid-list entry, as in match_rank) and says so. (3) Pantry edit form: "Left now" says "in total (unit)", defaults to
+   containers x size, and the mismatch error is written in the user's terms. (4) Raw vision names reach the page from the demo fixture's `photos`, stored in pantry.name with no uncertainty flag;
+   report only. 32.0 s run: 30.1 s was reasoning waiting on the 2 requests/minute bucket shared with extraction. Part purchase demonstrated: 500 g line, 100 g stocked, sync returns 400 g with
+   remainder=true, new_since_confirm=false.
+ - CHECKS. Backend 3560 passed, 3 deselected; frontend 71 files / 731 tests; ruff, mypy clean; 13 + 9 mutations each fail a test. Eval run and baseline re-record still owed.
 
 ---------------------------------------------------------------------
 5. WHAT THE RECORDED EVALUATION SCORES DESCRIBE

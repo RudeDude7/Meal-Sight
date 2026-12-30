@@ -258,6 +258,43 @@ def _resolve_amounts(
     return resolved
 
 
+def amount_disagreement(containers: float, size: float, unit: str, left: float) -> str:
+    """The count, the size and what is left do not agree: said in the user's terms, not the constraint's.
+    What they entered, what the containers hold, what that would mean, and the likeliest intent.
+
+    "Left" is the TOTAL across every container (so 2 containers of 250 g hold 500 g and can have at most 500 g
+    left), which is the reading people most often get wrong when more than one container is on screen."""
+    held = containers * size
+    plural = "s" if round(containers) != 1 else ""
+    entered = (
+        f"You entered {containers:g} container{plural} of {size:g} {unit} (holding {held:g} {unit} in all)"
+    )
+    if left > held + EMPTY_EPSILON:
+        return (
+            f"{entered} and {left:g} {unit} left, but you cannot have more left than they hold. "
+            f'"Left" is the total across all containers: at most {held:g} {unit}.'
+        )
+    fits = container_count(left, size)
+    if left <= size + EMPTY_EPSILON and containers > 1:
+        guess = (
+            f"If {left:g} {unit} is what is left in each one, enter the total, {left * containers:g} {unit}. "
+        )
+    else:
+        guess = ""
+    if fits < round(containers):
+        floor = (round(containers) - 1) * size
+        return (
+            f"{entered} and {left:g} {unit} left in total, which fills {fits} container"
+            f"{'s' if fits != 1 else ''} at most, not {containers:g}. {guess}"
+            f"For {containers:g} containers, what is left has to be more than {floor:g} {unit} and at most "
+            f"{held:g} {unit}; or change the number of containers to {fits}."
+        )
+    return (
+        f"{entered} and {left:g} {unit} left in total, which does not fit that many containers. {guess}"
+        f"Change the number of containers or what is left."
+    )
+
+
 def _resolve_core(
     row: Any, cleaned: Mapping[str, Any], quantity: float | None
 ) -> tuple[float | None, float | None, str | None, float | None]:
@@ -299,18 +336,11 @@ def _resolve_core(
         if remaining is None:
             remaining = containers * package
         remaining = snap_amount(float(remaining))  # what is left is kept on the 0.01 grid (pantry.amounts)
-        if remaining > containers * package + EMPTY_EPSILON:
+        if remaining > containers * package + EMPTY_EPSILON or container_count(remaining, package) != round(
+            containers
+        ):
             raise PantryEditError(
-                "invalid",
-                f"{remaining:g} {unit} left is more than {containers:g} container(s) of {package:g} {unit}.",
-                "remaining_amount",
-            )
-        if container_count(remaining, package) != round(containers):
-            raise PantryEditError(
-                "invalid",
-                f"{remaining:g} {unit} left fits in {container_count(remaining, package)} container(s) of "
-                f"{package:g} {unit}, not {containers:g}. Change one so they agree.",
-                "remaining_amount",
+                "invalid", amount_disagreement(containers, package, unit, remaining), "remaining_amount"
             )
         if problem := quantity_problem(float(remaining), "The amount"):
             raise PantryEditError("invalid", problem, "remaining_amount")

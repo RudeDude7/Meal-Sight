@@ -124,13 +124,21 @@ async def apply_session_extras(
     container rule and every printed date through the same edit the Pantry page uses. Returns what it did.
     A name that is not in the pantry is skipped, loudly."""
     from mealsight.pantry.amounts import settle_amounts
-    from mealsight.pantry.edit import edit_pantry_item
+    from mealsight.pantry.edit import PantryEditError, edit_pantry_item
 
     # The tester's own clock, not UTC: a printed date "tomorrow" is tomorrow where the page is read (the
     # page counts days in the browser's zone), and a UTC "today" is not yet today for someone behind it.
     now = now or datetime.now().astimezone()
     spec = json.loads(session_path.read_text())
-    done = {"printed_dates": 0, "aged": 0, "unseen": 0, "unknown": 0, "mixed_sizes": 0}
+    done = {
+        "printed_dates": 0,
+        "aged": 0,
+        "unseen": 0,
+        "unknown": 0,
+        "mixed_sizes": 0,
+        "vision_flagged": 0,
+        "vision_rewritten": 0,
+    }
 
     async def row_id(name: str) -> int | None:
         canonical = resolve_canonical(normalize_ingredient(name), synonyms)
@@ -140,6 +148,35 @@ async def apply_session_extras(
             return None
         return int(row["id"])
 
+    vision = spec.get("vision_names", {})
+    for name in vision.get("keep_and_flag", []):
+        # A real hedge: vision's own wording stays, and the row says vision was unsure (the page shows it).
+        if (item_id := await row_id(name)) is not None:
+            await pantry_db.execute(
+                "UPDATE pantry SET vision_text = ?, vision_uncertain = 1 WHERE id = ?", (name, item_id)
+            )
+            done["vision_flagged"] += 1
+    for name, change in vision.get("rewrite", {}).items():
+        # Garbled or truncated output, made coherent through the Pantry page's own rename (which merges into
+        # a row that already has that name); what vision wrote is kept as vision_text on a row that survives.
+        if (item_id := await row_id(name)) is not None:
+            try:
+                renamed = await edit_pantry_item(
+                    item_id,
+                    {"name": change["to"]},
+                    pantry_db=pantry_db,
+                    synonym_map=synonyms,
+                    today=now.date(),
+                )
+            except PantryEditError as exc:  # a rename that cannot be made is skipped, never a failed reset
+                logger.warning("session_rename_skipped", name=name, to=change["to"], reason=exc.message)
+                continue
+            if renamed.merged_into_id is None:
+                await pantry_db.execute(
+                    "UPDATE pantry SET vision_text = ?, vision_uncertain = ? WHERE id = ?",
+                    (name, 1 if change.get("flag") else 0, item_id),
+                )
+            done["vision_rewritten"] += 1
     for name, days in spec.get("printed_expiry_days", {}).items():
         if (item_id := await row_id(name)) is not None:
             due = (now + timedelta(days=int(days))).date().isoformat()

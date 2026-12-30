@@ -259,39 +259,27 @@ def _resolve_amounts(
 
 
 def amount_disagreement(containers: float, size: float, unit: str, left: float) -> str:
-    """The count, the size and what is left do not agree: said in the user's terms, not the constraint's.
-    What they entered, what the containers hold, what that would mean, and the likeliest intent.
+    """The count, the size and what is left do not agree: what was entered, what it implies, ONE next step.
 
-    "Left" is the TOTAL across every container (so 2 containers of 250 g hold 500 g and can have at most 500 g
-    left), which is the reading people most often get wrong when more than one container is on screen."""
+    "Left" is the TOTAL across every container (2 containers of 250 g hold 500 g and can have at most 500 g
+    left), the reading people most often get wrong when more than one container is on screen."""
     held = containers * size
-    plural = "s" if round(containers) != 1 else ""
+    one = round(containers) == 1
     entered = (
-        f"You entered {containers:g} container{plural} of {size:g} {unit} (holding {held:g} {unit} in all)"
+        f"{containers:g} container{'' if one else 's'} of {size:g} {unit} {'holds' if one else 'hold'} "
+        f"{held:g} {unit} in all"
     )
     if left > held + EMPTY_EPSILON:
         return (
-            f"{entered} and {left:g} {unit} left, but you cannot have more left than they hold. "
-            f'"Left" is the total across all containers: at most {held:g} {unit}.'
+            f"{entered}, but you entered {left:g} {unit} left. Enter what is left across all of them, "
+            f"{held:g} {unit} or less."
         )
     fits = container_count(left, size)
-    if left <= size + EMPTY_EPSILON and containers > 1:
-        guess = (
-            f"If {left:g} {unit} is what is left in each one, enter the total, {left * containers:g} {unit}. "
-        )
-    else:
-        guess = ""
-    if fits < round(containers):
-        floor = (round(containers) - 1) * size
-        return (
-            f"{entered} and {left:g} {unit} left in total, which fills {fits} container"
-            f"{'s' if fits != 1 else ''} at most, not {containers:g}. {guess}"
-            f"For {containers:g} containers, what is left has to be more than {floor:g} {unit} and at most "
-            f"{held:g} {unit}; or change the number of containers to {fits}."
-        )
+    worth = f"{fits} container{chr(39)}s worth" if fits == 1 else f"{fits} containers{chr(39)} worth"
     return (
-        f"{entered} and {left:g} {unit} left in total, which does not fit that many containers. {guess}"
-        f"Change the number of containers or what is left."
+        f"{entered}, so {left:g} {unit} left in total is only {worth}, not {containers:g}. "
+        f"Change the number of containers to {fits}, or enter what is left across all {containers:g} "
+        "together."
     )
 
 

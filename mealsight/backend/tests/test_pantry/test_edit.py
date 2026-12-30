@@ -266,9 +266,11 @@ async def test_a_left_amount_that_does_not_fit_the_containers_says_what_was_ente
 
     message = caught.value.message
     assert caught.value.parameter == "remaining_amount"
-    assert "You entered 2 containers of 250 g (holding 500 g in all) and 1 g left in total" in message
-    assert "which fills 1 container at most, not 2" in message
-    assert "more than 250 g and at most 500 g" in message  # what WOULD be valid for two containers
+    assert message == (
+        "2 containers of 250 g hold 500 g in all, so 1 g left in total is only 1 container's worth, not 2. "
+        "Change the number of containers to 1, or enter what is left across all 2 together."
+    )
+    assert message.count(". ") + 1 <= 2  # what was entered and what it implies, then ONE next step
     assert "fits in" not in message and "agree" not in message  # not the constraint's phrasing
 
 
@@ -283,8 +285,10 @@ async def test_more_left_than_the_containers_hold_says_left_is_the_total(pantry_
             synonym_map={},
         )
 
-    assert "cannot have more left than they hold" in caught.value.message
-    assert '"Left" is the total across all containers: at most 500 g' in caught.value.message
+    assert caught.value.message == (
+        "2 containers of 250 g hold 500 g in all, but you entered 900 g left. "
+        "Enter what is left across all of them, 500 g or less."
+    )
 
 
 async def test_giving_the_count_and_the_size_alone_defaults_what_is_left_to_the_total(

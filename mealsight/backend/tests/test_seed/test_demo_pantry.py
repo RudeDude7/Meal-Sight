@@ -213,7 +213,7 @@ async def test_a_test_session_pantry_sizes_the_rows_a_recipe_can_draw_from(isola
     assert [
         (r["name"], amounts_problems(r)) for r in rows if amounts_problems(r)
     ] == []  # and the triggers took every row
-    assert len(rows) == _fixture_row_count()
+    assert len(rows) == _fixture_row_count() - 1  # one garbled name is merged into the row it duplicated
 
 
 async def test_a_test_session_pantry_keeps_the_counts_the_fixture_says(isolated_data: Path) -> None:
@@ -223,8 +223,9 @@ async def test_a_test_session_pantry_keeps_the_counts_the_fixture_says(isolated_
     await load_demo_pantry(with_amounts=False)
     plain = {str(r["name"]): r["quantity"] for r in await get_pantry_db().fetch_all("SELECT * FROM pantry")}
 
-    changed = {n for n in plain if plain[n] != session[n]}
-    assert changed == {"brown sugar"}, "only the row built from two container sizes has a count of its own"
+    changed = {n for n in plain if n in session and plain[n] != session[n]}
+    # the mixed-size row, and the cream row a garbled duplicate was merged into (1 + 1 cartons)
+    assert changed == {"brown sugar", "cream semi skimmed"}
 
 
 async def test_a_test_session_pantry_has_freshness_an_unknown_quantity_and_mixed_sizes(
@@ -262,3 +263,45 @@ async def test_a_test_session_pantry_has_no_test_rows_and_does_nothing_a_tester_
     assert await db.fetch_all("SELECT 1 FROM grocery_lists") == []
     assert await db.fetch_all("SELECT 1 FROM consumption_log") == []
     assert await db.fetch_all("SELECT 1 FROM waste_log") == []
+
+
+async def test_a_test_session_pantry_shows_flagged_hedges_and_no_garbled_names(isolated_data: Path) -> None:
+    rows = {str(r["name"]): r for r in await _session_rows()}
+    flagged = {n for n, r in rows.items() if r["vision_uncertain"]}
+
+    # a real hedge keeps vision's own wording and gains the flag the page's "Vision wrote" marker needs
+    for hedge in ("meat likely pork", "baguette or bread roll", "green onion or leek", "yogurt or cream"):
+        assert rows[hedge]["vision_uncertain"] == 1 and rows[hedge]["vision_text"] == hedge
+    # garbled output is rewritten; what vision wrote is kept as vision_text on the row
+    assert rows["ham or pork"]["vision_text"] == "meat look like ham or pork"
+    assert rows["pork or beef"]["vision_text"] == "meat look like pork or beef"
+    assert rows["unidentified meat"]["vision_text"] == "meat unspecified type"
+    assert {"ham or pork", "pork or beef", "unidentified meat", "unidentified nut"} <= flagged
+    assert all(rows[n]["vision_text"] for n in flagged)  # every flagged row can show its marker
+    garbled = ("look like", "cr me", "ecr me", "champlain", "unspecified")
+    assert [n for n in rows if any(g in n for g in garbled)] == []
+    assert (
+        "cream demi ecr me" not in rows and rows["cream semi skimmed"]["quantity"] == 2.0
+    )  # merged, not lost
+
+
+async def test_the_evaluation_reset_keeps_the_raw_vision_output_and_the_fixture_file_is_untouched(
+    isolated_data: Path,
+) -> None:
+    from mealsight.seed.demo_pantry import load_demo_pantry
+
+    raw = settings.demo_pantry_fixture_path.read_text()
+    for name in (
+        "meat look like ham or pork",
+        "meat likely pork",
+        "cream demi ecr me",
+        "yogurt or dairy product champlain",
+    ):
+        assert name in raw  # the fixture keeps vision's words verbatim
+
+    await load_demo_pantry(with_amounts=False)  # the evaluation reset
+    names = {str(r["name"]) for r in await get_pantry_db().fetch_all("SELECT name FROM pantry")}
+    assert "meat look like ham or pork" in names and "cream demi ecr me" in names
+    assert not any(
+        r["vision_uncertain"] for r in await get_pantry_db().fetch_all("SELECT vision_uncertain FROM pantry")
+    )

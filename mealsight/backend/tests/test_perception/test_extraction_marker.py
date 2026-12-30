@@ -14,7 +14,7 @@ from mealsight.agent.request_audit import request_notes
 from mealsight.agent.state import MealSightState
 from mealsight.config.settings import settings
 from mealsight.perception import processor
-from mealsight.perception.models import ExtractionAnswer, TextPerception, stated_anything
+from mealsight.perception.models import AudioPerception, ExtractionAnswer, TextPerception, stated_anything
 from mealsight.providers import retry
 from mealsight.providers.mistral import MistralProvider
 from mealsight.providers.rate_limiter import RateLimiter
@@ -123,12 +123,60 @@ def _state(typed: str, result: TextPerception) -> MealSightState:
     return {"text_input": typed, "text_result": result, "unified_request": _unified()}
 
 
+def _empty_audio(transcript: str) -> AudioPerception:
+    return AudioPerception(
+        raw_transcript=transcript,
+        servings=None,
+        max_cook_time_minutes=None,
+        dietary_restrictions=[],
+        cuisine_preference=None,
+        avoid_ingredients=[],
+        avoid_dishes=[],
+        mood_or_preference=None,
+        protein_preference=None,
+        occasion=None,
+        additional_context=None,
+    )
+
+
 async def test_a_message_that_was_read_but_yielded_nothing_is_said_on_the_page() -> None:
     notes = await request_notes(_state("  something   nice\nfor tonight please  ", _empty_text()))
 
     assert notes == [
-        'You wrote "something nice for tonight please", but nothing specific could be picked out of it, '
-        "so it did not change the recommendation."
+        'Nothing specific could be picked out of "something nice for tonight please", so it did not change '
+        "the recommendation."
+    ]
+
+
+@pytest.mark.parametrize(
+    ("typed", "expected"),
+    [
+        (
+            "hello",
+            'Nothing specific could be picked out of "hello", so it did not change the recommendation.',
+        ),
+        (  # the words the user once typed were themselves a sentence: the quote still parses
+            "nothing specific could be picked out of it",
+            'Nothing specific could be picked out of "nothing specific could be picked out of it", so it did '
+            "not change the recommendation.",
+        ),
+    ],
+    ids=["one word", "a sentence about this very notice"],
+)
+async def test_the_quote_comes_last_so_any_words_the_user_typed_read_correctly(
+    typed: str, expected: str
+) -> None:
+    assert await request_notes(_state(typed, _empty_text())) == [expected]
+
+
+async def test_a_voice_memo_that_yielded_nothing_is_said_the_same_way() -> None:
+    from tests.test_agent.test_nodes import _unified
+
+    state: MealSightState = {"audio_result": _empty_audio("  um, so, yeah  "), "unified_request": _unified()}
+
+    assert await request_notes(state) == [
+        'Nothing specific could be picked out of what you said ("um, so, yeah"), so it did not change the '
+        "recommendation."
     ]
 
 

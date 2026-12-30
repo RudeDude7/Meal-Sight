@@ -202,14 +202,14 @@ def _nothing_picked_out_notes(state: MealSightState) -> list[str]:
     text = state.get("text_result")
     if typed and text is not None and text.failure is None and not stated_anything(text):
         notes.append(
-            f'You wrote "{_clip(typed)}", but nothing specific could be picked out of it, so it did not '
-            "change the recommendation."
+            f'Nothing specific could be picked out of "{_clip(typed)}", so it did not change the '
+            "recommendation."
         )
     audio = state.get("audio_result")
     spoken = audio.raw_transcript.strip() if audio is not None else ""
     if audio is not None and spoken and audio.failure is None and not stated_anything(audio):
         notes.append(
-            f'You said "{_clip(spoken)}", but nothing specific could be picked out of it, so it did not '
+            f'Nothing specific could be picked out of what you said ("{_clip(spoken)}"), so it did not '
             "change the recommendation."
         )
     return notes

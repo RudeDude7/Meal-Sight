@@ -33,5 +33,49 @@
       ],
       "remaining": 900
     }
+  },
+  "vision_names": {
+    "_about": "What a LIVE photo scan would have made of the raw vision names kept in demo_pantry.json (the fixture keeps them verbatim for the evaluation). A real hedge keeps vision's wording and is flagged, so the Pantry page shows its 'Vision wrote ...' marker. Garbled or truncated output is rewritten to something coherent, keeping what vision wrote as vision_text; one that is still a guess stays flagged. Names go through the same edit the Pantry page uses, so a rename onto an existing row merges.",
+    "keep_and_flag": [
+      "meat likely pork",
+      "baguette or bread roll",
+      "green onion or leek",
+      "yogurt or cream",
+      "pre cut melon or fruit salad"
+    ],
+    "rewrite": {
+      "meat look like ham or pork": {
+        "to": "ham or pork",
+        "flag": true
+      },
+      "meat look like pork or beef": {
+        "to": "pork or beef",
+        "flag": true
+      },
+      "yogurt or dairy product champlain": {
+        "to": "unidentified dairy product",
+        "flag": true
+      },
+      "meat unspecified type": {
+        "to": "unidentified meat",
+        "flag": true
+      },
+      "nut unspecified type": {
+        "to": "unidentified nut",
+        "flag": true
+      },
+      "cream or demi cr me": {
+        "to": "light cream",
+        "flag": false
+      },
+      "cream demi ecr me": {
+        "to": "cream semi skimmed",
+        "flag": false
+      },
+      "strawberry in": {
+        "to": "strawberries in a container",
+        "flag": false
+      }
+    }
   }
 }

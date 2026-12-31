@@ -11,7 +11,7 @@ import json
 import sys
 from pathlib import Path
 
-from mealsight.matching.normalize import IRREGULAR_SINGULARS, UNCOUNTABLE_EXCEPTIONS
+from mealsight.matching.normalize import IRREGULAR_SINGULARS, NOT_PLURAL_WORDS, UNCOUNTABLE_EXCEPTIONS
 from mealsight.pantry.deduction import INDIVISIBLE_UNITS
 from mealsight.pantry.unit_compat import DISCRETE_UNITS
 from mealsight.units import COMPARISON_FOLDS, COUNT_WORDS, UNIT_ALIASES
@@ -31,7 +31,8 @@ def render() -> str:
         f"export const DISCRETE_UNITS: string[] = {lst(sorted(DISCRETE_UNITS))}\n\n"
         f"export const INDIVISIBLE_UNITS: string[] = {lst(sorted(INDIVISIBLE_UNITS))}\n\n"
         f"export const IRREGULAR_SINGULARS: Record<string, string> = {lst(IRREGULAR_SINGULARS)}\n\n"
-        f"export const UNCOUNTABLE_EXCEPTIONS: string[] = {lst(sorted(UNCOUNTABLE_EXCEPTIONS))}\n"
+        f"export const UNCOUNTABLE_EXCEPTIONS: string[] = {lst(sorted(UNCOUNTABLE_EXCEPTIONS))}\n\n"
+        f"export const NOT_PLURAL_WORDS: string[] = {lst(sorted(NOT_PLURAL_WORDS))}\n"
     )
 
 

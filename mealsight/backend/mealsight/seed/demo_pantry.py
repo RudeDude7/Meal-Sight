@@ -156,7 +156,7 @@ async def apply_session_extras(
                 "UPDATE pantry SET vision_text = ?, vision_uncertain = 1 WHERE id = ?", (name, item_id)
             )
             done["vision_flagged"] += 1
-    for name, change in vision.get("rewrite", {}).items():
+    for name, change in {**vision.get("repair_fixture", {}), **vision.get("rewrite", {})}.items():
         # Garbled or truncated output, made coherent through the Pantry page's own rename (which merges into
         # a row that already has that name); what vision wrote is kept as vision_text on a row that survives.
         if (item_id := await row_id(name)) is not None:
@@ -174,7 +174,7 @@ async def apply_session_extras(
             if renamed.merged_into_id is None:
                 await pantry_db.execute(
                     "UPDATE pantry SET vision_text = ?, vision_uncertain = ? WHERE id = ?",
-                    (name, 1 if change.get("flag") else 0, item_id),
+                    (change.get("vision_text", name), 1 if change.get("flag") else 0, item_id),
                 )
             done["vision_rewritten"] += 1
     for name, days in spec.get("printed_expiry_days", {}).items():

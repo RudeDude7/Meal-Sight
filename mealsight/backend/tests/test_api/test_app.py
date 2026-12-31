@@ -1294,3 +1294,14 @@ async def test_health_says_a_provider_is_down_after_a_real_call_was_refused_with
     assert body["providers"]["groq"]["status"] == "down"
     assert "real request" in body["providers"]["groq"]["detail"]
     assert body["providers"]["mistral"]["status"] == "up"
+
+
+async def test_recommend_says_which_profile_entry_is_too_long_instead_of_cutting_it() -> None:
+    long_item = "a" * 61
+    async with running_client() as (client, _manager):
+        response = await client.post(
+            "/api/recommend",
+            data={"text": "dinner", "profile": '{"disliked_ingredients": ["' + long_item + '"]}'},
+        )
+    assert response.status_code == 400 and response.json()["code"] == "invalid_profile"
+    assert "60 characters or fewer" in response.json()["message"]

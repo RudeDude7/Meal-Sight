@@ -127,3 +127,26 @@ def test_real_ratings_outweigh_a_stated_preference() -> None:
 
 def test_pooling_with_no_evidence_is_the_stated_value_shrunk() -> None:
     assert pool_with_stated_rating(None, 0, 0.75, 1) == (pytest.approx(0.5625), 1)
+
+
+@pytest.mark.parametrize("field", ["disliked_ingredients", "favourite_cuisines"])
+def test_an_over_long_list_entry_is_refused_with_a_sentence_not_cut(field: str) -> None:
+    long_item = "x" * 61
+    with pytest.raises(ValidationError) as caught:
+        ClientProfile.model_validate({field: [long_item]})
+    assert "Keep each entry to 60 characters or fewer" in str(caught.value)
+    assert ClientProfile.model_validate({field: ["y" * 60]}).model_dump()[field] == [
+        "y" * 60
+    ]  # at the limit: kept whole
+
+
+def test_the_length_is_counted_after_extra_spaces_are_collapsed() -> None:
+    padded = "  ".join(["word"] * 12)  # 12*4 + 11*2 = 70 raw characters, 59 once single-spaced
+    assert ClientProfile.model_validate({"disliked_ingredients": [padded]}).disliked_ingredients == [
+        " ".join(["word"] * 12)
+    ]
+
+
+def test_an_over_long_protein_preference_is_refused_too() -> None:
+    with pytest.raises(ValidationError):
+        ClientProfile.model_validate({"protein_preference": "p" * 61})

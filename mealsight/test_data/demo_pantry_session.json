@@ -35,27 +35,16 @@
     }
   },
   "vision_names": {
-    "_about": "What a LIVE photo scan would have made of the raw vision names kept in demo_pantry.json (the fixture keeps them verbatim for the evaluation). A real hedge keeps vision's wording and is flagged, so the Pantry page shows its 'Vision wrote ...' marker. Garbled or truncated output is rewritten to something coherent, keeping what vision wrote as vision_text; one that is still a guess stays flagged. Names go through the same edit the Pantry page uses, so a rename onto an existing row merges.",
+    "_about": "What a LIVE photo scan would have made of the raw vision names kept in demo_pantry.json (the fixture keeps them verbatim for the evaluation). keep_and_flag: a real hedge keeps vision's wording and is flagged, so the Pantry page shows its 'Vision wrote ...' marker. rewrite: the model's own don't-know output, made coherent the way the live path does; what vision wrote is kept as vision_text and the row stays flagged. repair_fixture: names the fixture stores damaged by the OLD normalizer (accents turned into spaces, a verb losing its s); the fixture file and its hash must not change, so the session puts the right spelling back, through the same edit. These were our bug, not the model's. Names go through the same edit the Pantry page uses, so a rename onto an existing row merges.",
     "keep_and_flag": [
       "meat likely pork",
       "baguette or bread roll",
       "green onion or leek",
       "yogurt or cream",
-      "pre cut melon or fruit salad"
+      "pre cut melon or fruit salad",
+      "yogurt or dairy product champlain"
     ],
     "rewrite": {
-      "meat look like ham or pork": {
-        "to": "ham or pork",
-        "flag": true
-      },
-      "meat look like pork or beef": {
-        "to": "pork or beef",
-        "flag": true
-      },
-      "yogurt or dairy product champlain": {
-        "to": "unidentified dairy product",
-        "flag": true
-      },
       "meat unspecified type": {
         "to": "unidentified meat",
         "flag": true
@@ -63,17 +52,26 @@
       "nut unspecified type": {
         "to": "unidentified nut",
         "flag": true
+      }
+    },
+    "repair_fixture": {
+      "meat look like ham or pork": {
+        "to": "meat looks like ham or pork",
+        "flag": true,
+        "vision_text": "Meat looks like ham or pork"
+      },
+      "meat look like pork or beef": {
+        "to": "meat looks like pork or beef",
+        "flag": true,
+        "vision_text": "Meat looks like pork or beef"
       },
       "cream or demi cr me": {
-        "to": "light cream",
-        "flag": false
+        "to": "cream or demi creme",
+        "flag": true,
+        "vision_text": "Cream or demi-crème"
       },
       "cream demi ecr me": {
         "to": "cream semi skimmed",
-        "flag": false
-      },
-      "strawberry in": {
-        "to": "strawberries in a container",
         "flag": false
       }
     }

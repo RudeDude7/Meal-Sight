@@ -107,6 +107,10 @@ def component_versions() -> dict[str, str]:
                 "protected": normalize.PROTECTED_TERMS,
                 "uncountable": normalize.UNCOUNTABLE_EXCEPTIONS,
                 "irregular": normalize.IRREGULAR_SINGULARS,
+                "not_plural": normalize.NOT_PLURAL_WORDS,
+                "accent_fold": normalize.ACCENT_LETTER_MAP,
+                "dangling": normalize._DANGLING_WORDS,
+                "non_word_pattern": normalize._NON_WORD_RE.pattern,
                 "cut_variety": specificity.CUT_VARIETY_TERMS,
                 "generic_parent": specificity.GENERIC_PARENT,
             }

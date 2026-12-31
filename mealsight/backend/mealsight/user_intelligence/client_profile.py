@@ -44,8 +44,13 @@ def _clean_list(values: list[str]) -> list[str]:
     out: list[str] = []
     for raw in values:
         item = " ".join(raw.split())
+        if len(item) > MAX_ITEM_LENGTH:
+            # Refused, never cut: a name chopped at the limit is a different name, and nothing would say so.
+            raise ValueError(
+                f"Keep each entry to {MAX_ITEM_LENGTH} characters or fewer ({item[:20]}… is longer)."
+            )
         if item and item.lower() not in {o.lower() for o in out}:
-            out.append(item[:MAX_ITEM_LENGTH])
+            out.append(item)
     return out
 
 

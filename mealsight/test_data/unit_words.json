@@ -131,6 +131,18 @@
   [
    "fl oz",
    "fl ozs"
+  ],
+  [
+   "chilli",
+   "chillies"
+  ],
+  [
+   "cookie",
+   "cookies"
+  ],
+  [
+   "cheese",
+   "cheeses"
   ]
  ],
  "intact": [
@@ -142,7 +154,10 @@
   "swiss",
   "glass",
   "couscous",
-  "chives"
+  "chives",
+  "looks",
+  "status",
+  "plus"
  ],
  "different": [
   [

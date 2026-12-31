@@ -270,16 +270,27 @@ async def test_a_test_session_pantry_shows_flagged_hedges_and_no_garbled_names(i
     flagged = {n for n, r in rows.items() if r["vision_uncertain"]}
 
     # a real hedge keeps vision's own wording and gains the flag the page's "Vision wrote" marker needs
-    for hedge in ("meat likely pork", "baguette or bread roll", "green onion or leek", "yogurt or cream"):
+    hedges = (
+        "meat likely pork",
+        "baguette or bread roll",
+        "green onion or leek",
+        "yogurt or cream",
+        "yogurt or dairy product champlain",
+    )
+    for hedge in hedges:
         assert rows[hedge]["vision_uncertain"] == 1 and rows[hedge]["vision_text"] == hedge
-    # garbled output is rewritten; what vision wrote is kept as vision_text on the row
-    assert rows["ham or pork"]["vision_text"] == "meat look like ham or pork"
-    assert rows["pork or beef"]["vision_text"] == "meat look like pork or beef"
+    # the model's own don't-know output is made coherent; what vision wrote is kept as vision_text
     assert rows["unidentified meat"]["vision_text"] == "meat unspecified type"
-    assert {"ham or pork", "pork or beef", "unidentified meat", "unidentified nut"} <= flagged
+    assert rows["unidentified nut"]["vision_text"] == "nut unspecified type"
+    # names the fixture stores damaged by the OLD normalizer are put back the way vision wrote them
+    assert rows["meat looks like ham or pork"]["vision_text"] == "Meat looks like ham or pork"
+    assert rows["meat looks like pork or beef"]["vision_text"] == "Meat looks like pork or beef"
+    assert rows["cream or demi creme"]["vision_text"] == "Cream or demi-crème"
+    assert {"unidentified meat", "unidentified nut", "meat looks like ham or pork"} <= flagged
     assert all(rows[n]["vision_text"] for n in flagged)  # every flagged row can show its marker
-    garbled = ("look like", "cr me", "ecr me", "champlain", "unspecified")
+    garbled = ("look like", "cr me", "ecr me", "unspecified", "strawberry in")
     assert [n for n in rows if any(g in n for g in garbled)] == []
+    assert "strawberry" in rows  # the fixture's "strawberry in" now loads as the ingredient it names
     assert (
         "cream demi ecr me" not in rows and rows["cream semi skimmed"]["quantity"] == 2.0
     )  # merged, not lost

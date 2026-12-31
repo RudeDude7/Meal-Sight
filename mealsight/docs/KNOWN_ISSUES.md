@@ -511,3 +511,35 @@ triggers keep `grocery_lists.status` to `active`, `replaced` or `recommendation`
 stored, and a hand-written script that drops them can still bypass them. If a database ever holds one name twice, startup logs it and leaves
 the unique index out rather than guessing which row survives. The plan JSON inside `grocery_lists` (`stocked`, `dismissed`, answers) and the
 references between the three databases are still conventions, not constraints.
+
+## 30. The match key damaged what was typed (resolved 2026-12-30)
+
+`normalize_ingredient` replaced every non-ASCII letter with a space ("Crème fraîche" became `cr me fra che`, "açaí" was refused), the singularizer
+stripped the "s" from verbs ("looks" to `look`) and from words that only end in s (`chillies` to `chilly`, `cheeses` to `chees`, `cookies` to
+`cooky`: the plural no longer agreed with the singular), stripping a container word left its preposition behind ("strawberries in container" became
+`strawberry in`), and an apostrophe or ampersand split a word (`hellmann s`). `fold_accents` now folds accents (NFKD, combining marks dropped, ß æ œ ø ł đ
+mapped) before lowercasing, a vulgar fraction in a name is dropped as the quantity it is (it was briefly `1 2`), and the other three are fixed. The fold
+table, the not-a-plural list, the dangling-word list and the key pattern are hashed into `component_versions`, which is why this went unnoticed before:
+the hash covered the word lists but not the rule. `pantry/name_repair.py` recomputes a key from `display_name` at pantry-server start (a safety net:
+a recomputed key another row holds is reported, never merged). The one damaged row in the live pantry (`strawberry in`, a duplicate sighting of
+`strawberry` in another unit, so the app's own rename refuses to merge them) was removed after a backup (`data/backups/pantry.pre_strawberry_repair_20261230.db`);
+`consumption_log` and `waste_log` still carry that name for the events that happened.
+**Measured:** across all 250 recipes, one match score moves (Lamb Rogan josh 0.0571 to 0.1286: "Tomato Purée" now matches `tomato puree`) and no `can_cook` changes
+(73 both ways). The Gruyère recipes already matched, because recipe and synonym row were mangled identically. The evaluation pantry is now 89 rows, not 90
+(`strawberry in` and `strawberry` were always one item); recorded as a second equivalent in the baseline.
+
+## 31. Preparation words are stripped from every name, including the ones that change the food (open, logged not fixed)
+
+`_PREP_MODIFIERS` removes fresh, frozen, raw, dried, ground, whole, plain, hot, cold, chopped, minced and the rest from a name before it becomes a match key, so
+`frozen yogurt` is `yogurt`, `ground beef` is `beef`, `whole milk` is `milk`. For most words that is the point (a recipe's "freshly chopped parsley" is the pantry's
+`parsley`). For some it is a different ingredient.
+**What it costs, measured on the corpus:** 50 of 697 distinct recipe ingredient names (7%) lose a modifier. Most are harmless (chopped 8, minced 6, fresh 3, beaten 3,
+shredded 2, cubed, chilled, diced). The ones that change the food: `Sun-Dried Tomatoes` and `Diced Tomatoes` both become `tomato`; `Dried Apricots`, `Dried Fruit` and `Frozen Peas`
+become `apricot`, `fruit` and `pea`; `ground almonds` becomes `almond` (and so matches whole almonds); `Plain chocolate` becomes `chocolate`; `whole wheat` becomes `wheat`;
+`ground ginger` and `ground cumin` become `ginger` and `cumin` (a fresh root and a spice). On the pantry side a person who types `frozen yogurt` holds `yogurt` and a
+recipe asking for yogurt counts it. Nothing is measured to be wrong in a recommendation today; this is the exposure, not an observed failure.
+**What fixing it involves:** (1) decide per word whether it is prep or identity (`dried`, `ground`, `whole`, `plain`, `frozen` are the candidates) and protect the identity cases the way
+`PROTECTED_TERMS` protects `sweet potato`, since a blanket removal of a word from the list would stop `dried oregano` matching `oregano`; (2) every stored pantry key and every synonym row is
+a normalized key, so changed keys need the repair in `pantry/name_repair.py` run over the real pantry, with collisions reported; (3) the matcher gate and Dimensions 1, 2 and 4 re-measured on the
+new keys, as its own change with its own baseline, because it moves matching corpus-wide (the 50 names above, plus every pantry typing of them); (4) the lists are hashed into provenance, so the
+change is attributable. Deliberately not done with the accent work: it would have hidden which of the two moved a score.

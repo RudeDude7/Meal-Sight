@@ -10,12 +10,13 @@ import {
   DISCRETE_UNITS,
   INDIVISIBLE_UNITS,
   IRREGULAR_SINGULARS,
+  NOT_PLURAL_WORDS,
   UNCOUNTABLE_EXCEPTIONS,
   UNIT_ALIASES,
 } from './unitData.generated'
 
 const ALIAS = new Map<string, string>(UNIT_ALIASES)
-const UNCOUNTABLE = new Set(UNCOUNTABLE_EXCEPTIONS)
+const UNCOUNTABLE = new Set([...UNCOUNTABLE_EXCEPTIONS, ...NOT_PLURAL_WORDS])
 
 /** The backend's matching.normalize.singularize_word. */
 export function singularizeWord(word: string): string {
@@ -25,7 +26,8 @@ export function singularizeWord(word: string): string {
   if (word.length <= 3) return word
   if (word.endsWith('ies')) return `${word.slice(0, -3)}y`
   if (word.endsWith('oes')) return word.slice(0, -2)
-  if (/(ches|shes|xes|ses)$/.test(word)) return word.slice(0, -2)
+  if (/(ches|shes|xes|sses)$/.test(word)) return word.slice(0, -2)
+  if (word.endsWith('us')) return word
   if (word.endsWith('s') && !word.endsWith('ss')) return word.slice(0, -1)
   return word
 }

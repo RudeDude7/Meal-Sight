@@ -18,7 +18,7 @@ from datetime import datetime
 from mealsight.config.settings import settings
 from mealsight.db import get_pantry_db, get_recipe_db
 from mealsight.db.connection import Database
-from mealsight.matching.normalize import normalize_ingredient
+from mealsight.matching.normalize import fold_accents, normalize_ingredient
 from mealsight.matching.synonyms import load_synonym_map, resolve_canonical
 from mealsight.pantry._datetime_utils import parse_sqlite_timestamp
 from mealsight.pantry.deduction import is_indivisible
@@ -213,6 +213,13 @@ async def update_pantry(
             )
         else:
             shelf_days = resolve_shelf_life(canonical, item.category, shelf_life_map)
+            shown = typed if typed != canonical else None
+            if shown is None and item.vision_text:
+                # A photo item arrives with its name already reduced to the key; the model's own
+                # wording keeps the accent ("demi-crème"). Show that when it is the same ingredient.
+                said = clean_name(item.vision_text)
+                if fold_accents(said) != said and normalize_ingredient(said) == canonical:
+                    shown = said
             try:
                 await pantry_db.execute(
                     """
@@ -233,7 +240,7 @@ async def update_pantry(
                         item.vision_confidence,
                         int(item.vision_uncertain),
                         # The name as typed, shown back as typed. The match key above is untouched.
-                        typed if typed != canonical else None,
+                        shown,
                     ),
                 )
             except sqlite3.IntegrityError as exc:

@@ -99,7 +99,7 @@ async def test_a_rename_keeps_the_new_name_as_typed(pantry_db: Database) -> None
     await _add(pantry_db, "egg")
     item_id = int((await pantry_db.fetch_one("SELECT id FROM pantry WHERE name = 'egg'"))["id"])  # type: ignore[index]
     result = await edit_pantry_item(item_id, {"name": "Crème Fraîche"}, pantry_db=pantry_db, synonym_map={})
-    assert result.item.name == "cr me fra che" and result.item.display_name == "Crème Fraîche"
+    assert result.item.name == "creme fraiche" and result.item.display_name == "Crème Fraîche"
 
 
 async def test_a_null_byte_in_a_rename_is_stripped(pantry_db: Database) -> None:

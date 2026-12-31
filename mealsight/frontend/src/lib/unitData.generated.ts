@@ -297,18 +297,63 @@ export const INDIVISIBLE_UNITS: string[] = [
 export const IRREGULAR_SINGULARS: Record<string, string> = {
   "leaves": "leaf",
   "loaves": "loaf",
-  "halves": "half"
+  "halves": "half",
+  "chillies": "chilli",
+  "cookies": "cookie",
+  "brownies": "brownie",
+  "smoothies": "smoothie",
+  "veggies": "veggie",
+  "zucchinis": "zucchini",
+  "krispies": "krispies",
+  "fries": "fries"
 }
 
 export const UNCOUNTABLE_EXCEPTIONS: string[] = [
   "asparagus",
+  "brussels",
   "chives",
+  "christmas",
   "citrus",
   "couscous",
+  "frais",
   "greens",
   "grits",
   "hummus",
+  "khus",
+  "madras",
+  "mars",
   "molasses",
   "oats",
-  "peas"
+  "pastis",
+  "peas",
+  "plus",
+  "status",
+  "swiss",
+  "this"
+]
+
+export const NOT_PLURAL_WORDS: string[] = [
+  "appears",
+  "comes",
+  "contains",
+  "gives",
+  "goes",
+  "holds",
+  "includes",
+  "keeps",
+  "looks",
+  "makes",
+  "means",
+  "needs",
+  "ones",
+  "resembles",
+  "says",
+  "seems",
+  "shows",
+  "smells",
+  "sounds",
+  "stays",
+  "tastes",
+  "themselves",
+  "uses"
 ]

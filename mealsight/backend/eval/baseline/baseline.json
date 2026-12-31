@@ -41,6 +41,15 @@
         "difference": "1 row: 'or corn' became 'sweetcorn'. The fixture's raw vision output 'canned or jarred corn' used to normalise to the nonsense name 'or corn'; the connector fix in 91b77c4 corrects it. The fixture file (a22be828984b) and the hashing are unchanged",
         "effect": "cookable set identical (68 of 68); one recipe's score moves (Chicken & mushroom Hotpot 0.8 to 0.9) and no recipe's can_cook changes",
         "why_not_rerecorded": "Dimensions 2 and 4 were measured on f23f3314d453 and have not been re-run on the new pantry; overwriting the hash would claim they were"
+      },
+      {
+        "sha256": "2770ba40819c",
+        "rows": 89,
+        "since_commit": "the accent-fold and dangling-preposition change (this commit)",
+        "verified": "2026-12-30",
+        "difference": "1 row fewer: 'strawberry in' merged into 'strawberry'. The fixture's raw vision output 'strawberries in container' used to normalise to 'strawberry in' (stripping 'container' left its preposition behind), so the fixture recorded two rows for one item; 89 is the true count. The fixture file (a22be828984b) is unchanged",
+        "effect": "all 250 recipes matched against the old and the new pantry on the old and the new code: can_cook identical (73 of 250 both ways) and exactly one score moves, Lamb Rogan josh 0.0571 to 0.1286, because 'Tomato Purée' used to normalise to 'tomato pur e' and now matches the pantry's 'tomato puree'. That change comes from the accent fold, not from the pantry row",
+        "why_not_rerecorded": "Dimensions 2 and 4 were measured on f23f3314d453 and have not been re-run on the new pantry or the new normalizer; overwriting the hash would claim they were"
       }
     ],
     "pantry_fixture_sha256": "a22be828984b",

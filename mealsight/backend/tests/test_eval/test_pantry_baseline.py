@@ -55,10 +55,12 @@ async def test_the_demo_pantry_built_from_the_fixture_matches_the_baseline_or_a_
     snapshot = await pantry_snapshot()
 
     provenance = json.loads(BASELINE_PATH.read_text())["provenance"]
-    accepted = {provenance["pantry_content_sha256"]} | {
-        e["sha256"] for e in provenance.get("pantry_content_equivalents", [])
+    # Each accepted hash carries ITS OWN row count. The baseline's pantry had 90 rows; the equivalent recorded
+    # for the dangling-preposition fix has 89, because "strawberry in" and "strawberry" were always one item
+    # and the fixture recorded two only because the old normalizer left "in" behind. 89 is the true count.
+    accepted = {provenance["pantry_content_sha256"]: provenance["pantry_rows"]} | {
+        e["sha256"]: e["rows"] for e in provenance.get("pantry_content_equivalents", [])
     }
-    assert snapshot["rows_at_run_start"] == provenance["pantry_rows"]
     assert snapshot["fixture_sha256"] == provenance["pantry_fixture_sha256"], (
         "the fixture file itself changed"
     )
@@ -68,3 +70,4 @@ async def test_the_demo_pantry_built_from_the_fixture_matches_the_baseline_or_a_
         "changed and why, then either fix it or record it (with evidence) under "
         "provenance.pantry_content_equivalents"
     )
+    assert snapshot["rows_at_run_start"] == accepted[snapshot["pantry_content_sha256"]]

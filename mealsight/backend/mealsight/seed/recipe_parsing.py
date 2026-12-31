@@ -32,6 +32,9 @@ _UNICODE_FRACTIONS: dict[str, str] = {
     "⅘": " 4/5",
     "⅙": " 1/6",
     "⅚": " 5/6",
+    "⅐": " 1/7",
+    "⅑": " 1/9",
+    "⅒": " 1/10",
     "⅛": " 1/8",
     "⅜": " 3/8",
     "⅝": " 5/8",
@@ -363,7 +366,9 @@ def _measure_text(item: dict[str, Any]) -> str:
 # A unit-less quantity is a count ("3", "3 Medium") only when the measure is nothing but a number and an
 # optional size word. "5 tbs" parses with no unit (the parser does not know "tbs") and must never be added to
 # "6 tblsp" as if both were counts.
-_COUNT_MEASURE = re.compile(r"^[\d\s/.¼½¾⅓⅔⅛]*\s*(small|medium|large|extra large)?$", re.IGNORECASE)
+_COUNT_MEASURE = re.compile(
+    rf"^[\d\s/.{''.join(_UNICODE_FRACTIONS)}]*\s*(small|medium|large|extra large)?$", re.IGNORECASE
+)
 
 
 def _quantities_add(base: dict[str, Any], item: dict[str, Any]) -> bool:

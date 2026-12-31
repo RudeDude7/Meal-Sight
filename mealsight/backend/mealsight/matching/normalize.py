@@ -11,6 +11,7 @@ takes a string in and returns a string out.
 from __future__ import annotations
 
 import re
+import unicodedata
 
 # Packaging/container words: describe how the ingredient was packaged, not
 # what it is. "a" and "of" are included because they show up constantly in
@@ -136,6 +137,50 @@ PROTECTED_TERMS: frozenset[tuple[str, ...]] = frozenset(
 _CONNECTORS = frozenset({"or", "and", "with"})
 
 _NON_WORD_RE = re.compile(r"[^a-z0-9\s]")
+
+# Letters that do not decompose into a base letter plus a combining mark, so NFKD alone leaves them
+# non-ASCII (and the regex above would turn each into a space: "straße" -> "stra e"). Each maps to
+# the spelling a keyboard without them would type. Registered in eval provenance: it decides what
+# every name becomes, so a change to it must be attributable.
+ACCENT_LETTER_MAP = {
+    "ß": "ss",
+    "æ": "ae",
+    "œ": "oe",
+    "ø": "o",
+    "ł": "l",
+    "đ": "d",
+    "ð": "d",
+    "þ": "th",
+    "ı": "i",
+    "Æ": "AE",
+    "Œ": "OE",
+    "Ø": "O",
+    "Ł": "L",
+    "Đ": "D",
+    "Ð": "D",
+    "Þ": "Th",
+}
+
+# Prepositions left stranded when the container/prep words around them are stripped
+# ("strawberries in a container" -> "strawberry in").
+_DANGLING_WORDS = frozenset({"in", "of", "on", "from", "for", "to", "at", "by", "into", "inside"})
+
+
+def fold_accents(text: str) -> str:
+    """Folds accented Latin letters to their plain ASCII base ("crème" -> "creme", "jalapeño" ->
+    "jalapeno") so a name typed with or without the accent is one ingredient. Decomposes (NFKD),
+    drops the combining marks, and maps the few letters that do not decompose (ACCENT_LETTER_MAP).
+    Runs BEFORE lowercasing so the capital forms fold too. Letters of other scripts are left
+    alone: they are still not ingredients this matcher can compare."""
+    # A vulgar fraction ("½") is a quantity, not a letter of the name. NFKD would turn it into "1⁄2", which
+    # the regex then splits into the digits "1 2" and leaves in the key ("½ avocado" -> "1 2 avocado"). It is
+    # dropped, as it always was (a name never carried its quantity), so the ingredient still matches.
+    text = "".join(" " if "<fraction>" in unicodedata.decomposition(ch) else ch for ch in text)
+    mapped = "".join(ACCENT_LETTER_MAP.get(ch, ch) for ch in text)
+    decomposed = unicodedata.normalize("NFKD", mapped)
+    return "".join(ch for ch in decomposed if not unicodedata.combining(ch))
+
+
 _WHITESPACE_RE = re.compile(r"\s+")
 
 # Words a naive "strip trailing s" rule would mangle — already singular,
@@ -152,18 +197,69 @@ UNCOUNTABLE_EXCEPTIONS = frozenset(
         "grits",
         "oats",
         "peas",
+        "brussels",
+        "swiss",
+        "christmas",
+        "madras",
+        "frais",
+        "this",
+        "plus",
+        "status",
+        "pastis",
+        "khus",
+        "mars",
     }
 )
 
+# Verb forms and other non-ingredient words ending in "s". A name can carry a hedge sentence
+# ("Meat looks like ham or pork"), and a rule that strips an "s" from a plural noun strips it from
+# a verb just as happily ("looks" -> "look" is wrong; the stored words must be the ones typed).
+NOT_PLURAL_WORDS = frozenset(
+    {
+        "looks",
+        "seems",
+        "appears",
+        "contains",
+        "includes",
+        "resembles",
+        "says",
+        "gives",
+        "holds",
+        "keeps",
+        "needs",
+        "shows",
+        "stays",
+        "uses",
+        "makes",
+        "comes",
+        "goes",
+        "means",
+        "tastes",
+        "smells",
+        "sounds",
+        "ones",
+        "themselves",
+    }
+)
+
+# Plurals whose singular does not follow the "ies" -> "y" rule (a chilli, not a chilly).
 IRREGULAR_SINGULARS = {
     "leaves": "leaf",
     "loaves": "loaf",
     "halves": "half",
+    "chillies": "chilli",
+    "cookies": "cookie",
+    "brownies": "brownie",
+    "smoothies": "smoothie",
+    "veggies": "veggie",
+    "zucchinis": "zucchini",
+    "krispies": "krispies",
+    "fries": "fries",
 }
 
 
 def singularize_word(word: str) -> str:
-    if word in UNCOUNTABLE_EXCEPTIONS:
+    if word in UNCOUNTABLE_EXCEPTIONS or word in NOT_PLURAL_WORDS:
         return word
     if word in IRREGULAR_SINGULARS:
         return IRREGULAR_SINGULARS[word]
@@ -173,8 +269,11 @@ def singularize_word(word: str) -> str:
         return word[:-3] + "y"
     if word.endswith("oes"):
         return word[:-2]
-    if word.endswith(("ches", "shes", "xes", "ses")):
+    if word.endswith(("ches", "shes", "xes", "sses")):
         return word[:-2]
+    if word.endswith("us"):
+        # "citrus", "asparagus", "hummus": no plural noun an ingredient list uses ends this way.
+        return word
     if word.endswith("s") and not word.endswith("ss"):
         return word[:-1]
     return word
@@ -215,7 +314,16 @@ def normalize_ingredient(name: str) -> str:
     if not name:
         return ""
 
-    lowered = name.lower().replace("-", " ")
+    # An apostrophe is part of a word ("Hellmann's"), not a gap between two; an ampersand is "and".
+    # Both used to become a space, leaving a stray "s" or a missing word.
+    lowered = (
+        fold_accents(name)
+        .lower()
+        .replace("'", "")
+        .replace("\u2019", "")
+        .replace("&", " and ")
+        .replace("-", " ")
+    )
     cleaned = _NON_WORD_RE.sub(" ", lowered)
     words = [w for w in _WHITESPACE_RE.split(cleaned) if w]
 
@@ -229,6 +337,13 @@ def normalize_ingredient(name: str) -> str:
         kept.pop(0)
     while kept and kept[-1] in _CONNECTORS:
         kept.pop()
+    # Stripping a container word can strand its preposition ("strawberries in a container").
+    while kept and kept[-1] in _DANGLING_WORDS:
+        kept.pop()
+        while kept and kept[-1] in _CONNECTORS:
+            kept.pop()
+    while kept and kept[0] in _DANGLING_WORDS:
+        kept.pop(0)
 
     normalized = " ".join(w.replace("_", " ") for w in kept)
     return _WHITESPACE_RE.sub(" ", normalized).strip()

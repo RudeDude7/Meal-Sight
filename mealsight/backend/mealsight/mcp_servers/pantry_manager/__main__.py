@@ -18,8 +18,10 @@ from __future__ import annotations
 
 import asyncio
 
-from mealsight.db import close_all, get_pantry_db, init_database
+from mealsight.db import close_all, get_pantry_db, get_recipe_db, init_database
+from mealsight.matching.synonyms import load_synonym_map
 from mealsight.mcp_servers.pantry_manager.server import mcp
+from mealsight.pantry.name_repair import repair_pantry_keys
 from mealsight.seed.load_shelf_life import load_shelf_life
 from mealsight.utils.logging import get_logger
 
@@ -38,6 +40,12 @@ async def _initialize_schema() -> None:
         created_tables=result.created_tables,
         existing_tables=result.existing_tables,
     )
+    # Safety net for keys an older normalizer damaged; a no-op on a healthy pantry (see name_repair).
+    try:
+        synonyms = await load_synonym_map(get_recipe_db())
+        await repair_pantry_keys(db, synonyms)
+    except Exception:  # a fresh directory has no synonym table yet; the repair is optional
+        logger.warning("pantry_key_repair_skipped", exc_info=True)
 
 
 async def _seed_shelf_life_reference() -> None:

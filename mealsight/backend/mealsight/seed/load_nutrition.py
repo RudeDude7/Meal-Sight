@@ -79,6 +79,15 @@ async def load_nutrition(db: Database | None = None) -> int:
     db = db or get_recipe_db()
 
     entries = load_nutrition_entries()
+    # A key an older normalizer wrote and the current one does not ("extra virgin olive oil") is dead: nothing
+    # looks it up, and INSERT OR REPLACE alone would leave it in the table for ever.
+    stale = [
+        row["ingredient"]
+        for row in await db.fetch_all("SELECT ingredient FROM nutrition_reference")
+        if row["ingredient"] not in entries
+    ]
+    for ingredient in stale:
+        await db.execute("DELETE FROM nutrition_reference WHERE ingredient = ?", (ingredient,))
     for ingredient, values in entries.items():
         await db.execute(
             """

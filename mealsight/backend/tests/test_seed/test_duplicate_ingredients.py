@@ -99,3 +99,21 @@ def test_the_committed_snapshot_has_no_duplicate_ingredient_lines_and_a_valid_di
         if repeated:
             dupes[row["name"]] = repeated
     assert dupes == {}
+
+
+async def test_reloading_nutrition_drops_a_key_the_current_normalizer_no_longer_writes(
+    recipe_db,  # type: ignore[no-untyped-def]
+) -> None:
+    from mealsight.seed.load_nutrition import load_nutrition
+
+    await recipe_db.execute(
+        "INSERT INTO nutrition_reference (ingredient, calories_per_100g, protein_per_100g, carbs_per_100g, "
+        "fat_per_100g, fiber_per_100g, sodium_per_100g, source) "
+        "VALUES ('extra virgin olive oil', 1, 1, 1, 1, 1, 1, 'x')"
+    )
+    await load_nutrition(recipe_db)
+    gone = await recipe_db.fetch_one(
+        "SELECT 1 FROM nutrition_reference WHERE ingredient = 'extra virgin olive oil'"
+    )
+    kept = await recipe_db.fetch_one("SELECT 1 FROM nutrition_reference WHERE ingredient = 'olive oil'")
+    assert gone is None and kept is not None

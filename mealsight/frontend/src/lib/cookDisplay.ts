@@ -1,9 +1,10 @@
+import { amountText } from '@/lib/plurals'
 import { formatCount, isCountUnit } from '@/lib/countText'
 import { canonicalUnit, isIndivisibleUnit } from '@/lib/unitWords'
 import type { DeductedIngredient, SkippedIngredient } from '@/types/cook'
 
 function withUnit(quantity: number, unit: string | null | undefined): string {
-  return unit ? `${quantity} ${unit}` : `${quantity}`
+  return amountText(quantity, unit)
 }
 
 function containersLeft(item: DeductedIngredient): string {

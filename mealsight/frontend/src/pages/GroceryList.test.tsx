@@ -557,7 +557,7 @@ describe('adding what was bought to the pantry', () => {
     await act(async () => button(page, 'Add pear to the pantry')?.click())
 
     expect(page.querySelector('[data-testid="stock-existing"]')?.textContent).toContain(
-      'Your pantry has 2 bag of pear.',
+      'Your pantry has 2 bags of pear.',
     )
     expect(page.querySelector('[data-testid="stock-note"]')?.textContent).toContain(
       'counts pear in bag, so that unit is filled in',

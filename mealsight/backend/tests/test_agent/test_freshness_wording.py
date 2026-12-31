@@ -26,11 +26,11 @@ def test_expiring_items_the_recipe_ignores_are_a_named_tradeoff() -> None:
     assert result["applies"] is True
     text = result["reasoning"]
     assert text.startswith("Tradeoff:")
-    assert "milk (expires today), chicken (expires in 1 day(s))" in text, "soonest first"
+    assert "milk (expires today), chicken (expires in 1 day)" in text, "soonest first"
     assert text.endswith("This recipe uses none of them.")
     single = freshness_dimension(RECIPE, {"spaghetti": 1}, {})["reasoning"]
     assert single == (
-        "Tradeoff: close to expiring in your pantry: spaghetti (expires in 1 day(s)). "
+        "Tradeoff: close to expiring in your pantry: spaghetti (expires in 1 day). "
         "This recipe does not use it."
     )
 
@@ -38,7 +38,7 @@ def test_expiring_items_the_recipe_ignores_are_a_named_tradeoff() -> None:
 def test_a_recipe_that_uses_an_expiring_item_is_unchanged() -> None:
     result = freshness_dimension(RECIPE, {"potato": 2, "chicken": 1}, {})
     assert result["applies"] is True
-    assert "Uses 1 pantry item(s)" in result["reasoning"] and "potato" in result["reasoning"]
+    assert "Uses 1 pantry item" in result["reasoning"] and "potato" in result["reasoning"]
     assert "Tradeoff" not in result["reasoning"]
 
 

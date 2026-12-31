@@ -45,6 +45,7 @@ from mealsight.agent.state import MealSightState
 from mealsight.matching.normalize import normalize_ingredient
 from mealsight.pantry.sufficiency import check_sufficiency
 from mealsight.utils.logging import get_logger
+from mealsight.utils.plurals import count_noun
 
 logger = get_logger("mealsight.agent.nodes.generate_output")
 
@@ -420,7 +421,7 @@ async def _build_available_response(
     try:
         scaled = await _fetch_scale_recipe(runtime, recipe_id, target_servings)
         if scaled:
-            messages.append(f"[{NODE_NAME}] Scaled the recipe to {target_servings} serving(s).")
+            messages.append(f"[{NODE_NAME}] Scaled the recipe to {count_noun(target_servings, 'serving')}.")
     except Exception:
         logger.error("generate_output_scale_recipe_unexpected_failure", exc_info=True)
 
@@ -440,7 +441,8 @@ async def _build_available_response(
         )
         if substitutions:
             messages.append(
-                f"[{NODE_NAME}] Found substitution ideas for {len(substitutions)} missing ingredient(s)."
+                f"[{NODE_NAME}] Found substitution ideas for "
+                f"{count_noun(len(substitutions), 'missing ingredient')}."
             )
     except Exception:
         logger.error("generate_output_find_substitutions_unexpected_failure", exc_info=True)

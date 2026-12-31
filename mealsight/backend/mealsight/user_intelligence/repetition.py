@@ -26,6 +26,7 @@ from mealsight.user_intelligence.scoring import (
     load_recipe_ingredient_names,
     load_recipe_meal_types,
 )
+from mealsight.utils.plurals import count_noun
 
 # A cuisine must account for at least this fraction of the window's
 # meals with a known cuisine (and the window must have at least two such
@@ -121,7 +122,7 @@ async def check_repetition(
         return RepetitionCheck(
             repetition_score=_EXACT_REPEAT_SCORE,
             reason=(
-                f"This exact recipe was already cooked {days_ago} day(s) ago, "
+                f"This exact recipe was already cooked {count_noun(days_ago, 'day')} ago, "
                 f"within the {window_days}-day window."
             ),
             recommendation="too_repetitive",
@@ -149,7 +150,8 @@ async def check_repetition(
             return RepetitionCheck(
                 repetition_score=_PROTEIN_REPETITION_SCORE,
                 reason=(
-                    f"{candidate_protein} has already appeared {protein_count} time(s) in the last "
+                    f"{candidate_protein} has already appeared {count_noun(protein_count, 'time')} "
+                    "in the last "
                     f"{window_days} days, above the configured limit of "
                     f"{settings.max_same_protein_per_week}."
                 ),

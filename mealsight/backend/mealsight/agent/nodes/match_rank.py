@@ -60,6 +60,7 @@ from mealsight.matching.protein import is_general_protein_request, names_include
 from mealsight.pantry.expiring import usable_pantry_names
 from mealsight.pantry.freshness import expiring_uses, freshness_bonus
 from mealsight.utils.logging import get_logger
+from mealsight.utils.plurals import count_noun
 
 logger = get_logger("mealsight.agent.nodes.match_rank")
 
@@ -441,12 +442,14 @@ async def _rank_pool(state: MealSightState, runtime: Runtime[AgentContext]) -> d
                 )
         if excluded_by_diet:
             messages.append(
-                f"[{NODE_NAME}] Excluded {len(excluded_by_diet)} candidate(s) that break a dietary "
+                f"[{NODE_NAME}] Excluded {count_noun(len(excluded_by_diet), 'candidate')} "
+                "that break a dietary "
                 f"restriction: {'; '.join(excluded_by_diet[:5])}."
             )
         if excluded_by_avoid:
             messages.append(
-                f"[{NODE_NAME}] Excluded {len(excluded_by_avoid)} candidate(s) containing something you "
+                f"[{NODE_NAME}] Excluded {count_noun(len(excluded_by_avoid), 'candidate')} "
+                "containing something you "
                 f"asked to avoid: {'; '.join(excluded_by_avoid[:5])}."
             )
         excluded_by_dislike: list[str] = []
@@ -463,7 +466,8 @@ async def _rank_pool(state: MealSightState, runtime: Runtime[AgentContext]) -> d
                 excluded_by_dislike = [f"{e.get('name')} ({', '.join(e['disliked_hits'])})" for e in flagged]
                 scored = [e for e in scored if not e["disliked_hits"]]
                 messages.append(
-                    f"[{NODE_NAME}] Left out {len(flagged)} candidate(s) containing something you dislike: "
+                    f"[{NODE_NAME}] Left out {count_noun(len(flagged), 'candidate')} "
+                    "containing something you dislike: "
                     f"{'; '.join(excluded_by_dislike[:5])}."
                 )
             elif flagged:
@@ -472,7 +476,9 @@ async def _rank_pool(state: MealSightState, runtime: Runtime[AgentContext]) -> d
                     f"({', '.join(sorted({h for e in flagged for h in e['disliked_hits']}))}); keeping them "
                     "rather than recommending nothing."
                 )
-        messages.append(f"[{NODE_NAME}] Matched ingredients against {len(scored)} candidate recipe(s).")
+        messages.append(
+            f"[{NODE_NAME}] Matched ingredients against {count_noun(len(scored), 'candidate recipe')}."
+        )
 
         scored.sort(key=lambda r: r["composite_score"], reverse=True)
 
@@ -512,7 +518,7 @@ async def _rank_pool(state: MealSightState, runtime: Runtime[AgentContext]) -> d
         rated = [e for e in scored if e.get("rating_adjustment")]
         if rated:
             messages.append(
-                f"[{NODE_NAME}] Your past ratings adjusted {len(rated)} candidate(s): "
+                f"[{NODE_NAME}] Your past ratings adjusted {count_noun(len(rated), 'candidate')}: "
                 + "; ".join(f"{e.get('name')} ({e['rating_adjustment']:+.2f})" for e in rated[:5])
                 + "."
             )

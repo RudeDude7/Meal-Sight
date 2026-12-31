@@ -1,6 +1,7 @@
+import { countNoun } from '@/lib/plurals'
 import type { PantryUpdateSummary } from '@/types/recommendation'
 
-const items = (n: number): string => `${n} ${n === 1 ? 'item' : 'items'}`
+const items = (n: number): string => countNoun(n, 'item')
 
 /**
  * What to tell the user after a run that read a photo: how many items it wrote to the pantry. New rows and

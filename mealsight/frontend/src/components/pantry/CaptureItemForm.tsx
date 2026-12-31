@@ -1,3 +1,4 @@
+import { amountText } from '@/lib/plurals'
 import { AmountFields } from '@/components/pantry/AmountFields'
 import { ExpiryEditor } from '@/components/pantry/ExpiryEditor'
 import { Button } from '@/components/primitives/Button'
@@ -23,9 +24,7 @@ function existingLine(form: CaptureForm): string | null {
   const existing = form.existing
   if (existing === null) return null
   const have =
-    existing.quantity === null
-      ? 'an unknown amount'
-      : `${existing.quantity}${existing.unit ? ` ${existing.unit}` : ''}`
+    existing.quantity === null ? 'an unknown amount' : amountText(existing.quantity, existing.unit)
   const added = Number(form.quantity)
   if (form.quantity.trim() === '' || Number.isNaN(added) || added <= 0) {
     return `Already in your pantry: ${have}.`

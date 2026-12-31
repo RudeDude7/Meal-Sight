@@ -25,12 +25,11 @@ from __future__ import annotations
 import math
 from collections.abc import Mapping, Sequence
 
-from mealsight.matching.normalize import IRREGULAR_SINGULARS, singularize_word
 from mealsight.pantry.amounts import to_package_amount, unit_kind
 from mealsight.pantry.count_text import count_text
 from mealsight.pantry.density import density_g_per_ml
 from mealsight.pantry.unit_compat import is_discrete
-from mealsight.units import canonical_unit
+from mealsight.utils.plurals import INVARIANT_UNITS, plural_phrase, unit_label
 
 _TSP_ML = 4.92892159375
 _TBSP_ML = 14.78676478125
@@ -38,16 +37,6 @@ _CUP_ML = 236.5882365
 
 # Units that mean "one of the thing" and carry no measure.
 _COUNT_UNITS = frozenset({"", "whole", "piece", "count", "each", "large", "medium", "small"})
-# Units that are the same word singular and plural.
-_INVARIANT = frozenset({"g", "kg", "ml", "l", "oz", "lb", "tsp", "tbsp", "dl", "cl", "fl oz"})
-# Words for "one of the thing" that are written the same however many there are ("5 count").
-_COUNT_WORD_LABELS = frozenset({"count", "each", "ea", "pc", "whole"})
-# Names that are not counted in the plural: "2 garlic", not "2 garlics".
-_NO_PLURAL = frozenset(
-    {"garlic", "mint", "basil", "parsley", "sage", "thyme", "rosemary", "oregano", "cinnamon", "ginger"}
-)
-# Nouns that take -es after o.
-_O_ES = frozenset({"potato", "tomato", "mango", "mangoes"})
 
 
 def _number(value: float) -> str:
@@ -69,50 +58,11 @@ def _fraction(value: float) -> str:
     return f"{whole} {part}" if whole else part
 
 
-def _plural(word: str, quantity: float) -> str:
-    """The word, pluralised when there is more than one of it ("0.5 cup" is not plural). Last word only."""
-    if quantity <= 1 or not word:
-        return word
-    head, _, last = word.rpartition(" ")
-    last = _pluralise_word(last)
-    return f"{head} {last}" if head else last
-
-
-_IRREGULAR_PLURALS = {singular: plural for plural, singular in IRREGULAR_SINGULARS.items()}
-
-
-def _pluralise_word(word: str) -> str:
-    if word in _NO_PLURAL:
-        return word
-    if word in _IRREGULAR_PLURALS:
-        return _IRREGULAR_PLURALS[word]
-    if word.endswith("s") and not word.endswith("ss"):
-        return word  # already plural ("green onions", "chickpeas")
-    if word in _O_ES:
-        return word + "es"
-    if word.endswith(("ss", "x", "ch", "sh")):
-        return word + "es"
-    if word.endswith("y") and len(word) > 1 and word[-2] not in "aeiou":
-        return word[:-1] + "ies"
-    return word + "s"
+_plural = plural_phrase  # the one rule: mealsight.utils.plurals
 
 
 def _unit_word(unit: str, quantity: float) -> str:
-    return unit if unit in _INVARIANT else _plural(unit, quantity)
-
-
-def unit_label(unit: str | None, quantity: float) -> str:
-    """A unit word as it reads beside this quantity, however it was typed: "1 bunch", "2 bunches", "1 loaf",
-    "2 loaves". The word is made singular with the project's singulariser (mealsight.matching.normalize, the
-    one units.py uses) and then pluralised by the one rule above, so a stored "bunches" reads right at 1 and a
-    stored "bunch" right at 2. Measures (g, ml, tsp) and plain-count words never change; "glass" and
-    "cress" keep their s."""
-    text = (unit or "").strip()
-    if not text or canonical_unit(text) in _INVARIANT or text.lower() in _COUNT_WORD_LABELS:
-        return text
-    head, _, last = text.lower().rpartition(" ")
-    singular = f"{head} {singularize_word(last)}".strip()
-    return _plural(singular, quantity)
+    return unit if unit in INVARIANT_UNITS else _plural(unit, quantity)
 
 
 def quantity_label(quantity: float | None, unit: str | None) -> str | None:

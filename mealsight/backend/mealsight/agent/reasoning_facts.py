@@ -37,6 +37,7 @@ from mealsight.matching.protein import (
     protein_members,
 )
 from mealsight.recipe_engine.scaling import scaled_cook_time
+from mealsight.utils.plurals import count_noun
 
 SOURCE_DATA = "data"
 
@@ -49,10 +50,10 @@ def describe_expiry(days_remaining: Any) -> str | None:
         return None
     days = int(days_remaining)
     if days < 0:
-        return f"expired {abs(days)} day(s) ago"
+        return f"expired {count_noun(abs(days), 'day')} ago"
     if days == 0:
         return "expires today"
-    return f"expires in {days} day(s)"
+    return f"expires in {count_noun(days, 'day')}"
 
 
 def item_names(items: Any, key: str = "name") -> list[str]:
@@ -242,7 +243,8 @@ def freshness_dimension(
     applies = True
     if used:
         sentences.append(
-            f"Uses {len(used)} pantry item(s) at or near the end of their shelf life: {', '.join(used)}."
+            f"Uses {count_noun(len(used), 'pantry item')} at or near the end of their shelf life: "
+            f"{', '.join(used)}."
         )
     elif expiring_by_name:
         soonest_first = sorted(
@@ -331,7 +333,7 @@ def nutrition_dimension(recipe: dict[str, Any]) -> dict[str, Any]:
                 else f"{lead}{nutrition[key]} {unit} {label}"
             )
     servings = nutrition.get("servings")
-    basis = f"Per serving (recipe sized for {servings} serving(s))" if servings else "Per serving"
+    basis = f"Per serving (recipe sized for {count_noun(servings, 'serving')})" if servings else "Per serving"
     sentences = [f"{basis}: {', '.join(parts)}."]
     coverage = nutrition.get("coverage_note") or nutrition.get("coverage_pct")
     if coverage:
@@ -389,13 +391,13 @@ def context_dimension(
     if servings:
         if getattr(unified, "servings_is_default", False):
             sentences.append(
-                f"Sized for {servings} serving(s): no household size is saved and none was stated, "
-                "so that was assumed."
+                f"Sized for {count_noun(servings, 'serving')}: no household size is saved and none was "
+                "stated, so that was assumed."
             )
         elif getattr(unified, "servings_from_profile", False):
-            sentences.append(f"Sized for {servings} serving(s), your saved household size.")
+            sentences.append(f"Sized for {count_noun(servings, 'serving')}, your saved household size.")
         else:
-            sentences.append(f"Sized for {servings} serving(s).")
+            sentences.append(f"Sized for {count_noun(servings, 'serving')}.")
     meal_type = context_signals.get("meal_type")
     if meal_type:
         sentences.append(f"Meal type right now: {meal_type}.")

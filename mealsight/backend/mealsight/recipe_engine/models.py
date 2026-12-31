@@ -128,6 +128,10 @@ class ScaledIngredient(BaseModel):
     unit: str | None
     importance: Importance
     notes: list[str] = []
+    # The unit and the name as they read beside THIS quantity ("1 bunch", "2 bunches"; "1 Tomato"),
+    # from the one rule in mealsight.utils.plurals. `unit` and `name` stay as the recipe wrote them.
+    unit_text: str | None = None
+    name_text: str | None = None
 
     @computed_field  # type: ignore[prop-decorator]
     @property

@@ -83,6 +83,7 @@ from mealsight.config.settings import settings
 from mealsight.perception.models import AudioPerception, TextPerception, VisionPerception, stated_anything
 from mealsight.perception.processor import analyze_fridge_photo, analyze_text_input, analyze_voice_memo
 from mealsight.utils.logging import get_logger
+from mealsight.utils.plurals import count_noun
 
 logger = get_logger("mealsight.agent.nodes.perceive")
 
@@ -124,7 +125,7 @@ _HEARTBEAT_MESSAGES: dict[str, tuple[str, ...]] = {
 
 def _vision_message(result: VisionPerception) -> str:
     if result.total_items_found > 0:
-        return f"[{NODE_NAME}] Found {result.total_items_found} item(s) in your photo."
+        return f"[{NODE_NAME}] Found {count_noun(result.total_items_found, 'item')} in your photo."
     return f"[{NODE_NAME}] Couldn't identify anything in the photo ({result.notes or 'no items found'})."
 
 

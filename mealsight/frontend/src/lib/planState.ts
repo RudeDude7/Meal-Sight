@@ -1,3 +1,4 @@
+import { countNoun } from '@/lib/plurals'
 import { addDays, daysBetween, formatDay, isIsoDate } from '@/lib/planDates'
 import { shoppableSections } from '@/lib/assumedAvailable'
 import { formatCount } from '@/lib/countText'
@@ -745,7 +746,7 @@ export function planListSignature(plan: MealPlanResult): string {
   ])
 }
 
-const items = (n: number): string => `${n} item${n === 1 ? '' : 's'}`
+const items = (n: number): string => countNoun(n, 'item')
 
 /**
  * What updating the Grocery list from a changed plan did, in a sentence a person can check against the list:

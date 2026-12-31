@@ -1,3 +1,4 @@
+import { countNoun } from '@/lib/plurals'
 import { useState } from 'react'
 
 import { rateMeal } from '@/api/history'
@@ -58,7 +59,7 @@ export function MealHistoryTicket({ meal }: MealHistoryTicketProps) {
             {[
               meal.cuisine,
               meal.meal_type,
-              meal.servings_made ? `${meal.servings_made} serving(s)` : null,
+              meal.servings_made ? countNoun(meal.servings_made, 'serving') : null,
             ]
               .filter(Boolean)
               .join(' · ')}

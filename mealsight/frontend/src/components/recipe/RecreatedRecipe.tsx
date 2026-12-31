@@ -28,7 +28,8 @@ export function RecreatedRecipe({ data }: { data: ScaledRecipeResponse }) {
             {scaled.ingredients.map((ing) => (
               <li key={ing.name} className="py-1 text-body-lg text-ink-900">
                 {ing.quantity_display}
-                {ing.unit ? ` ${ing.unit}` : ''} {ing.name}
+                {(ing.unit_text ?? ing.unit) ? ` ${ing.unit_text ?? ing.unit}` : ''}{' '}
+                {ing.name_text ?? ing.name}
                 {ing.notes && ing.notes.length > 0 ? ` (${ing.notes.join('; ')})` : ''}
               </li>
             ))}

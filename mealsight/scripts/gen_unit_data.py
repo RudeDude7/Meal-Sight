@@ -15,6 +15,7 @@ from mealsight.matching.normalize import IRREGULAR_SINGULARS, NOT_PLURAL_WORDS, 
 from mealsight.pantry.deduction import INDIVISIBLE_UNITS
 from mealsight.pantry.unit_compat import DISCRETE_UNITS
 from mealsight.units import COMPARISON_FOLDS, COUNT_WORDS, UNIT_ALIASES
+from mealsight.utils.plurals import COUNT_WORD_LABELS, INVARIANT_UNITS, NO_PLURAL, O_ES
 
 TARGET = Path(__file__).parents[1] / "frontend" / "src" / "lib" / "unitData.generated.ts"
 
@@ -32,7 +33,11 @@ def render() -> str:
         f"export const INDIVISIBLE_UNITS: string[] = {lst(sorted(INDIVISIBLE_UNITS))}\n\n"
         f"export const IRREGULAR_SINGULARS: Record<string, string> = {lst(IRREGULAR_SINGULARS)}\n\n"
         f"export const UNCOUNTABLE_EXCEPTIONS: string[] = {lst(sorted(UNCOUNTABLE_EXCEPTIONS))}\n\n"
-        f"export const NOT_PLURAL_WORDS: string[] = {lst(sorted(NOT_PLURAL_WORDS))}\n"
+        f"export const NOT_PLURAL_WORDS: string[] = {lst(sorted(NOT_PLURAL_WORDS))}\n\n"
+        f"export const INVARIANT_UNITS: string[] = {lst(sorted(INVARIANT_UNITS))}\n\n"
+        f"export const NO_PLURAL: string[] = {lst(sorted(NO_PLURAL))}\n\n"
+        f"export const O_ES: string[] = {lst(sorted(O_ES))}\n\n"
+        f"export const COUNT_WORD_LABELS: string[] = {lst(sorted(COUNT_WORD_LABELS))}\n"
     )
 
 

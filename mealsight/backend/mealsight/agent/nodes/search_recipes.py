@@ -64,6 +64,7 @@ from mealsight.matching.diet import split_restrictions, violated_ingredient_rest
 from mealsight.pantry.expiring import usable_pantry_names
 from mealsight.user_intelligence.models import MealType
 from mealsight.utils.logging import get_logger
+from mealsight.utils.plurals import count_noun
 
 logger = get_logger("mealsight.agent.nodes.search_recipes")
 
@@ -256,7 +257,8 @@ async def search_recipes(state: MealSightState, runtime: Runtime[AgentContext]) 
 
         if results and meal_type is not None and total_matched < MIN_MEAL_TYPE_POOL:
             messages.append(
-                f"[{NODE_NAME}] Only {total_matched} {meal_type}-appropriate recipe(s) exist, too few to "
+                f"[{NODE_NAME}] Only {count_noun(total_matched, meal_type + '-appropriate recipe')} "
+                "exist, too few to "
                 "filter on, so searching every meal type."
             )
             meal_type = None
@@ -323,7 +325,8 @@ async def search_recipes(state: MealSightState, runtime: Runtime[AgentContext]) 
                 widest: tuple[list[dict[str, Any]], int] | None = None
                 if meal_type is not None:
                     trial_messages.append(
-                        f"[{NODE_NAME}] Nothing in those {len(results)} recipe(s) can be cooked from "
+                        f"[{NODE_NAME}] Nothing in those {count_noun(len(results), 'recipe')} "
+                        "can be cooked from "
                         f"your pantry — dropping the {meal_type} meal-type guess."
                     )
                     trial_results, trial_total = await _search(
@@ -383,7 +386,7 @@ async def search_recipes(state: MealSightState, runtime: Runtime[AgentContext]) 
         if results:
             relaxed = len(messages) > 0
             suffix = " after relaxing the search" if relaxed else ""
-            messages.append(f"[{NODE_NAME}] Found {total_matched} matching recipe(s){suffix}.")
+            messages.append(f"[{NODE_NAME}] Found {count_noun(total_matched, 'matching recipe')}{suffix}.")
             logger.info("node_finished", node=NODE_NAME, total_matched=total_matched, relaxed=relaxed)
             return {
                 "recipe_candidates": results,

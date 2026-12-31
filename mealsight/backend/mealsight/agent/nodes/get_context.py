@@ -18,6 +18,7 @@ from langgraph.runtime import Runtime
 from mealsight.agent.context import AgentContext
 from mealsight.agent.state import MealSightState
 from mealsight.utils.logging import get_logger
+from mealsight.utils.plurals import count_noun
 
 logger = get_logger("mealsight.agent.nodes.get_context")
 
@@ -56,7 +57,7 @@ async def get_context(state: MealSightState, runtime: Runtime[AgentContext]) -> 
     if history_result.success and isinstance(history_result.data, dict):
         meals = history_result.data.get("meals", [])
         update["meal_history"] = meals
-        messages.append(f"[{NODE_NAME}] Found {len(meals)} recent meal(s) in your history.")
+        messages.append(f"[{NODE_NAME}] Found {count_noun(len(meals), 'recent meal')} in your history.")
     else:
         messages.append(
             f"[{NODE_NAME}] Couldn't get meal history: {history_result.error or 'unknown error'}."

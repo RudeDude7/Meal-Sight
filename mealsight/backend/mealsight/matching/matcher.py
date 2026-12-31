@@ -34,6 +34,7 @@ from mealsight.matching.normalize import normalize_ingredient
 from mealsight.matching.specificity import find_full_specificity_match, find_partial_specificity_match
 from mealsight.matching.substitutions import SubstitutionOption, load_substitution_map
 from mealsight.matching.synonyms import load_synonym_map, resolve_canonical
+from mealsight.utils.plurals import count_noun
 
 # Lower rank sorts first — a "minimal" flavor-impact substitute is
 # preferred over "noticeable", which is preferred over "significant".
@@ -141,11 +142,11 @@ def _build_summary(
 
     if substitutable:
         subs = "; ".join(f"{item.substitute} for {item.original}" for item in substitutable)
-        parts.append(f"{len(substitutable)} substitution(s) applied ({subs})")
+        parts.append(f"{count_noun(len(substitutable), 'substitution')} applied ({subs})")
 
     if partial:
         notes = "; ".join(f"{item.pantry_match} for {item.name}" for item in partial)
-        parts.append(f"{len(partial)} less-specific match(es) ({notes})")
+        parts.append(f"{count_noun(len(partial), 'less-specific match')} ({notes})")
 
     if critical_missing:
         parts.append(f"missing critical: {', '.join(critical_missing)}")

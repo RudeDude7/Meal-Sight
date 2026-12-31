@@ -357,3 +357,45 @@ export const NOT_PLURAL_WORDS: string[] = [
   "themselves",
   "uses"
 ]
+
+export const INVARIANT_UNITS: string[] = [
+  "cl",
+  "dl",
+  "fl oz",
+  "g",
+  "kg",
+  "l",
+  "lb",
+  "ml",
+  "oz",
+  "tbsp",
+  "tsp"
+]
+
+export const NO_PLURAL: string[] = [
+  "basil",
+  "cinnamon",
+  "garlic",
+  "ginger",
+  "mint",
+  "oregano",
+  "parsley",
+  "rosemary",
+  "sage",
+  "thyme"
+]
+
+export const O_ES: string[] = [
+  "mango",
+  "mangoes",
+  "potato",
+  "tomato"
+]
+
+export const COUNT_WORD_LABELS: string[] = [
+  "count",
+  "ea",
+  "each",
+  "pc",
+  "whole"
+]

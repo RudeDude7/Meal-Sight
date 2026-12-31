@@ -53,6 +53,9 @@ export interface ScaledIngredient {
   quantity_display: string | null
   unit: string | null
   importance: Importance
+  /** The unit and the name as they read beside this quantity ("2 bunches", "1 Tomato"): the server's one rule. */
+  unit_text?: string | null
+  name_text?: string | null
   /** Water or ice: not something to buy (see lib/assumedAvailable). */
   assumed_available?: boolean
   /** Extra uses of the same ingredient that could not be added into one quantity ("plus drizzle"). */

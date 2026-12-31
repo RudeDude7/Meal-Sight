@@ -50,6 +50,7 @@ from mealsight.agent.request_audit import request_notes
 from mealsight.agent.state import MealSightState
 from mealsight.providers import get_audio_provider, get_text_provider
 from mealsight.utils.logging import get_logger
+from mealsight.utils.plurals import count_noun
 
 logger = get_logger("mealsight.agent.nodes.present")
 
@@ -116,7 +117,7 @@ def _ingredients_summary(state: MealSightState) -> str | None:
         return None
     names = [item.name for item in vision.identified_items[:15]]
     suffix = f", and {len(vision.identified_items) - 15} more" if len(vision.identified_items) > 15 else ""
-    return f"Found {vision.total_items_found} item(s): {', '.join(names)}{suffix}"
+    return f"Found {count_noun(vision.total_items_found, 'item')}: {', '.join(names)}{suffix}"
 
 
 def _merged_constraints(state: MealSightState) -> dict[str, Any] | None:

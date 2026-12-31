@@ -574,10 +574,19 @@ async def test_update_pantry_reports_what_the_photo_wrote_so_it_is_never_written
         "updated_count": 1,
         "pantry_before_count": 0,
         "added": [
-            {"name": "onion", "quantity": 3.0, "unit": "count"},
-            {"name": "meat look like pork", "quantity": None, "unit": None},
+            {"name": "onion", "quantity": 3.0, "unit": "count", "text": None},
+            {"name": "meat look like pork", "quantity": None, "unit": None, "text": None},
         ],
-        "updated": [{"name": "apple", "before": 2.0, "after": 5.0, "unit": "count"}],
+        "updated": [
+            {
+                "name": "apple",
+                "before": 2.0,
+                "after": 5.0,
+                "unit": "count",
+                "before_text": None,
+                "after_text": None,
+            }
+        ],
         "added_names": ["onion", "meat look like pork"],
         "updated_names": ["apple"],
         "rounded": [],
@@ -869,7 +878,7 @@ async def test_search_recipes_drops_the_meal_type_filter_when_it_leaves_too_thin
     assert first["meal_type"] == ["breakfast"]
     assert second["meal_type"] is None
     assert result["total_matched"] == 243
-    assert any("Only 7 breakfast-appropriate recipe(s) exist" in m for m in result["stream_messages"])
+    assert any("Only 7 breakfast-appropriate recipes exist" in m for m in result["stream_messages"])
 
 
 async def test_search_recipes_keeps_the_meal_type_filter_when_the_pool_is_large_enough() -> None:
@@ -1556,8 +1565,8 @@ async def test_reason_renders_factual_dimensions_from_data_and_keeps_the_model_t
     assert "You have 2 of this recipe's 3 ingredients: Potatoes, Onion." in ingredients
     assert "Missing: red pepper (optional)." in ingredients
     fresh = reasoning["freshness_reasoning"]["reasoning"]
-    assert "Onion (expired 2 day(s) ago)" in fresh
-    assert "Check before cooking" in fresh and "Potatoes (expired 30 day(s) ago)" in fresh
+    assert "Onion (expired 2 days ago)" in fresh
+    assert "Check before cooking" in fresh and "Potatoes (expired 30 days ago)" in fresh
     context = reasoning["context_reasoning"]["reasoning"]
     assert "EXCEEDS your 30-minute limit by 15 min" in context
     assert "You asked for Indian cuisine; this recipe is Turkish, so that request is not met." in context
@@ -1784,9 +1793,9 @@ def test_expiry_is_rendered_in_words_never_as_a_signed_number() -> None:
     ]
     prompt = reason_module.build_prompt(_unified(), [_candidate()], expiring, {}, [], {})
 
-    assert "chicken: expired 49 day(s) ago" in prompt
+    assert "chicken: expired 49 days ago" in prompt
     assert "milk: expires today" in prompt
-    assert "yogurt: expires in 3 day(s)" in prompt
+    assert "yogurt: expires in 3 days" in prompt
     assert "-49" not in prompt
     assert "day(s) left" not in prompt
 
@@ -1801,7 +1810,7 @@ def test_each_candidate_lists_its_own_ingredients_separately_from_the_pantry() -
     assert "red pepper (optional)" in block
     # Only the expiring item the recipe actually contains is named; chicken
     # is in the pantry's expiring list but not in this recipe.
-    assert "Onion (expired 23 day(s) ago)" in block
+    assert "Onion (expired 23 days ago)" in block
     assert "chicken" not in block
     assert prompt.index("THE USER'S PANTRY") < prompt.index("CANDIDATE RECIPES")
 
@@ -1817,7 +1826,7 @@ def test_ingredient_dimension_explains_a_missing_item_that_is_only_missing_becau
     text = ingredient_match_dimension(recipe, {"banana": -48})["reasoning"]
 
     assert "Missing: banana (important)." in text
-    assert "Not counted as on hand: your pantry lists banana (expired 48 day(s) ago)" in text
+    assert "Not counted as on hand: your pantry lists banana (expired 48 days ago)" in text
 
 
 def test_recipe_with_no_expiring_ingredient_says_none() -> None:
@@ -1845,7 +1854,7 @@ def test_nutrition_numbers_are_rendered_field_by_field() -> None:
     }
     prompt = reason_module.build_prompt(_unified(), [_candidate(nutrition_info=nutrition)], [], {}, [], {})
 
-    assert "nutrition (per serving, at 2 serving(s)): calories 546.0 kcal, protein 10.6 g" in prompt
+    assert "nutrition (per serving, at 2 servings): calories 546.0 kcal, protein 10.6 g" in prompt
 
 
 def test_system_prompt_limits_the_model_to_judgment() -> None:
@@ -2396,7 +2405,7 @@ async def test_present_never_stores_raw_media_bytes_in_the_interaction_record() 
     assert "totally real jpeg bytes" not in serialized
     assert "totally real webm bytes" not in serialized
     assert args["voice_transcript"] == "I have eggs"
-    assert args["ingredients_summary"] == "Found 1 item(s): egg"
+    assert args["ingredients_summary"] == "Found 1 item: egg"
 
 
 async def test_match_rank_excludes_recipes_with_avoided_ingredients_in_code() -> None:

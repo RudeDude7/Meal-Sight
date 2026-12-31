@@ -1,3 +1,4 @@
+import { countNoun } from '@/lib/plurals'
 import { useState } from 'react'
 
 import { Button } from '@/components/primitives/Button'
@@ -24,8 +25,6 @@ interface PlanReadinessProps {
   /** The plan is settled: the note stays, the buttons that would change the plan do not. */
   readOnly?: boolean
 }
-
-const plural = (n: number, word: string): string => `${n} ${word}${n === 1 ? '' : 's'}`
 
 /**
  * What this plan honestly is: how many days could be filled at all, how many of those can be cooked from the
@@ -85,8 +84,8 @@ export function PlanReadiness({
             <div className="flex flex-wrap items-center gap-3">
               <Stamp signal="negative">partial plan</Stamp>
               <p className="text-body-lg text-ink-900">
-                Only {plural(requested - unfilled.length, 'day')} of {requested} could be filled: no
-                more recipes fit your settings.
+                Only {countNoun(requested - unfilled.length, 'day')} of {requested} could be filled:
+                no more recipes fit your settings.
               </p>
             </div>
             {readOnly ? null : relaxations.length > 0 ? (
@@ -119,14 +118,14 @@ export function PlanReadiness({
           <div data-testid="shopping-note">
             <p className="text-body-lg text-ink-900">
               <strong>{readiness.cookable_days}</strong> of{' '}
-              <strong>{plural(readiness.planned_days, 'day')}</strong> can be cooked from what you
-              have.
+              <strong>{countNoun(readiness.planned_days, 'day')}</strong> can be cooked from what
+              you have.
               {buyNames.length > 0 && allFixable && (
                 <>
                   {' '}
                   All {readiness.planned_days} if you buy{' '}
-                  <strong>{plural(buyNames.length, 'thing')}</strong>: {buyNames.join(', ')}. (The
-                  full shopping list below has {plan.total_distinct_ingredients}; these are the
+                  <strong>{countNoun(buyNames.length, 'thing')}</strong>: {buyNames.join(', ')}.
+                  (The full shopping list below has {plan.total_distinct_ingredients}; these are the
                   fewest that make every day cookable.)
                 </>
               )}
@@ -161,7 +160,7 @@ export function PlanReadiness({
                     }
                     disabled={busy}
                   >
-                    {`Plan only the ${plural(readiness.cookable_days, 'day')} I can cook`}
+                    {`Plan only the ${countNoun(readiness.cookable_days, 'day')} I can cook`}
                   </Button>
                 )}
                 <span className="text-label text-steel-400">
@@ -191,7 +190,7 @@ export function PlanReadiness({
                     }}
                     disabled={busy}
                   >
-                    {`${one ? 'Keep it' : 'Keep them'} (${plural(readiness.cookable_days + lockedShopping.length, 'day')})`}
+                    {`${one ? 'Keep it' : 'Keep them'} (${countNoun(readiness.cookable_days + lockedShopping.length, 'day')})`}
                   </Button>
                   <Button
                     variant="ghost"
@@ -201,7 +200,7 @@ export function PlanReadiness({
                     }}
                     disabled={busy}
                   >
-                    {`${one ? 'Take it off too' : 'Take them off too'} (${plural(readiness.cookable_days, 'day')})`}
+                    {`${one ? 'Take it off too' : 'Take them off too'} (${countNoun(readiness.cookable_days, 'day')})`}
                   </Button>
                 </div>
               </div>

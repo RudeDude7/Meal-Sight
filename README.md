@@ -186,7 +186,7 @@ Each passed its unit tests: the code was correct and was never called correctly,
 
 **Prerequisites:** [uv](https://docs.astral.sh/uv/) (fetches the pinned Python 3.11) and Node 20.
 
-**API keys** (copy `mealsight/.env.example` to `mealsight/.env`):
+**API keys** (copy `mealsight/.env.example` to `mealsight/.env` and put your keys in place of the two `replace-me` values. Every command below reads this file, including the offline seeding, so it has to exist first. Any text works to start the app, seed it and browse it; only recommendations and voice memos need real keys):
 
 | Key | Where to get it | Needed for |
 |---|---|---|
@@ -201,10 +201,13 @@ cd mealsight/backend
 uv sync
 # Build the databases offline from the pinned recipe snapshot (or `uv run mealsight-seed` to fetch live from TheMealDB)
 uv run python -m mealsight.seed.seed_all --from-snapshot
-# Seed the demo pantry (90 rows) from test_data/demo_pantry.json
+# Seed the demo pantry (89 rows) from test_data/demo_pantry.json (optional: the app also starts on an empty pantry).
+# It refuses to run while ANY uvicorn or MealSight server is running on the machine, so stop those first.
 PYTHONPATH=. uv run python ../scripts/reset_demo_pantry.py
 uv run uvicorn mealsight.api.app:app --port 8000
 ```
+
+A first start on a directory with no `data/` creates the three databases itself. `GET /health` reports `"degraded"` while the keys are placeholders (the providers are "down") and `recipe_database.status: "down"` until the seed step has run.
 
 **Frontend** (second terminal; the dev server proxies `/api` and `/ws` to port 8000)
 

@@ -1,3 +1,4 @@
+import { amountText } from '@/lib/plurals'
 import { useCallback, useEffect, useRef, useState } from 'react'
 
 import { ApiError } from '@/api/client'
@@ -112,7 +113,7 @@ export function SizesNeeded({ onSaved }: { onSaved: () => void }) {
                 <Well className="flex flex-col gap-2 p-3">
                   <p className="text-body-lg text-ink-900">
                     <span className="font-medium">{n.name}</span> ·{' '}
-                    {n.quantity_text ?? `${n.quantity}${n.unit ? ` ${n.unit}` : ''}`} ·{' '}
+                    {n.quantity_text ?? amountText(n.quantity, n.unit)} ·{' '}
                     <span className="text-ink-600" data-testid="recipes-affected">
                       {recipesText(n.recipes_affected)}
                     </span>

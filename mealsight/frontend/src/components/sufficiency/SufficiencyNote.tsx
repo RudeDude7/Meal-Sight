@@ -1,3 +1,4 @@
+import { countNoun } from '@/lib/plurals'
 import { Stamp } from '@/components/primitives/Stamp'
 import type { Sufficiency } from '@/types/sufficiency'
 
@@ -5,8 +6,6 @@ interface SufficiencyNoteProps {
   /** Absent means nothing was checked (no pantry read, no matched lines): then nothing is claimed. */
   sufficiency: Sufficiency | null | undefined
 }
-
-const plural = (n: number): string => `${n} ${n === 1 ? 'line' : 'lines'}`
 
 /**
  * Is there ENOUGH of what you already have? One component for every place a recipe is shown: the recommendation's
@@ -39,7 +38,7 @@ export function SufficiencyNote({ sufficiency }: SufficiencyNoteProps) {
       {sufficiency.not_checked_count > 0 ? (
         <details data-testid="sufficiency-not-checked">
           <summary className="cursor-pointer text-label text-steel-400">
-            {`Quantities not checked for ${sufficiency.not_checked_count} of ${plural(total)} you have.`}
+            {`Quantities not checked for ${sufficiency.not_checked_count} of ${countNoun(total, 'line')} you have.`}
           </summary>
           <ul className="mt-1 flex flex-col gap-0.5">
             {sufficiency.not_checked.map((line) => (
@@ -52,7 +51,7 @@ export function SufficiencyNote({ sufficiency }: SufficiencyNoteProps) {
       ) : (
         sufficiency.short.length === 0 && (
           <p className="text-label text-steel-400" data-testid="sufficiency-all-checked">
-            {`Quantities checked for all ${plural(total)} you have: enough.`}
+            {`Quantities checked for all ${countNoun(total, 'line')} you have: enough.`}
           </p>
         )
       )}

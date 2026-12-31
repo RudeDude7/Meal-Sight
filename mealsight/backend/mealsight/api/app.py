@@ -111,6 +111,16 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     app.state.mcp_startup = McpStartup()
 
     async def prepare_then_start_mcp() -> None:
+        # A fresh data directory has no tables at all. The three databases are created here, one after the
+        # other, BEFORE anything else touches them: the grocery migration below needs the pantry and recipe
+        # tables, and three MCP servers each creating the same new file at once fail with
+        # "database is locked". Idempotent, so on an existing directory it changes nothing.
+        try:
+            from mealsight.db.init import init_all_databases
+
+            await init_all_databases()
+        except Exception:
+            logger.error("database_init_failed", exc_info=True)
         # A deployed demo reloads its pantry from the fixture each time the container starts, before the MCP
         # servers open their own connections, so the pantry is never older than the container (see
         # mealsight.seed.demo_pantry). Off unless DEMO_RESET_ON_STARTUP is set; never blocks the port opening.

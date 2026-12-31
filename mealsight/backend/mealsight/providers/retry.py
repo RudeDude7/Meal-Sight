@@ -26,6 +26,7 @@ import httpx
 from mealsight.config.settings import settings
 from mealsight.providers import credentials, outcomes
 from mealsight.providers.exceptions import ProviderTimeout, ProviderUnavailable, RateLimitExceeded
+from mealsight.utils.plurals import count_noun
 
 RETRYABLE_STATUS_CODES = frozenset({429, 500, 502, 503, 504})
 
@@ -67,7 +68,7 @@ async def request_with_retry(
             if attempt >= max_retries:
                 outcomes.record(provider, outcomes.PROVIDER_ERROR)
                 raise ProviderTimeout(
-                    f"{provider} timed out after {attempt + 1} attempt(s)",
+                    f"{provider} timed out after {count_noun(attempt + 1, 'attempt')}",
                     provider=provider,
                     model_id=model_id,
                     cause=exc,
@@ -87,7 +88,7 @@ async def request_with_retry(
             if attempt >= max_retries:
                 outcomes.record(provider, outcomes.PROVIDER_ERROR)
                 raise ProviderUnavailable(
-                    f"{provider} unreachable after {attempt + 1} attempt(s): {exc}",
+                    f"{provider} unreachable after {count_noun(attempt + 1, 'attempt')}: {exc}",
                     provider=provider,
                     model_id=model_id,
                     cause=exc,
@@ -118,13 +119,13 @@ async def request_with_retry(
             if response.status_code == 429:
                 outcomes.record(provider, outcomes.RATE_LIMITED)
                 raise RateLimitExceeded(
-                    f"{provider} rate limit exceeded after {attempt + 1} attempt(s)",
+                    f"{provider} rate limit exceeded after {count_noun(attempt + 1, 'attempt')}",
                     provider=provider,
                     model_id=model_id,
                 )
             outcomes.record(provider, outcomes.PROVIDER_ERROR)
             raise ProviderUnavailable(
-                f"{provider} returned HTTP {response.status_code} after {attempt + 1} attempt(s)",
+                f"{provider} returned HTTP {response.status_code} after {count_noun(attempt + 1, 'attempt')}",
                 provider=provider,
                 model_id=model_id,
             )

@@ -34,7 +34,7 @@ import argparse
 import asyncio
 import logging
 
-from mealsight.db import get_recipe_db, init_database
+from mealsight.db import close_all, get_recipe_db, init_database
 from mealsight.utils.logging import get_logger
 
 from .load_nutrition import coverage_report, load_nutrition, print_coverage_report
@@ -52,6 +52,15 @@ MIN_NUTRITION_ENTRIES = 120
 
 
 async def _run(from_snapshot: bool = False) -> int:
+    # However it ends, close the connections: an open one keeps the process alive after a traceback, so a
+    # failed seed would otherwise print its error and then hang the terminal.
+    try:
+        return await _seed(from_snapshot)
+    finally:
+        await close_all()
+
+
+async def _seed(from_snapshot: bool = False) -> int:
     warnings: list[str] = []
 
     db = get_recipe_db()

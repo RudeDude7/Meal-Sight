@@ -157,9 +157,16 @@ export interface PantryUpdateSummary {
   /** What the pantry held before this photo, or null when that could not be read. */
   pantry_before_count?: number | null
   /** Each item the photo added, as stored (the amount may be unknown). */
-  added?: { name: string; quantity: number | null; unit: string | null }[]
+  added?: { name: string; quantity: number | null; unit: string | null; text?: string | null }[]
   /** Each item the photo changed: what it held before and what it holds now. */
-  updated?: { name: string; before: number | null; after: number | null; unit: string | null }[]
+  updated?: {
+    name: string
+    before: number | null
+    after: number | null
+    unit: string | null
+    before_text?: string | null
+    after_text?: string | null
+  }[]
   /** Counts the photo gave as a fraction of something used whole (1.5 packets), rounded to a whole one. */
   rounded?: { name: string; from: number; to: number | null }[]
 }

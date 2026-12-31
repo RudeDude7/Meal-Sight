@@ -26,6 +26,7 @@ from fractions import Fraction
 from mealsight.db.connection import Database
 from mealsight.recipe_engine.models import ScaledIngredient, ScaledRecipe
 from mealsight.recipe_engine.search import get_recipe
+from mealsight.utils.plurals import name_label, unit_label
 
 # Units that name a continuous, divisible measure — halving or doubling
 # them produces another perfectly sensible measurement.
@@ -33,6 +34,7 @@ MEASURABLE_UNITS: frozenset[str] = frozenset({"tbsp", "tsp", "kg", "g", "ml", "l
 
 # Units that name discrete, countable items — these round to a whole
 # number after scaling, never a fraction of one.
+COUNT_WORD_UNITS: frozenset[str] = frozenset({"count", "each", "whole", "piece"})
 COUNTABLE_UNITS: frozenset[str] = frozenset(
     {"clove", "can", "tin", "slice", "stick", "piece", "packet", "bunch"}
 )
@@ -70,6 +72,27 @@ _NEGLIGIBLE: dict[str, tuple[float, str]] = {
 # _adjust_cook_time's docstring for why, and how.
 _COOK_TIME_ADJUSTMENT_HIGH = 2.0
 _COOK_TIME_ADJUSTMENT_LOW = 0.5
+
+
+def _numeric(display: str | None) -> float | None:
+    """The number in a quantity_display ("2", "1/4", "1 1/2", "1.5"), or None when it is not one."""
+    if not display:
+        return None
+    try:
+        return float(sum(Fraction(part) for part in display.split()))
+    except (ValueError, ZeroDivisionError):
+        return None
+
+
+def _agree(name: str, unit: str | None, display: str | None) -> tuple[str | None, str]:
+    """(unit_text, name_text): the unit and a counted name made to agree with the quantity. A name is only
+    counted when there is no measure beside it ("2 eggs"; "2 cups flour" leaves "flour" alone)."""
+    quantity = _numeric(display)
+    if quantity is None:
+        return unit, name
+    unit_text = unit_label(unit, quantity) if unit else None
+    counted = not unit or unit in COUNT_WORD_UNITS
+    return unit_text, name_label(name, quantity) if counted else name
 
 
 def _format_quantity(value: float) -> str:
@@ -179,6 +202,8 @@ async def scale_recipe(db: Database, recipe_id: str, target_servings: int) -> Sc
     scaled_ingredients: list[ScaledIngredient] = []
     for ingredient in recipe.ingredients:
         if ingredient.unit in NON_SCALING_UNITS or ingredient.quantity is None:
+            shown = _format_quantity(ingredient.quantity) if ingredient.quantity is not None else None
+            unit_text, name_text = _agree(ingredient.name, ingredient.unit, shown)
             scaled_ingredients.append(
                 ScaledIngredient(
                     name=ingredient.name,
@@ -188,11 +213,14 @@ async def scale_recipe(db: Database, recipe_id: str, target_servings: int) -> Sc
                     unit=ingredient.unit,
                     importance=ingredient.importance,
                     notes=ingredient.notes,
+                    unit_text=unit_text,
+                    name_text=name_text,
                 )
             )
             continue
 
         display, unit = _scale_quantity(ingredient.quantity, ingredient.unit, scale_factor)
+        unit_text, name_text = _agree(ingredient.name, unit, display)
         scaled_ingredients.append(
             ScaledIngredient(
                 name=ingredient.name,
@@ -200,6 +228,8 @@ async def scale_recipe(db: Database, recipe_id: str, target_servings: int) -> Sc
                 unit=unit,
                 importance=ingredient.importance,
                 notes=ingredient.notes,
+                unit_text=unit_text,
+                name_text=name_text,
             )
         )
 

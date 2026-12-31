@@ -93,4 +93,43 @@ describe('the recommendation’s ingredient list', () => {
     )
     expect(host.textContent).toContain('Frittata') // still the recommendation
   })
+
+  it('writes a counted name and a unit in agreement with their quantity, as the server worded them', async () => {
+    const result: RecommendationResult = {
+      ...RESULT,
+      scaled_recipe: {
+        ...RESULT.scaled_recipe!,
+        ingredients: [
+          {
+            name: 'Tomatoes',
+            quantity_display: '1',
+            unit: null,
+            importance: 'critical',
+            name_text: 'Tomato',
+          },
+          {
+            name: 'Parsley',
+            quantity_display: '2',
+            unit: 'bunch',
+            importance: 'important',
+            unit_text: 'bunches',
+            name_text: 'Parsley',
+          },
+        ],
+      },
+      matched_ingredients: [
+        { name: 'Tomatoes', quantity_display: '1', unit: null },
+        { name: 'Parsley', quantity_display: '2', unit: 'bunch' },
+      ],
+    }
+    const host = document.createElement('div')
+    document.body.append(host)
+    hosts.push(host)
+    await act(async () => {
+      createRoot(host).render(<CookableResult result={result} />)
+    })
+    expect(host.textContent).toContain('1 Tomato')
+    expect(host.textContent).not.toContain('1 Tomatoes')
+    expect(host.textContent).toContain('2 bunches Parsley')
+  })
 })

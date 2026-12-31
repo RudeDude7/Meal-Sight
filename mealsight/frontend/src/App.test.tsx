@@ -88,3 +88,18 @@ describe('a fresh visitor opening a link they were sent', () => {
     expect(page.querySelector('[data-testid="pitch"]')).not.toBeNull() // the app says what it does first
   })
 })
+
+describe('an address the app has no page for', () => {
+  it('says so inside the navigation, names the address and offers a way home', async () => {
+    const page = await open('/nonexistent')
+    expect(page.querySelector('[data-testid="not-found"]')?.textContent).toContain('/nonexistent')
+    expect(page.textContent).toContain('Page not found')
+    expect(page.textContent).toContain('Pantry') // the navigation is still there
+    expect(page.querySelector('[data-testid="not-found"] a')?.getAttribute('href')).toBe('/')
+  })
+
+  it('does not swallow a real page', async () => {
+    const page = await open('/profile')
+    expect(page.querySelector('[data-testid="not-found"]')).toBeNull()
+  })
+})

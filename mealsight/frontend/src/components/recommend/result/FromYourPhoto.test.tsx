@@ -36,10 +36,19 @@ const base: RecommendationResult = {
     updated_names: ['tomato'],
     pantry_before_count: 0,
     added: [
-      { name: 'lettuce', quantity: 2, unit: 'package' },
+      { name: 'lettuce', quantity: 2, unit: 'package', text: '2 packages' },
       { name: 'milk', quantity: null, unit: null },
     ],
-    updated: [{ name: 'tomato', before: 2, after: 5, unit: 'count' }],
+    updated: [
+      {
+        name: 'tomato',
+        before: 2,
+        after: 5,
+        unit: 'count',
+        before_text: '2 count',
+        after_text: '5 count',
+      },
+    ],
   },
 }
 
@@ -51,9 +60,11 @@ describe('From your photo', () => {
     )
     const added = page.querySelector('[data-testid="photo-added"]')?.textContent ?? ''
     expect(added).toContain('lettuce')
-    expect(added).toContain('2 package')
+    expect(added).toContain('2 packages')
     expect(added).toContain('amount not read')
-    expect(page.querySelector('[data-testid="photo-updated"]')?.textContent).toContain('2 → 5')
+    expect(page.querySelector('[data-testid="photo-updated"]')?.textContent).toContain(
+      '2 count → 5 count',
+    )
   })
 
   it('says how many items the pantry held when it was not empty', () => {

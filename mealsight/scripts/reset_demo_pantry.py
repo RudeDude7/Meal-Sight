@@ -93,6 +93,15 @@ def _live_processes() -> list[str]:
 
 
 async def _reset(session: bool = False) -> int:
+    from mealsight.db import close_all
+
+    try:
+        return await _reset_inner(session)
+    finally:
+        await close_all()  # an open connection would keep the process alive after an error
+
+
+async def _reset_inner(session: bool = False) -> int:
     from mealsight.config.settings import settings
     from mealsight.db import close_all
     from mealsight.seed.demo_pantry import load_demo_pantry

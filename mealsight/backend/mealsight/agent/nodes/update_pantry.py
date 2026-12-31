@@ -25,6 +25,7 @@ from mealsight.config.settings import settings
 from mealsight.pantry.expiring import split_usable_and_waste
 from mealsight.perception.processor import to_pantry_item_inputs
 from mealsight.utils.logging import get_logger
+from mealsight.utils.plurals import count_noun
 
 logger = get_logger("mealsight.agent.nodes.update_pantry")
 
@@ -61,7 +62,12 @@ async def _apply_pantry_update(
         "updated_count": int(data.get("updated_count", 0)),
         "pantry_before_count": held_before,
         "added": [
-            {"name": str(d.get("canonical_name")), "quantity": d.get("quantity_after"), "unit": d.get("unit")}
+            {
+                "name": str(d.get("canonical_name")),
+                "quantity": d.get("quantity_after"),
+                "unit": d.get("unit"),
+                "text": d.get("quantity_text"),
+            }
             for d in details
             if d.get("action") == "added"
         ],
@@ -71,6 +77,8 @@ async def _apply_pantry_update(
                 "before": d.get("quantity_before"),
                 "after": d.get("quantity_after"),
                 "unit": d.get("unit"),
+                "before_text": d.get("quantity_before_text"),
+                "after_text": d.get("quantity_text"),
             }
             for d in details
             if d.get("action") == "updated"
@@ -85,13 +93,15 @@ async def _apply_pantry_update(
         ],
     }
     messages = [
-        f"[{NODE_NAME}] Pantry updated: {data.get('added_count', 0)} new item(s), "
-        f"{data.get('updated_count', 0)} quantity update(s)."
+        f"[{NODE_NAME}] Pantry updated: {count_noun(int(data.get('added_count', 0)), 'new item')}, "
+        f"{count_noun(int(data.get('updated_count', 0)), 'quantity update')}."
     ]
     flagged = data.get("flagged_items") or []
     if flagged:
         names = ", ".join(item.get("name", "?") for item in flagged)
-        messages.append(f"[{NODE_NAME}] {len(flagged)} pantry item(s) haven't been seen in a while: {names}.")
+        messages.append(
+            f"[{NODE_NAME}] {count_noun(len(flagged), 'pantry item')} haven't been seen in a while: {names}."
+        )
     return messages, written
 
 
@@ -113,13 +123,14 @@ async def _check_expiring(
     messages: list[str] = []
     if usable:
         names = ", ".join(item.get("name", "?") for item in usable)
-        messages.append(f"[{NODE_NAME}] {len(usable)} item(s) expiring soon: {names}.")
+        messages.append(f"[{NODE_NAME}] {count_noun(len(usable), 'item')} expiring soon: {names}.")
     else:
         messages.append(f"[{NODE_NAME}] Nothing expiring soon.")
     if waste:
         names = ", ".join(f"{item.get('name', '?')} ({item['days_overdue']}d overdue)" for item in waste)
         messages.append(
-            f"[{NODE_NAME}] {len(waste)} item(s) are more than {settings.expired_grace_days} days past "
+            f"[{NODE_NAME}] {count_noun(len(waste), 'item')} more than "
+            f"{settings.expired_grace_days} days past "
             f"their estimated shelf life, so they are treated as waste rather than ingredients to use "
             f"up: {names}. Log them as waste to clear them from the pantry."
         )
@@ -134,7 +145,7 @@ async def _fetch_pantry_items(
         return [], [f"[{NODE_NAME}] Couldn't read back the pantry: {result.error or 'unknown error'}."]
 
     items = result.data.get("items", [])
-    return items, [f"[{NODE_NAME}] Pantry now has {len(items)} item(s) on record."]
+    return items, [f"[{NODE_NAME}] Pantry now has {count_noun(len(items), 'item')} on record."]
 
 
 async def update_pantry(state: MealSightState, runtime: Runtime[AgentContext]) -> dict[str, Any]:

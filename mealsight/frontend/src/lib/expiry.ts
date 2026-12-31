@@ -1,3 +1,4 @@
+import { countNoun } from '@/lib/plurals'
 import type { PantryItem } from '@/types/pantry'
 
 /** "2026-12-14" as a calendar date in the viewer's zone, not as UTC midnight (which can read as the day before). */
@@ -19,13 +20,9 @@ export function isExpired(item: PantryItem): boolean {
   return item.days_remaining !== null && item.days_remaining < 0
 }
 
-function plural(count: number, unit: string): string {
-  return `${count} ${unit}${count === 1 ? '' : 's'}`
-}
-
 /** "6 months", "1 week": a duration as the pack would print it. */
 export function describeDuration(value: number, unit: string): string {
-  return plural(value, unit.replace(/s$/, ''))
+  return countNoun(value, unit.replace(/s$/, ''))
 }
 
 /** "3d left", "today", "2d overdue": the countdown alone, with no claim about where the date came from. */

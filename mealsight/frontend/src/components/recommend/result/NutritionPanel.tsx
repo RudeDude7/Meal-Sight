@@ -1,3 +1,4 @@
+import { figure } from '@/lib/nutritionFigure'
 import { Stamp } from '@/components/primitives/Stamp'
 import type { NutritionResult } from '@/types/recipe'
 
@@ -39,9 +40,9 @@ export function NutritionPanel({ nutrition }: NutritionPanelProps) {
   const isFloor = nutrition.lower_bound ?? nutrition.coverage_pct < 100
   // Some line was counted at a typical size (one onion, a cup of chopped carrot): an estimate, said in the figure.
   const isEstimate = nutrition.estimated === true
-  const qualifier = [isFloor ? 'at least' : null, isEstimate ? 'about' : null]
-    .filter(Boolean)
-    .join(' ')
+  // One hedge per figure, never two stacked ("at least about 187"): a floor says the most, and the typical-size
+  // estimate has its own stamp above.
+  const qualifier = isFloor ? 'at least' : isEstimate ? 'about' : ''
 
   return (
     <div className="flex flex-col gap-3">
@@ -61,12 +62,12 @@ export function NutritionPanel({ nutrition }: NutritionPanelProps) {
       <dl className="grid grid-cols-2 gap-3 sm:grid-cols-3">
         {(
           [
-            ['Calories', `${nutrition.calories ?? '—'}`],
-            ['Protein', `${nutrition.protein_g ?? '—'}g`],
-            ['Carbs', `${nutrition.carbs_g ?? '—'}g`],
-            ['Fat', `${nutrition.fat_g ?? '—'}g`],
-            ['Fiber', `${nutrition.fiber_g ?? '—'}g`],
-            ['Sodium', `${nutrition.sodium_mg ?? '—'}mg`],
+            ['Calories', figure(nutrition.calories, 0)],
+            ['Protein', figure(nutrition.protein_g, 1, 'g')],
+            ['Carbs', figure(nutrition.carbs_g, 1, 'g')],
+            ['Fat', figure(nutrition.fat_g, 1, 'g')],
+            ['Fiber', figure(nutrition.fiber_g, 1, 'g')],
+            ['Sodium', figure(nutrition.sodium_mg, 0, 'mg')],
           ] as const
         ).map(([label, value]) => (
           <div key={label} className="rounded-sm bg-paper-1 p-3">

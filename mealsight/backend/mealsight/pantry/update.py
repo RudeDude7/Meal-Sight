@@ -24,6 +24,7 @@ from mealsight.pantry._datetime_utils import parse_sqlite_timestamp
 from mealsight.pantry.deduction import is_indivisible
 from mealsight.pantry.limits import total_problem
 from mealsight.pantry.models import FlaggedPantryItem, PantryChangeDetail, PantryItemInput, PantryUpdateResult
+from mealsight.pantry.quantity_display import quantity_label
 from mealsight.pantry.shelf_life import load_shelf_life_map, resolve_shelf_life
 from mealsight.utils.logging import get_logger
 from mealsight.utils.names import clean_name
@@ -210,6 +211,8 @@ async def update_pantry(
                     quantity_after=new_quantity,
                     quantity_before=existing["quantity"],
                     unit=existing["unit"],
+                    quantity_text=quantity_label(new_quantity, existing["unit"]),
+                    quantity_before_text=quantity_label(existing["quantity"], existing["unit"]),
                     rounded_from=rounded_from,
                 )
             )
@@ -262,6 +265,7 @@ async def update_pantry(
                     action="added",
                     quantity_after=item.quantity,
                     unit=item.unit,
+                    quantity_text=quantity_label(item.quantity, item.unit),
                     rounded_from=rounded_from,
                 )
             )

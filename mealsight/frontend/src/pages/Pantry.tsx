@@ -1,3 +1,4 @@
+import { amountText } from '@/lib/plurals'
 import { useCallback, useEffect, useState } from 'react'
 
 import { ApiError } from '@/api/client'
@@ -51,7 +52,7 @@ function describeEdit(result: PantryEditResult): string | null {
     const amount =
       item.quantity === null
         ? ''
-        : `, now ${item.quantity_text ?? `${item.quantity}${item.unit ? ` ${item.unit}` : ''}`}`
+        : `, now ${item.quantity_text ?? amountText(item.quantity, item.unit)}`
     return `“${previous}” was merged into the existing “${name}”${amount}. Its category and shelf life follow “${name}”.`
   }
   if (previous !== name) {

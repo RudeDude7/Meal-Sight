@@ -97,7 +97,7 @@ describe('a second "cook this" for the same cooking event', () => {
     const page = await cookOnce()
 
     const text = page.querySelector('[data-testid="already-cooked"]')?.textContent ?? ''
-    expect(text).toContain('You already cooked this: Hotpot, 2 serving(s) on 2026-12-29')
+    expect(text).toContain('You already cooked this: Hotpot, 2 servings on 2026-12-29')
     expect(text).toContain('Nothing was logged again and nothing more was taken off your pantry')
     expect(page.querySelector('[data-testid="pantry-now"]')?.textContent).toContain(
       'Butter: 440 g left of 500 g',

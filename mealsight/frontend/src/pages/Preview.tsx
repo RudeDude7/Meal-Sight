@@ -137,11 +137,11 @@ const LOADING_DEMO_SCHEDULE: ScheduledMessage[] = [
     timestamp: '+9.0s',
     message: '[perceive] The vision model is still looking closely...',
   },
-  { delayMs: 11000, timestamp: '+11.0s', message: '[perceive] Found 12 item(s) in your photo.' },
+  { delayMs: 11000, timestamp: '+11.0s', message: '[perceive] Found 12 items in your photo.' },
   { delayMs: 11020, timestamp: '+11.0s', message: '[merge] Combined your inputs.' },
   { delayMs: 11040, timestamp: '+11.0s', message: '[update_pantry] Pantry updated.' },
   { delayMs: 11060, timestamp: '+11.1s', message: '[get_context] Looks like dinner time.' },
-  { delayMs: 11080, timestamp: '+11.1s', message: '[search_recipes] Found 83 matching recipe(s).' },
+  { delayMs: 11080, timestamp: '+11.1s', message: '[search_recipes] Found 83 matching recipes.' },
   { delayMs: 11100, timestamp: '+11.1s', message: '[match_rank] Matching against your pantry...' },
   // The 74ms burst: ten recipe_match messages, ~7ms apart.
   ...Array.from({ length: 10 }, (_, index) => ({

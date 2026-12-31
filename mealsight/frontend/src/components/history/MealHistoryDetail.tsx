@@ -1,3 +1,4 @@
+import { countNoun } from '@/lib/plurals'
 import { RecreatedSection } from '@/components/history/RecreatedSection'
 import { Stamp } from '@/components/primitives/Stamp'
 import type { MealHistoryEntry } from '@/types/profile'
@@ -27,7 +28,9 @@ export function MealHistoryDetail({ meal, rating }: MealHistoryDetailProps) {
           </span>
         </div>
         <p className="text-body text-ink-900">
-          {meal.servings_made ? `${meal.servings_made} serving(s) made` : 'Servings not recorded'}
+          {meal.servings_made
+            ? `${countNoun(meal.servings_made, 'serving')} made`
+            : 'Servings not recorded'}
           {rating !== null ? ` · rated ${rating}/5` : ' · not rated yet'}
         </p>
         {used.length > 0 && (

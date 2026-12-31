@@ -2,15 +2,18 @@ import { Link } from 'react-router-dom'
 
 import { Ticket } from '@/components/primitives/Ticket'
 import { describePantryUpdate } from '@/lib/pantryNotice'
+import { amountText } from '@/lib/plurals'
 import { showCupboardPrompt } from '@/lib/thinPhoto'
 import type { PantryUpdateSummary, RecommendationResult } from '@/types/recommendation'
 
-const amount = (quantity: number | null | undefined, unit: string | null | undefined): string => {
+const amount = (
+  quantity: number | null | undefined,
+  unit: string | null | undefined,
+  text?: string | null,
+): string => {
+  if (text) return text
   if (quantity === null || quantity === undefined) return 'amount not read'
-  const shown = Number.isInteger(quantity)
-    ? String(quantity)
-    : String(Math.round(quantity * 100) / 100)
-  return unit && unit !== 'count' ? `${shown} ${unit}` : shown
+  return amountText(quantity, unit)
 }
 
 function heldBefore(update: PantryUpdateSummary): string | null {
@@ -53,7 +56,7 @@ export function FromYourPhoto({ result }: { result: RecommendationResult }) {
                 >
                   <span>{item.name}</span>
                   <span className="text-label text-steel-400">
-                    {amount(item.quantity, item.unit)}
+                    {amount(item.quantity, item.unit, item.text)}
                   </span>
                 </li>
               ))}
@@ -71,7 +74,8 @@ export function FromYourPhoto({ result }: { result: RecommendationResult }) {
                 >
                   <span>{item.name}</span>
                   <span className="text-label text-steel-400">
-                    {amount(item.before, item.unit)} → {amount(item.after, item.unit)}
+                    {amount(item.before, item.unit, item.before_text)} →{' '}
+                    {amount(item.after, item.unit, item.after_text)}
                   </span>
                 </li>
               ))}

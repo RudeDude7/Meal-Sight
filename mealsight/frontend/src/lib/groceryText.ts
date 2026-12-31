@@ -1,3 +1,4 @@
+import { amountText } from '@/lib/plurals'
 import type { GroceryListItem } from '@/types/pantry'
 
 /**
@@ -22,7 +23,7 @@ export function groceryLineText(item: GroceryListItem): string {
   } else {
     const parts = item.quantities
       .filter((q) => q.quantity !== null)
-      .map((q) => `${q.quantity}${q.unit ? ` ${q.unit.toLowerCase()}` : ''}`)
+      .map((q) => amountText(q.quantity as number, q.unit?.toLowerCase()))
     if (parts.length > 0) text = `${item.name} - ${parts.join(' plus ')}`
   }
   return text.charAt(0).toUpperCase() + text.slice(1)

@@ -70,6 +70,7 @@ from mealsight.pantry.expiring import usable_pantry_names
 from mealsight.providers import get_text_provider
 from mealsight.providers.mistral import estimate_text_tokens
 from mealsight.utils.logging import get_logger
+from mealsight.utils.plurals import count_noun
 
 logger = get_logger("mealsight.agent.nodes.reason")
 
@@ -247,7 +248,7 @@ def _format_nutrition(nutrition: dict[str, Any]) -> str:
         f"{label} {lead}{nutrition[key]} {unit}" for key, label, unit in fields if key in nutrition
     )
     servings = nutrition.get("servings")
-    basis = f"per serving, at {servings} serving(s)" if servings else "per serving"
+    basis = f"per serving, at {count_noun(servings, 'serving')}" if servings else "per serving"
     text = f"nutrition ({basis}): {values} (coverage: {coverage})"
     if floor:
         text += (
@@ -283,7 +284,7 @@ def _format_recipe(
         f"cuisine: {recipe.get('cuisine')}",
         _cook_time_line(recipe.get("cook_time_minutes"), max_cook_time),
         f"ingredient match score: {recipe.get('match_score')}",
-        f"can_cook: {recipe.get('can_cook')} ({len(missing)} missing ingredient(s))",
+        f"can_cook: {recipe.get('can_cook')} ({count_noun(len(missing), 'missing ingredient')})",
         "THIS RECIPE'S OWN INGREDIENTS (the only ingredients this recipe contains):",
         f"  - the user has: {', '.join(in_pantry) if in_pantry else '(none)'}",
     ]

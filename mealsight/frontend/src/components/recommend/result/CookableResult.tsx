@@ -148,7 +148,8 @@ export function CookableResult({ result, idempotencyKey, cooked, onCooked }: Coo
                 </span>
                 <span>
                   {ing.quantity_display}
-                  {ing.unit ? ` ${ing.unit}` : ''} {ing.name}
+                  {(ing.unit_text ?? ing.unit) ? ` ${ing.unit_text ?? ing.unit}` : ''}{' '}
+                  {ing.name_text ?? ing.name}
                   {ing.notes && ing.notes.length > 0 ? ` (${ing.notes.join('; ')})` : ''}
                 </span>
               </li>
@@ -161,7 +162,8 @@ export function CookableResult({ result, idempotencyKey, cooked, onCooked }: Coo
                 <span aria-hidden="true">·</span>
                 <span>
                   {ing.quantity_display}
-                  {ing.unit ? ` ${ing.unit}` : ''} {ing.name}
+                  {(ing.unit_text ?? ing.unit) ? ` ${ing.unit_text ?? ing.unit}` : ''}{' '}
+                  {ing.name_text ?? ing.name}
                   {ing.notes && ing.notes.length > 0 ? ` (${ing.notes.join('; ')})` : ''}
                 </span>
               </li>

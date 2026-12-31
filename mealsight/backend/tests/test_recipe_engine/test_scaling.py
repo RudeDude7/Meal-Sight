@@ -247,3 +247,40 @@ async def test_splash_is_left_unscaled_like_a_dash(recipe_db: Database) -> None:
     scaled = await scale_recipe(recipe_db, "1", target_servings=1)
 
     assert (scaled.ingredients[0].quantity_display, scaled.ingredients[0].unit) == ("1", "splash")
+
+
+def _line(name: str, quantity: float, unit: str | None) -> dict[str, object]:
+    return {"name": name, "quantity": quantity, "unit": unit, "importance": "important", "raw_measure": "x"}
+
+
+async def test_a_counted_name_and_a_unit_are_made_to_agree_with_the_scaled_quantity(
+    recipe_db: Database,
+) -> None:
+    await insert_recipe(
+        recipe_db,
+        recipe_id="agree",
+        name="Test",
+        servings_base=1,
+        ingredients=[
+            _line("Tomatoes", 1, None),
+            _line("Egg", 1, None),
+            _line("Parsley", 1, "bunch"),
+            _line("Flour", 2, "cup"),
+        ],
+    )
+    one = await scale_recipe(recipe_db, "agree", target_servings=1)
+    three = await scale_recipe(recipe_db, "agree", target_servings=3)
+
+    assert [(i.unit_text, i.name_text) for i in one.ingredients] == [
+        (None, "Tomato"),  # "1 Tomatoes" was the bug
+        (None, "Egg"),
+        ("bunch", "Parsley"),
+        ("cups", "Flour"),
+    ]
+    assert [(i.unit_text, i.name_text) for i in three.ingredients] == [
+        (None, "Tomatoes"),
+        (None, "Eggs"),
+        ("bunches", "Parsley"),
+        ("cups", "Flour"),  # a measured name is never counted
+    ]
+    assert one.ingredients[0].name == "Tomatoes"  # what the recipe wrote is kept

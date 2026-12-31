@@ -38,8 +38,8 @@ describe('NutritionPanel', () => {
   it('reads every figure as "at least" when only some of the ingredients were counted', () => {
     const host = render(shown)
     expect(host.querySelectorAll('[data-testid="at-least"]')).toHaveLength(6)
-    expect(host.querySelector('dl')?.textContent).toContain('at least412.5')
-    expect(host.textContent).toContain('412.5')
+    expect(host.querySelector('dl')?.textContent).toContain('at least413')
+    expect(host.textContent).toContain('413')
     expect(host.textContent).toContain('high_protein')
     expect(host.querySelector('[data-testid="nutrition-withheld"]')).toBeNull()
   })
@@ -78,7 +78,7 @@ describe('NutritionPanel', () => {
     })
     expect(host.querySelectorAll('[data-testid="at-least"]')).toHaveLength(0)
     expect(host.textContent).not.toContain('at least')
-    expect(host.textContent).toContain('412.5')
+    expect(host.textContent).toContain('413')
   })
 })
 
@@ -117,9 +117,25 @@ describe('an estimate from typical sizes', () => {
     expect(text).not.toContain('at least')
   })
 
-  it('stays a floor when other lines are missing: "at least about"', () => {
+  it('stays a floor when other lines are missing, with ONE hedge per figure, never "at least about"', () => {
     const text = html({ ...base, lower_bound: true, coverage_pct: 60, ingredients_covered: 3 })
-    expect(text).toContain('at least about')
+    expect(text).toContain('at least')
+    expect(text).not.toContain('at least about')
+    expect(text).toContain('from typical sizes') // the estimate still has its own stamp
+  })
+
+  it('shows calories and sodium as whole numbers and grams to a tenth', () => {
+    const text = html({
+      ...base,
+      estimated: false,
+      calories: 187.4,
+      protein_g: 12.34,
+      sodium_mg: 410.6,
+    })
+    expect(text).toContain('187<')
+    expect(text).toContain('12.3g')
+    expect(text).toContain('411mg')
+    expect(text).not.toContain('187.4')
   })
 
   it('says neither for a measured figure', () => {

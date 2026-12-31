@@ -1,3 +1,4 @@
+import { countNoun } from '@/lib/plurals'
 import { loadStoredPlan, saveStoredPlan, type PlanSlot, type StoredPlan } from '@/lib/planState'
 import { listNames } from '@/lib/explore'
 
@@ -73,7 +74,6 @@ export function saveGuarded(
 /** The local state the page holds, the parts a conflict can cost. */
 export type LocalPlan = Pick<StoredPlan, 'plan' | 'locks' | 'checked' | 'cooked'>
 
-const plural = (n: number, one: string, many = `${one}s`): string => `${n} ${n === 1 ? one : many}`
 const only = <T>(a: T[], b: T[]): T[] => a.filter((x) => !b.includes(x))
 
 /**
@@ -86,15 +86,15 @@ export function describeLoss(synced: LocalPlan | null, local: LocalPlan): string
   const parts: string[] = []
   const locksSet = only(local.locks, synced.locks).length
   const locksOff = only(synced.locks, local.locks).length
-  if (locksSet > 0) parts.push(`the ${plural(locksSet, 'lock')} you set here`)
-  if (locksOff > 0) parts.push(`the ${plural(locksOff, 'lock')} you took off here`)
+  if (locksSet > 0) parts.push(`the ${countNoun(locksSet, 'lock')} you set here`)
+  if (locksOff > 0) parts.push(`the ${countNoun(locksOff, 'lock')} you took off here`)
   const ticks =
     only(local.checked, synced.checked).length + only(synced.checked, local.checked).length
-  if (ticks > 0) parts.push(`${plural(ticks, 'shopping-list tick')} you changed here`)
+  if (ticks > 0) parts.push(`${countNoun(ticks, 'shopping-list tick')} you changed here`)
   const cooked = Object.keys(local.cooked).filter((day) => !(day in synced.cooked)).length
   if (cooked > 0)
     parts.push(
-      `the cooked mark on the ${plural(cooked, 'day')} you cooked here (the meals stay in your history)`,
+      `the cooked mark on the ${countNoun(cooked, 'day')} you cooked here (the meals stay in your history)`,
     )
   const key = (d: { state: string; recipe_id?: string | null }): string =>
     `${d.state}:${d.recipe_id ?? ''}`
@@ -109,7 +109,7 @@ export function describeLoss(synced: LocalPlan | null, local: LocalPlan): string
         !(String(d.day_index) in synced.cooked)
       ),
   ).length
-  if (changed > 0) parts.push(`${plural(changed, 'change')} to the days of the plan made here`)
+  if (changed > 0) parts.push(`${countNoun(changed, 'change')} to the days of the plan made here`)
   return parts
 }
 

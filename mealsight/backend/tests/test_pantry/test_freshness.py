@@ -137,7 +137,7 @@ async def test_the_reasoning_never_claims_freshness_for_a_recipe_that_earned_non
     assert expiring_used_by(expired, expiring_by_name) == []
     assert "Uses 1 pantry item" not in text
     assert "earns no freshness credit" in text
-    assert "avocado (expired 1 day(s) ago)" in text
+    assert "avocado (expired 1 day ago)" in text
 
 
 async def test_the_reasoning_credits_exactly_the_items_that_were_credited() -> None:
@@ -149,6 +149,6 @@ async def test_the_reasoning_credits_exactly_the_items_that_were_credited() -> N
     used = expiring_used_by(entry, {"basil": 1, "avocado": -1})
     text = freshness_dimension(entry, {"basil": 1, "avocado": -1}, {})["reasoning"]
 
-    assert used == ["basil (expires in 1 day(s))"]
-    assert "Uses 1 pantry item(s)" in text
-    assert "avocado (expired 1 day(s) ago)" in text and "earns no freshness credit" in text
+    assert used == ["basil (expires in 1 day)"]
+    assert "Uses 1 pantry item" in text
+    assert "avocado (expired 1 day ago)" in text and "earns no freshness credit" in text

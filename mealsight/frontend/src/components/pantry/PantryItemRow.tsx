@@ -1,3 +1,4 @@
+import { amountText } from '@/lib/plurals'
 import { useEffect, useState } from 'react'
 
 import { getSizeUnits } from '@/api/pantry'
@@ -90,8 +91,8 @@ function formatQuantity(item: PantryItem): string | null {
   if (item.quantity_text) return item.quantity_text
   // A count reads in eighths, like a recipe: cooking a quarter of a tomato leaves "4 3/4", not "4.75".
   if (isCountUnit(item.unit))
-    return `${formatCount(item.quantity)}${item.unit ? ` ${item.unit}` : ''}`
-  return `${Number.isInteger(item.quantity) ? item.quantity : item.quantity.toFixed(2)}${item.unit ? ` ${item.unit}` : ''}`
+    return amountText(Number(formatCount(item.quantity)) || item.quantity, item.unit)
+  return amountText(item.quantity, item.unit)
 }
 
 /**

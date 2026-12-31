@@ -1,3 +1,4 @@
+import { countNoun } from '@/lib/plurals'
 import { useState } from 'react'
 
 import { postCook } from '@/api/cook'
@@ -61,9 +62,9 @@ function AlreadyCooked({ response, rating }: { response: CookResponse; rating: n
           <Stamp signal="positive">already cooked</Stamp>
         </div>
         <p className="text-body-lg text-ink-900">
-          You already cooked this: {response.meal.recipe_name}, {response.meal.servings_made}{' '}
-          serving(s) on {response.meal.date}. Nothing was logged again and nothing more was taken
-          off your pantry.
+          You already cooked this: {response.meal.recipe_name},{' '}
+          {countNoun(response.meal.servings_made ?? 1, 'serving')} on {response.meal.date}. Nothing
+          was logged again and nothing more was taken off your pantry.
         </p>
         {rating !== null && rating !== response.meal.rating && (
           <p className="text-label text-signal-info">
@@ -138,8 +139,8 @@ export function CookThis({
           <Stamp signal="positive">cooked</Stamp>
         </div>
         <p className="text-body-lg text-ink-900">
-          Logged {response.meal.recipe_name} — {response.meal.servings_made} serving(s) on{' '}
-          {response.meal.date}
+          Logged {response.meal.recipe_name} —{' '}
+          {countNoun(response.meal.servings_made ?? 1, 'serving')} on {response.meal.date}
           {response.meal.rating !== null ? `, rated ${response.meal.rating}/5` : ''}.
         </p>
 

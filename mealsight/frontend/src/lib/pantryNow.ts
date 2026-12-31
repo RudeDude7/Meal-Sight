@@ -1,3 +1,4 @@
+import { amountText } from '@/lib/plurals'
 import { itemLabel } from '@/types/pantry'
 import { fullnessView } from '@/lib/packageAmount'
 import type { DeductedIngredient } from '@/types/cook'
@@ -9,7 +10,7 @@ function holds(row: PantryItem): string {
   if (view) return view.text
   if (row.quantity_text) return row.quantity_text
   if (row.quantity === null) return 'quantity unknown'
-  return `${row.quantity}${row.unit ? ` ${row.unit}` : ''}`
+  return amountText(row.quantity, row.unit)
 }
 
 const same = (a: string, b: string): boolean => a.trim().toLowerCase() === b.trim().toLowerCase()

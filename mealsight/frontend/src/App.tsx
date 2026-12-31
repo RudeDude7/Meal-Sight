@@ -8,6 +8,7 @@ import { GroceryList } from '@/pages/GroceryList'
 import { History } from '@/pages/History'
 import { Home } from '@/pages/Home'
 import { MealPlan } from '@/pages/MealPlan'
+import { NotFound } from '@/pages/NotFound'
 import { Pantry } from '@/pages/Pantry'
 import { Preview } from '@/pages/Preview'
 import { Profile } from '@/pages/Profile'
@@ -32,6 +33,7 @@ export function App() {
               <Route path="history" element={<History />} />
               <Route path="profile" element={<Profile />} />
               <Route path="recipe/:recipeId" element={<Recipe />} />
+              <Route path="*" element={<NotFound />} />
             </Route>
           </Routes>
         </BrowserProfileProvider>

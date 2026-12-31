@@ -95,7 +95,7 @@ describe('History: every entry opens', () => {
     await act(async () => button(host, 'Open meal').click())
 
     const recorded = host.querySelector('section[aria-label="As recorded"]')?.textContent
-    expect(recorded).toContain('2 serving(s) made')
+    expect(recorded).toContain('2 servings made')
     expect(recorded).toContain('rated 4/5')
     expect(recorded).toContain('flour, butter')
     expect(recorded).toContain('a bit salty')

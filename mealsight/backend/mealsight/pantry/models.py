@@ -109,6 +109,9 @@ class PantryChangeDetail(BaseModel):
     # What the row held before an update (None for an added row or an unknown amount), and its unit.
     quantity_before: float | None = None
     unit: str | None = None
+    # The amounts as a person says them ("2 bunches", "1 bunch"), from pantry.quantity_display.quantity_label.
+    quantity_text: str | None = None
+    quantity_before_text: str | None = None
     # Set when the sighting's count was a fraction of something used whole (1.5 packets) and was rounded to
     # the nearest whole one: the count as the photo gave it.
     rounded_from: float | None = None

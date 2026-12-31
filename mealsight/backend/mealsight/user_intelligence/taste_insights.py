@@ -37,6 +37,7 @@ from mealsight.user_intelligence.scoring import (
     load_recipe_ingredient_names,
     load_recipe_meal_types,
 )
+from mealsight.utils.plurals import count_noun
 
 # "Frequently wasted" reuses settings.waste_insight_threshold directly
 # — the exact bar mealsight.pantry.waste already uses to decide an item
@@ -288,7 +289,7 @@ async def get_taste_insights(
             time_range=time_range,
             sufficient_history=False,
             message=(
-                f"Only {total_meals} meal(s) logged for {time_range.replace('_', ' ')} — "
+                f"Only {count_noun(total_meals, 'meal')} logged for {time_range.replace('_', ' ')} — "
                 f"at least {settings.min_meals_for_insights} are needed before these statistics "
                 "mean anything."
             ),

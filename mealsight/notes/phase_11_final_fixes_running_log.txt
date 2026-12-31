@@ -12,7 +12,7 @@ copies: section 3 (numbers), section 4 (open items: strike or delete what is don
 section 5 (what the recorded evaluation scores describe). Keep entries short; if one
 needs a page, give it its own notes file and leave a pointer here.
 
-Last updated: 2026-12-30 (entries 1-129; 119a-119f unnumbered extras). Sections 1, 3, 4, 5 and 6 were rewritten on that date: they had not been kept in
+Last updated: 2026-12-30 (entries 1-131; 119a-119f unnumbered extras). Sections 1, 3, 4, 5 and 6 were rewritten on that date: they had not been kept in
 place since 2026-12-14 and described a system that no longer exists.
 
 
@@ -2469,6 +2469,29 @@ place since 2026-12-14 and described a system that no longer exists.
    recipes.db unwritten (mtime Dec 12); pantry baseline and fixture hash tests pass. matching/protein.py's sets untouched (they enforce diets); pantry/category.py still reads PROTEIN_TERMS.
  - CHECKS. 14 mutations each fail a test (4 survived first and were strengthened). Backend 3754 passed, 3 deselected; frontend 744; ruff, mypy clean. Eval re-run and baseline re-record still owed (new recipe_protein
    component digest).
+
+130. THE FIRST-USE JOURNEY (2026-12-31; uncommitted)
+ - HOME. The page opens on the pitch and the inputs; setup is a dismissible card under them that says what skipping costs ("not filtered for allergies or diets"); "Not now" is remembered. The demo notice lost
+   "Nothing else is running"/"Why?".
+ - PHOTO. A "From your photo" card on every result: what the pantry held before ("empty"), how many items the photo was read as, each item added (and each one changed, before -> after), a real button to the Pantry page.
+   The old notice WAS a link (underline only, same colour and weight as the sentence): inline links app-wide are like that, logged as KNOWN_ISSUES 32, not fixed. After a photo with <=2 cookable recipes and a pantry of
+   <=30 items it says a fridge shelf rarely covers a recipe and to photograph the cupboard (measured earlier: one photo gives 0-2 cookable of 250, 2-7 with every staple).
+ - STAPLES. ASSUMED_STAPLES (salt, pepper, plain cooking oils) count as matched and are SAID ("Check you have: olive oil"); flour, sugar, butter, spices are not assumed. Docstring rewritten; hashed in provenance.
+ - NO-COOKABLE. Header "Nothing you can cook yet" with the closest recipe as a link when one was found; "No match this time" only when nothing was. An empty pantry is named as the reason, the what-if and the long list stay hidden;
+   the explanation names 6 missing items and counts the rest. The recipe page reads the pantry (GET /api/recipes/{id}/pantry-check) and warns before Cook, with the same honest receipt ("Nothing came off your pantry...") the
+   plan day gives (CookMissingWarning and cameOffSentence shared).
+ - BUG FOUND BY THE BROWSER: updating an item a photo had already added crashed update_pantry (a column not selected); unit tests had missed it.
+ - CHECKS. 23 mutations each fail a test. Backend 3778 passed; frontend 773.
+
+131. FRESH CHECKOUT, UNKNOWN URL, COUNTS BESIDE NAMES (2026-12-31; uncommitted)
+ - FRESH DIRECTORY. The lifespan now creates the three databases in order before the grocery migration and the MCP servers (they failed with "no such table", then "database is locked"). Walking the README from an empty
+   checkout also found: .env.example had bare names (no =), the seed needs the .env, a failed seed_all/reset hung the terminal (open connection; now closed in finally), the README said 90 pantry rows (89), the reset refuses
+   to run while ANY uvicorn/MealSight process runs on the machine. README and .env.example fixed; Docker/Render not walked. KNOWN_ISSUES 33.
+ - UNKNOWN URL. A catch-all route renders "Page not found" inside the navigation with a way home.
+ - COUNTS. ONE rule (mealsight/utils/plurals.py; mirror src/lib/plurals.ts; shared vectors test_data/plural_vectors.json) for every count beside a name or unit: recipe lines ("1 Tomato", server fields unit_text/name_text),
+   the photo card ("1 piece"), "2 bags of pear" (was "2 bag"), pantry/grocery/cook text, 47 backend "(s)" strings, 7 private helpers; both sides have a test that fails if a hedged plural or a raw count-unit template returns.
+   Nutrition: one hedge per figure ("at least", not "at least about"), calories/sodium whole, grams to a tenth.
+ - CHECKS. 16 mutations (one needed a stronger test, one equivalent). Backend 3821 passed, 3 deselected; frontend 817; ruff, mypy clean.
 
 ---------------------------------------------------------------------
 5. WHAT THE RECORDED EVALUATION SCORES DESCRIBE

@@ -1,0 +1,198 @@
+{
+ "name_label": [
+  [
+   "Tomatoes",
+   1,
+   "Tomato"
+  ],
+  [
+   "Eggs",
+   1,
+   "Egg"
+  ],
+  [
+   "Egg",
+   3,
+   "Eggs"
+  ],
+  [
+   "Red Onion",
+   2,
+   "Red Onions"
+  ],
+  [
+   "Chicken Breasts",
+   1,
+   "Chicken Breast"
+  ],
+  [
+   "Peas",
+   1,
+   "Peas"
+  ],
+  [
+   "Garlic",
+   3,
+   "Garlic"
+  ],
+  [
+   "Flour",
+   1,
+   "Flour"
+  ],
+  [
+   "Loaves",
+   1,
+   "Loaf"
+  ],
+  [
+   "Cherry Tomatoes",
+   1,
+   "Cherry Tomato"
+  ],
+  [
+   "Egg",
+   0.5,
+   "Egg"
+  ],
+  [
+   "EGGS",
+   1,
+   "EGG"
+  ],
+  [
+   "green onion",
+   2,
+   "green onions"
+  ]
+ ],
+ "count_noun": [
+  [
+   1,
+   "item",
+   "1 item"
+  ],
+  [
+   2,
+   "item",
+   "2 items"
+  ],
+  [
+   0,
+   "item",
+   "0 items"
+  ],
+  [
+   1,
+   "day",
+   "1 day"
+  ],
+  [
+   3,
+   "match",
+   "3 matches"
+  ],
+  [
+   2,
+   "candidate recipe",
+   "2 candidate recipes"
+  ],
+  [
+   1,
+   "serving",
+   "1 serving"
+  ],
+  [
+   4,
+   "serving",
+   "4 servings"
+  ],
+  [
+   2,
+   "loaf",
+   "2 loaves"
+  ]
+ ],
+ "unit_label": [
+  [
+   "bunches",
+   1,
+   "bunch"
+  ],
+  [
+   "bunch",
+   2,
+   "bunches"
+  ],
+  [
+   "loaves",
+   1,
+   "loaf"
+  ],
+  [
+   "loaf",
+   2,
+   "loaves"
+  ],
+  [
+   "piece",
+   1,
+   "piece"
+  ],
+  [
+   "pieces",
+   1,
+   "piece"
+  ],
+  [
+   "piece",
+   2,
+   "pieces"
+  ],
+  [
+   "g",
+   5,
+   "g"
+  ],
+  [
+   "tsp",
+   3,
+   "tsp"
+  ],
+  [
+   "count",
+   5,
+   "count"
+  ],
+  [
+   "cup",
+   0.5,
+   "cup"
+  ],
+  [
+   "cup",
+   2,
+   "cups"
+  ],
+  [
+   "glass",
+   2,
+   "glasses"
+  ],
+  [
+   "cress",
+   1,
+   "cress"
+  ],
+  [
+   "bag",
+   1,
+   "bag"
+  ],
+  [
+   "bags",
+   2,
+   "bags"
+  ]
+ ]
+}

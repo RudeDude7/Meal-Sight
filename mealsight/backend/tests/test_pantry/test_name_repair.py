@@ -125,3 +125,24 @@ async def test_a_photo_that_adds_to_an_item_reports_what_it_held_before_and_its_
         5.0,
         "count",
     )
+
+
+async def test_the_amounts_a_photo_reports_read_in_agreement_with_their_count(pantry_db: Database) -> None:
+    from mealsight.pantry.models import PantryItemInput as Item
+
+    await update_pantry(
+        [Item(name="chicken", quantity=2, unit="pieces", category="meat")],
+        pantry_db=pantry_db,
+        synonym_map={},
+    )
+    again = await update_pantry(
+        [Item(name="chicken", quantity=-1 + 2, unit="pieces", category="meat")],
+        pantry_db=pantry_db,
+        synonym_map={},
+    )
+    (updated,) = again.details
+    assert updated.quantity_before_text == "2 pieces" and updated.quantity_text == "3 pieces"
+    single = await update_pantry(
+        [Item(name="lemon", quantity=1, unit="pieces", category="fruit")], pantry_db=pantry_db, synonym_map={}
+    )
+    assert single.details[0].quantity_text == "1 piece"  # "1 pieces" was the bug

@@ -48,19 +48,31 @@ def urgency(days_remaining: Any, window_days: int | None = None) -> float:
 
 
 def expiring_uses(
-    matched_items: Sequence[Any], expiring_items: Sequence[dict[str, Any]], window_days: int | None = None
+    matched_items: Sequence[Any],
+    expiring_items: Sequence[dict[str, Any]],
+    window_days: int | None = None,
+    partial_items: Sequence[Any] = (),
 ) -> list[dict[str, Any]]:
     """Each expiring pantry item the recipe uses, once, soonest first (name, recipe_line, days, urgency).
 
     A recipe line is satisfied by an expiring item when the two are the same ingredient in canonical form,
     or the item is a more specific cut or variety of the line (an expiring "chicken thigh" is what a recipe
     line "chicken" is cooked with). The matcher reports the RECIPE's canonical name, so comparing it with
-    the raw pantry name would miss every specificity match."""
+    the raw pantry name would miss every specificity match.
+
+    partial_items are the lines the pantry holds only a LESS specific form of ("chicken" for "chicken
+    thighs"): the recipe is cooked with that item all the same, so it is a use of it too."""
     lines = [
         str(item["name"])
         for item in matched_items
         if isinstance(item, dict) and isinstance(item.get("name"), str)
     ]
+    partial_lines = {
+        str(item["name"])
+        for item in partial_items
+        if isinstance(item, dict) and isinstance(item.get("name"), str)
+    }
+    lines += sorted(partial_lines - set(lines))
     uses: list[dict[str, Any]] = []
     seen: set[str] = set()
     for item in expiring_items:
@@ -72,7 +84,8 @@ def expiring_uses(
             continue
         for line in lines:
             normalized = normalize_ingredient(line)
-            if normalized == pantry or compare_specificity(normalized, pantry) == "full":
+            fit = compare_specificity(normalized, pantry)
+            if normalized == pantry or fit == "full" or (line in partial_lines and fit == "partial"):
                 seen.add(pantry)
                 days = item.get("days_remaining")
                 uses.append(

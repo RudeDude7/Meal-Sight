@@ -97,7 +97,10 @@ async def test_a_key_that_differs_from_plain_typed_text_for_another_reason_is_no
         today=TODAY,
     )
     assert await _names(pantry_db) == {"green onion"}
-    assert await repair_pantry_keys(pantry_db, {}) == {"repaired": [], "collisions": []}
+    assert await repair_pantry_keys(pantry_db, {"scallion": "green onion"}) == {
+        "repaired": [],
+        "collisions": [],
+    }
     assert await _names(pantry_db) == {"green onion"}
 
 
@@ -146,3 +149,19 @@ async def test_the_amounts_a_photo_reports_read_in_agreement_with_their_count(pa
         [Item(name="lemon", quantity=1, unit="pieces", category="fruit")], pantry_db=pantry_db, synonym_map={}
     )
     assert single.details[0].quantity_text == "1 piece"  # "1 pieces" was the bug
+
+
+async def test_a_key_the_modifier_rules_now_write_differently_is_recomputed(pantry_db: Database) -> None:
+    """ "Ground ginger" used to be stored as "ginger"; the rules now keep them apart."""
+    await confirm_items(
+        [ConfirmItem(name="Ground ginger", quantity=1)], pantry_db=pantry_db, synonym_map={}, today=TODAY
+    )
+    await pantry_db.execute("UPDATE pantry SET name = 'ginger' WHERE display_name = 'Ground ginger'")
+    assert await repair_pantry_keys(pantry_db, {}) == {"repaired": ["ground ginger"], "collisions": []}
+
+
+async def test_a_row_with_no_typed_text_is_recomputed_from_its_own_key(pantry_db: Database) -> None:
+    await pantry_db.execute(
+        "INSERT INTO pantry (name, quantity, category) VALUES ('strawberry in', 1, 'fruit')"
+    )
+    assert await repair_pantry_keys(pantry_db, {}) == {"repaired": ["strawberry"], "collisions": []}

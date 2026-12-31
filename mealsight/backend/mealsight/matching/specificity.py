@@ -101,6 +101,10 @@ CUT_VARIETY_TERMS: frozenset[str] = frozenset(
 # evidence (a real recipe line), never speculatively. Not a synonym: a synonym would make them identical.
 GENERIC_PARENT: dict[str, str] = {
     "baguette": "bread",
+    # A recipe line "Ginger" is measured in teaspoons in 11 of the corpus's 24 uses: the spice jar cooks it.
+    # The pantry holding fresh ginger only partly satisfies a line that wants "ground ginger". (Ground ginger
+    # is protected from being stripped to "ginger", KNOWN_ISSUES 31, so this link has to be said out loud.)
+    "ground ginger": "ginger",
 }
 
 

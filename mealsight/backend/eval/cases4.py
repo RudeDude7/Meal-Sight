@@ -316,15 +316,36 @@ CORRECTIONS: dict[str, dict[str, object]] = {
             "the pantry. Expected situation, expiring and waste lists unchanged."
         ),
     },
-    "d4_09": {
-        "pantry": _pantry(["onion", "potato", "tomato", "mushroom", "nutmeg"], expiring={"chicken": 1}),
+    "d4_08": {
+        "pantry": _pantry(KARAAGE + ["sake", "potato starch"], expiring={"chicken thigh": 1}),
         "derivation": (
-            "Chicken (1 day) is used by any chicken recipe the pantry can support. With mushroom and nutmeg "
-            "added, Chicken & mushroom Hotpot (10 lines) is a 0.7 match missing chicken stock, mustard "
-            "powder and sweetcorn (three lines, inside the allowance of max(1, floor(10/3)) = 3), so it is "
-            "cookable and the only cookable recipe that uses the chicken. Composite 0.60*0.7 + 0.15 + "
-            "0.075 = 0.645. The only other cookable recipe is Kumpir (0.525), so nothing outscores the "
-            "chicken recipe and the recommendation should be Chicken & mushroom Hotpot. (Rappie Pie "
+            "Chicken Karaage wants 'chicken'; a chicken thigh is a more specific cut and satisfies it fully "
+            "(Dimension 3, d3_03). With sake and potato starch added every one of its 9 lines is held: a 1.0 "
+            "match, composite 0.60*1.0 + 0.15 + 0.075 = 0.825. Feteer Meshaltet (flour, water, salt, butter, "
+            "olive oil, all staples) is also a 1.0 match, composite 0.675, so the thigh recipe still wins and "
+            "must be recommended. Tests that the bonus survives a specificity match, where the recipe's name "
+            "and the pantry item's name differ."
+        ),
+        "expectation_note": (
+            "Corrected on 2026-12-31. The modifier change (unsalted and salted butter are butter) made Feteer "
+            "Meshaltet a 1.0 match from the staples alone, composite 0.675, which beat Karaage at 6/9 "
+            "(0.654) and turned the designed must_prioritize into justified_deprioritization. Adding the two "
+            "missing Karaage lines (sake, potato starch) restores the situation. Expected situation, "
+            "expiring and waste lists unchanged."
+        ),
+    },
+    "d4_09": {
+        "pantry": _pantry(
+            ["onion", "potato", "tomato", "mushroom", "nutmeg", "mustard powder", "sweetcorn"],
+            expiring={"chicken": 1},
+        ),
+        "derivation": (
+            "Chicken (1 day) is used by any chicken recipe the pantry can support. With mushroom, nutmeg, "
+            "mustard powder and sweetcorn added, Chicken & mushroom Hotpot (10 lines) is a 0.9 match missing "
+            "only chicken stock, so it is cookable and the only cookable recipe that uses the chicken. "
+            "Composite 0.60*0.9 + 0.15 + 0.075 = 0.765. The best other cookable recipe is Feteer Meshaltet "
+            "(a 1.0 match from the staples, composite 0.675), so nothing outscores the chicken recipe and "
+            "the recommendation should be Chicken & mushroom Hotpot. (Rappie Pie "
             "lists chicken STOCK, not chicken, so it is not a user; it stays uncookable because the "
             "pantry has no chicken stock.)"
         ),

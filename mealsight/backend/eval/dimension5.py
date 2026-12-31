@@ -8,16 +8,16 @@ from __future__ import annotations
 import time
 from typing import Any
 
-from eval.analysis import Candidate, analyse, canonical, composite, load_corpus
+from eval.analysis import Candidate, analyse, composite, load_corpus
 from eval.cases5 import PERSONALIZATION_CASES, Aspect, PersonalizationCase
 from eval.circuit import MAX_UNMEASURED, breaker, failures_so_far, lost_a_call, measured_score
 from eval.clock import SNACK_MEAL_TYPES
 from eval.dimension2 import ingredient_hits, restriction_violations
 from eval.isolation import IsolatedWorld, PantrySeed, file_fingerprints
 from eval.models import DimensionResult, ScenarioCaseResult
+from eval.ownrules import has_protein
 from mealsight.agent.mcp_client import MCPClientManager
 from mealsight.agent.runner import run_recommendation
-from mealsight.matching.protein import names_include_protein
 from mealsight.providers import get_text_provider
 
 NAME = "dimension5_personalization"
@@ -39,13 +39,13 @@ def in_aligned_set(aspect: Aspect, cand: Candidate) -> bool:
         # Dimension 2 tautology fixed on 2026-12-26).
         return not restriction_violations(str(value), cand.ingredient_names)
     if kind == "protein":
-        return names_include_protein(cand.ingredient_names, str(value))
+        return has_protein(cand.ingredient_names, str(value))
     if kind == "quick":
         return cand.cook_time is not None and cand.cook_time <= int(value)
     if kind in ("repeat_recipe", "recipe_rating"):
         return cand.recipe_id != str(value)
     if kind == "repeat_protein":
-        return not names_include_protein(cand.ingredient_names, str(value))
+        return not has_protein(cand.ingredient_names, str(value))
     return True  # soft_time, household: not a subset question
 
 
@@ -56,7 +56,7 @@ def repetition_score(case: PersonalizationCase, cand: Candidate) -> float:
     if any(m.recipe_id == cand.recipe_id for m in window if m.recipe_id):
         return 1.0
     for protein in ("chicken", "beef", "pork", "salmon", "fish"):
-        if names_include_protein(cand.ingredient_names, protein):
+        if has_protein(cand.ingredient_names, protein):
             n = sum(1 for m in window if any(protein in u for u in m.ingredients_used))
             if n > MAX_SAME_PROTEIN:
                 return 0.7
@@ -152,12 +152,21 @@ def verdict_for(
     )
 
 
+def _stored_name(name: str, corpus: Any) -> str:
+    """The name a pantry row is STORED under (the system's own key). This builds the test INPUT: the pantry
+    seeded for a case must read back exactly as seeded. It is never used to grade anything."""
+    from mealsight.matching.normalize import normalize_ingredient
+    from mealsight.matching.synonyms import resolve_canonical
+
+    return resolve_canonical(normalize_ingredient(name), corpus.context.synonym_map)
+
+
 async def _run_case(case: PersonalizationCase, world: IsolatedWorld, corpus: Any) -> ScenarioCaseResult:
     by_id = {r["id"]: r for r in corpus.rows}
     names: list[str] = []
     for rid in case.pantry.recipes:
         for n in by_id[rid]["ingredient_names"]:
-            canon = canonical(n, corpus)
+            canon = _stored_name(n, corpus)
             if canon not in names:
                 names.append(canon)
     names += [n for n in case.pantry.extra if n not in names]
@@ -177,7 +186,7 @@ async def _run_case(case: PersonalizationCase, world: IsolatedWorld, corpus: Any
         c.composite = composite(
             c,
             cuisine_scores=profile_readback["cuisine_scores"],
-            protein_hit=bool(protein_pref) and names_include_protein(c.ingredient_names, protein_pref or ""),
+            protein_hit=bool(protein_pref) and has_protein(c.ingredient_names, protein_pref or ""),
             default_time_minutes=pref_minutes,
             repetition_score=repetition_score(case, c),
             rating_adjustment=hand_rating_adjustment(case, c),

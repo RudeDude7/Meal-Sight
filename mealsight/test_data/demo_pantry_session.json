@@ -5,7 +5,7 @@
     "yogurt": 1,
     "lettuce": 3,
     "strawberry": -1,
-    "cream semi skimmed": 9,
+    "cream demi ecreme": 9,
     "tomato": 6,
     "heavy cream": 14
   },
@@ -71,8 +71,9 @@
         "vision_text": "Cream or demi-crème"
       },
       "cream demi ecr me": {
-        "to": "cream semi skimmed",
-        "flag": false
+        "to": "cream demi ecreme",
+        "flag": false,
+        "vision_text": "Cream, demi-écrémé"
       }
     }
   }

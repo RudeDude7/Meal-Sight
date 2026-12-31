@@ -213,7 +213,7 @@ async def test_a_test_session_pantry_sizes_the_rows_a_recipe_can_draw_from(isola
     assert [
         (r["name"], amounts_problems(r)) for r in rows if amounts_problems(r)
     ] == []  # and the triggers took every row
-    assert len(rows) == _fixture_row_count() - 1  # one garbled name is merged into the row it duplicated
+    assert len(rows) == _fixture_row_count()  # the renamed garbled name is a row of its own
 
 
 async def test_a_test_session_pantry_keeps_the_counts_the_fixture_says(isolated_data: Path) -> None:
@@ -224,8 +224,8 @@ async def test_a_test_session_pantry_keeps_the_counts_the_fixture_says(isolated_
     plain = {str(r["name"]): r["quantity"] for r in await get_pantry_db().fetch_all("SELECT * FROM pantry")}
 
     changed = {n for n in plain if n in session and plain[n] != session[n]}
-    # the mixed-size row, and the cream row a garbled duplicate was merged into (1 + 1 cartons)
-    assert changed == {"brown sugar", "cream semi skimmed"}
+    # only the mixed-size row (a recorded count averaged from two sizes)
+    assert changed == {"brown sugar"}
 
 
 async def test_a_test_session_pantry_has_freshness_an_unknown_quantity_and_mixed_sizes(
@@ -292,8 +292,8 @@ async def test_a_test_session_pantry_shows_flagged_hedges_and_no_garbled_names(i
     assert [n for n in rows if any(g in n for g in garbled)] == []
     assert "strawberry" in rows  # the fixture's "strawberry in" now loads as the ingredient it names
     assert (
-        "cream demi ecr me" not in rows and rows["cream semi skimmed"]["quantity"] == 2.0
-    )  # merged, not lost
+        "cream demi ecr me" not in rows and rows["cream demi ecreme"]["vision_text"] == "Cream, demi-écrémé"
+    )
 
 
 async def test_the_evaluation_reset_keeps_the_raw_vision_output_and_the_fixture_file_is_untouched(

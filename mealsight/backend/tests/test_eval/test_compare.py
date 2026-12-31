@@ -263,12 +263,15 @@ EQUIVALENT = "25a1ce931d91"
 
 
 def test_the_committed_baseline_records_each_equivalent_pantry_with_its_evidence() -> None:
-    first, second = BASELINE["provenance"]["pantry_content_equivalents"]
+    first, second, third = BASELINE["provenance"]["pantry_content_equivalents"]
     assert first["sha256"] == EQUIVALENT and first["since_commit"] == "91b77c4" and first["rows"] == 90
     assert (
         second["sha256"] == "2770ba40819c" and second["rows"] == 89
     )  # strawberry in + strawberry = one item
-    for entry in (first, second):
+    assert (
+        third["sha256"] == "943fc298df17" and third["rows"] == 88
+    )  # cream semi skimmed merges; ground ginger apart
+    for entry in (first, second, third):
         assert {"difference", "effect", "why_not_rerecorded", "verified"} <= set(entry)
 
 

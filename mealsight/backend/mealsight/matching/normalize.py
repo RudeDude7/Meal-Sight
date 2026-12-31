@@ -85,10 +85,43 @@ _EXTRA_PREP_MODIFIERS = frozenset(
         "hot",
         "finely",
         "roughly",
+        # How it was made or sold, not what it is: someone holding butter can cook with "unsalted butter".
+        "organic",
+        # Potato varieties: a potato is a potato for the purpose of cooking with one.
+        "charlotte",
+        "floury",
+        "waxy",
+        "maris",
+        "mari",  # "maris" after the singulariser
+        "piper",
+        "russet",
+        "yukon",
     }
 )
 
-_PREP_MODIFIERS = _SPEC_PREP_MODIFIERS | _EXTRA_PREP_MODIFIERS
+# Multi-word modifiers (the hyphen is already a space when these run). A single word of these ("semi", "fat",
+# "free", "range", "extra") would be wrong to strip on its own ("semi-sweet chocolate", "king prawn").
+_PHRASE_MODIFIERS = (
+    "semi skimmed",
+    "full fat",
+    "low fat",
+    "reduced fat",
+    "fat free",
+    "free range",
+    "extra virgin",
+)
+_PHRASE_MODIFIERS_RE = re.compile(r"\b(?:" + "|".join(_PHRASE_MODIFIERS) + r")\b")
+
+# These change what a recipe NEEDS not at all (butter for "unsalted butter", milk for "semi-skimmed milk") but
+# they change the NUTRITION: unsalted butter has 11 mg of sodium per 100 g, salted 643; semi-skimmed milk has
+# 46 kcal, whole 61. So matching drops them and the nutrition table keeps them (nutrition_key below).
+_NUTRITIONAL_PHRASES = ("semi skimmed", "full fat", "low fat", "reduced fat", "fat free")
+_PHRASE_MODIFIERS_RE_NO_NUTRITION = re.compile(
+    r"\b(?:" + "|".join(p for p in _PHRASE_MODIFIERS if p not in _NUTRITIONAL_PHRASES) + r")\b"
+)
+
+_NUTRITIONAL_WORDS = frozenset({"salted", "unsalted", "skimmed"})
+_PREP_MODIFIERS = _SPEC_PREP_MODIFIERS | _EXTRA_PREP_MODIFIERS | _NUTRITIONAL_WORDS
 
 # Multi-word ingredients that must never be collapsed down to one of their
 # own component words, since the result would be a genuinely different
@@ -131,6 +164,28 @@ PROTECTED_TERMS: frozenset[tuple[str, ...]] = frozenset(
         ("fish", "sauce"),
         ("oyster", "sauce"),
         ("hot", "sauce"),
+        # A modifier that is usually preparation but, on these foods, makes a different ingredient: someone
+        # holding apricots cannot cook a recipe that wants dried apricots, nor yoghurt one that wants frozen
+        # yoghurt. (KNOWN_ISSUES 31.) Everything else the modifier lists strip stays stripped: frozen peas are
+        # peas, dried oregano is oregano, ground cumin is cumin.
+        ("frozen", "yogurt"),
+        ("dried", "apricot"),
+        ("dried", "fruit"),
+        ("dried", "cranberry"),
+        ("dried", "fig"),
+        ("dried", "mango"),
+        ("dried", "tomato"),
+        ("dried", "mushroom"),
+        ("ground", "almond"),
+        ("ground", "hazelnut"),
+        ("ground", "walnut"),
+        ("ground", "pecan"),
+        ("ground", "ginger"),
+        ("plain", "chocolate"),
+        ("whole", "wheat"),
+        ("hot", "chocolate"),
+        ("hot", "pepper"),
+        ("salted", "cod"),
     }
 )
 
@@ -304,7 +359,13 @@ def _protect_multi_word_terms(words: list[str]) -> list[str]:
     return result
 
 
-def normalize_ingredient(name: str) -> str:
+def nutrition_key(name: str) -> str:
+    """The key a name is looked up under in the NUTRITION table: the matching key, but with the modifiers that
+    change nutrition kept ("unsalted butter", "semi skimmed milk")."""
+    return normalize_ingredient(name, keep_nutritional=True)
+
+
+def normalize_ingredient(name: str, *, keep_nutritional: bool = False) -> str:
     """Normalizes a free-text ingredient name into a stable, comparable
     form: lowercased, punctuation stripped, container/packaging words and
     preparation modifiers removed, plurals singularized — while never
@@ -325,12 +386,17 @@ def normalize_ingredient(name: str) -> str:
         .replace("-", " ")
     )
     cleaned = _NON_WORD_RE.sub(" ", lowered)
+    if keep_nutritional:
+        cleaned = _PHRASE_MODIFIERS_RE_NO_NUTRITION.sub(" ", cleaned)
+    else:
+        cleaned = _PHRASE_MODIFIERS_RE.sub(" ", cleaned)
     words = [w for w in _WHITESPACE_RE.split(cleaned) if w]
 
     singularized = [singularize_word(w) for w in words]
     protected = _protect_multi_word_terms(singularized)
 
-    kept = [w for w in protected if w not in _CONTAINER_WORDS and w not in _PREP_MODIFIERS]
+    dropped = _PREP_MODIFIERS - _NUTRITIONAL_WORDS if keep_nutritional else _PREP_MODIFIERS
+    kept = [w for w in protected if w not in _CONTAINER_WORDS and w not in dropped]
     # Stripping the words on either side of an "or" leaves the "or" stranded ("canned or jarred
     # corn" -> "or corn").
     while kept and kept[0] in _CONNECTORS:

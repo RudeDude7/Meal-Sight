@@ -437,8 +437,9 @@ async def test_a_volume_with_no_density_is_left_out_like_a_bare_count(recipe_db:
     assert result.unmeasured_no_weight == ["garam masala"] and not result.estimated
 
 
-async def test_a_cup_of_unsalted_butter_is_weighed_from_the_king_arthur_chart(recipe_db: Database) -> None:
-    """A recipe whose butter line was left out ("at least") is whole once the chart weighs it: 226 g a cup."""
+async def test_a_cup_of_unsalted_butter_is_weighed_as_a_cup_of_butter(recipe_db: Database) -> None:
+    """A recipe whose butter line was left out ("at least") is whole once a cup is weighed: butter is 227 g a
+    cup, salted or unsalted (the chart says they weigh the same); the unsalted FIGURES are still its own."""
     await insert_nutrition(recipe_db, "unsalted butter", calories=717, protein=0.9, carbs=0.1, fat=81)
     await insert_nutrition(recipe_db, "rice", calories=130, protein=2.7, carbs=28, fat=0.3)
     await insert_recipe(
@@ -453,7 +454,7 @@ async def test_a_cup_of_unsalted_butter_is_weighed_from_the_king_arthur_chart(re
 
     assert (result.ingredients_covered, result.ingredients_total) == (2, 2)
     assert not result.lower_bound and not result.estimated  # a chart weight, not a typical size
-    assert result.calories == pytest.approx(130 + 717 * 2.26, abs=0.5)
+    assert result.calories == pytest.approx(130 + 717 * 2.27, abs=0.5)
 
 
 def _stated(

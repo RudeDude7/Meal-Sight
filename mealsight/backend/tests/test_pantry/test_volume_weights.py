@@ -28,11 +28,18 @@ def test_a_typical_row_that_two_sources_disagree_on_says_so_in_its_note() -> Non
     assert VOLUME_WEIGHTS["cocoa"].exact and "Agrees with USDA" in VOLUME_WEIGHTS["cocoa"].note
 
 
-def test_unsalted_butter_is_weighed_from_the_king_arthur_chart() -> None:
-    weight = line_weight(1.0, "cup", "unsalted butter", text="Unsalted Butter 1 cup")
+def test_ghee_is_weighed_from_the_king_arthur_chart() -> None:
+    weight = line_weight(1.0, "cup", "ghee", text="Ghee 1 cup")
     assert weight is not None and not weight.typical
-    assert weight.grams == pytest.approx(113 * 2, abs=0.5)  # 8 tablespoons = 113 g, so a cup is 226 g
+    assert weight.grams == pytest.approx(44 * 4, abs=0.5)  # 1/4 cup = 44 g
     assert "King Arthur" in weight.basis
+
+
+def test_unsalted_butter_is_keyed_like_butter_so_the_chart_row_is_found_under_the_matching_key() -> None:
+    from mealsight.pantry.line_weight import _VOLUME_BY_KEY
+
+    assert "butter" in _VOLUME_BY_KEY and "unsalted butter" not in _VOLUME_BY_KEY
+    assert line_weight(1.0, "cup", "butter", text="Unsalted Butter 1 cup") is not None
 
 
 def test_a_millilitre_line_is_weighed_from_a_cup_row() -> None:

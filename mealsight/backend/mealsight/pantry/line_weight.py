@@ -17,6 +17,7 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass
 
+from mealsight.matching.normalize import normalize_ingredient
 from mealsight.pantry.amounts import VOLUME_ML, to_package_amount
 from mealsight.pantry.density import DENSITY_G_PER_ML
 from mealsight.pantry.reference_weights import REFERENCE_WEIGHTS, ReferenceWeight
@@ -24,6 +25,10 @@ from mealsight.pantry.volume_weights import VOLUME_WEIGHTS
 from mealsight.units import COUNT_WORDS, canonical_unit
 
 _SIZE_WORDS = re.compile(r"\b(extra large|jumbo|large|medium|small)\b")
+
+# The generated chart is keyed by the chart's own wording ("unsalted butter", "extra virgin olive oil"); a
+# line is looked up under its matching key ("butter", "olive oil"), so the chart is keyed the same way.
+_VOLUME_BY_KEY = {normalize_ingredient(name): row for name, row in VOLUME_WEIGHTS.items()}
 
 
 @dataclass(frozen=True)
@@ -64,7 +69,7 @@ def line_weight(
         density = DENSITY_G_PER_ML.get(canonical)
         if density is not None:
             return LineWeight(in_base[0] * density, False, "a measure at its held density")
-        row = VOLUME_WEIGHTS.get(canonical)
+        row = _VOLUME_BY_KEY.get(canonical)
         if (
             row is not None
             and (not row.units or word in row.units)

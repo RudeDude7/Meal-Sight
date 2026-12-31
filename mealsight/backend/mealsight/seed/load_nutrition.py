@@ -34,7 +34,7 @@ from importlib import resources
 from typing import Any
 
 from mealsight.db import Database, get_recipe_db
-from mealsight.matching.normalize import normalize_ingredient
+from mealsight.matching.normalize import normalize_ingredient, nutrition_key, singularize_word
 from mealsight.matching.synonyms import load_synonym_map, resolve_canonical
 from mealsight.seed.vision_vocabulary import (
     VISION_BENCHMARK_CHECKPOINT_PATH,
@@ -50,11 +50,27 @@ logger = get_logger("mealsight.seed.load_nutrition")
 _DISTRIBUTION_BUCKETS: tuple[tuple[str, int], ...] = (("5+", 5), ("3-4", 3), ("2", 2), ("1", 1))
 
 
+def nutrition_table(ingredients: dict[str, dict[str, float]]) -> dict[str, dict[str, float]]:
+    """The nutrition table keyed by nutrition_key. Two names can share a key ("potatoes" and "charlotte
+    potato" are both "potato"): the plainly named entry wins, whatever the file's order; a variety only fills
+    a key nothing plain holds."""
+    table: dict[str, dict[str, float]] = {}
+    plain: set[str] = set()
+    for name, values in ingredients.items():
+        key = nutrition_key(name)
+        is_plain = " ".join(singularize_word(w) for w in name.lower().replace("-", " ").split()) == key
+        if key not in table or (is_plain and key not in plain):
+            table[key] = values
+        if is_plain:
+            plain.add(key)
+    return table
+
+
 def load_nutrition_entries() -> dict[str, dict[str, float]]:
     data_text = resources.files("mealsight.seed").joinpath("data", "nutrition_data.json").read_text()
     payload = json.loads(data_text)
     ingredients: dict[str, dict[str, float]] = payload["ingredients"]
-    return {normalize_ingredient(name): values for name, values in ingredients.items()}
+    return nutrition_table(ingredients)
 
 
 async def load_nutrition(db: Database | None = None) -> int:

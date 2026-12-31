@@ -125,6 +125,7 @@ def component_versions() -> dict[str, str]:
             {
                 "container": normalize._CONTAINER_WORDS,
                 "prep": normalize._PREP_MODIFIERS,
+                "phrase_modifiers": normalize._PHRASE_MODIFIERS,
                 "protected": normalize.PROTECTED_TERMS,
                 "uncountable": normalize.UNCOUNTABLE_EXCEPTIONS,
                 "irregular": normalize.IRREGULAR_SINGULARS,

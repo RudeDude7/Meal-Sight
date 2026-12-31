@@ -40,6 +40,10 @@ class _NoModel:
     No network, no randomness."""
 
     async def complete_json(self, prompt: str, schema: Any, model: str, **kwargs: Any) -> Any:
+        # ExtractionAnswer REQUIRES request_summary (an empty answer must not read as "understood"); this
+        # stand-in answers that it understood a request with no constraints.
+        if "request_summary" in getattr(schema, "model_fields", {}):
+            return schema(request_summary="The request states no constraints.")
         return schema()
 
     def get_call_log(self) -> list[dict[str, Any]]:

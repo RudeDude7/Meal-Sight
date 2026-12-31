@@ -353,7 +353,9 @@ async def _rank_pool(state: MealSightState, runtime: Runtime[AgentContext]) -> d
             match_score = float(match_data.get("match_score", 0.0))
             matched_items = match_data.get("matched_items") or []
             critical_missing = match_data.get("critical_missing") or []
-            expiring_use_list = expiring_uses(matched_items, expiring_items)
+            expiring_use_list = expiring_uses(
+                matched_items, expiring_items, partial_items=match_data.get("partial_matches") or []
+            )
             freshness = freshness_bonus(expiring_use_list)
             cuisine_score = _cuisine_score(recipe.get("cuisine"), cuisine_preferences)
             scored.append(

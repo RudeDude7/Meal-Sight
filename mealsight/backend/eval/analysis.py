@@ -35,6 +35,8 @@ from collections.abc import Mapping
 from dataclasses import dataclass, field
 from typing import Any
 
+from eval.ownrules import canonical_food
+from eval.ownrules import uses_item as own_uses_item
 from mealsight.db import get_recipe_db
 from mealsight.matching.matcher import (
     MatchContext,
@@ -42,9 +44,6 @@ from mealsight.matching.matcher import (
     match_recipe,
     parse_recipe_ingredients,
 )
-from mealsight.matching.normalize import normalize_ingredient
-from mealsight.matching.specificity import compare_specificity
-from mealsight.matching.synonyms import resolve_canonical
 
 W_MATCH = 0.60
 W_FRESH = 0.15
@@ -114,20 +113,15 @@ async def load_corpus() -> Corpus:
     return Corpus(rows, context)
 
 
-def canonical(name: str, corpus: Corpus) -> str:
-    return resolve_canonical(normalize_ingredient(name), corpus.context.synonym_map)
+def canonical(name: str, corpus: Corpus | None = None) -> str:
+    """This evaluation's own name for a food (eval/ownrules.py), not the system's normalizer."""
+    return canonical_food(name)
 
 
-def uses_item(recipe_ingredient_names: list[str], pantry_item: str, corpus: Corpus) -> bool:
-    """Whether a recipe has an ingredient line this pantry item satisfies: the same canonical
-    name, or a pantry item that is a more specific cut/variety of the line (the matcher's own
-    full-specificity rule). Independent of match_rank's own check."""
-    have = canonical(pantry_item, corpus)
-    for line in recipe_ingredient_names:
-        want = canonical(line, corpus)
-        if want == have or compare_specificity(want, have) == "full":
-            return True
-    return False
+def uses_item(recipe_ingredient_names: list[str], pantry_item: str, corpus: Corpus | None = None) -> bool:
+    """Whether a recipe has an ingredient line that IS this pantry item's food. The intent is written out in
+    eval/ownrules.py and shares nothing with mealsight.matching's normalizer, synonyms or specificity."""
+    return own_uses_item(recipe_ingredient_names, pantry_item)
 
 
 def analyse(

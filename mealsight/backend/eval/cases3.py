@@ -196,7 +196,7 @@ MATCH_CASES: list[MatchCase] = [
             "gouda cheese",
         ),
         expected_matched=(
-            "fry",
+            "fries",
             "doner meat",
             "garlic sauce",
             "lettuce",
@@ -211,12 +211,14 @@ MATCH_CASES: list[MatchCase] = [
         "Synonym table: hotsauce -> hot sauce. 'hot' is a prep modifier that normalization strips, so 'hot sauce' "
         "survives only because it is a PROTECTED term; without protection it would collapse to 'sauce' and be "
         "satisfied by the pantry's generic 'sauce'. It must not be: hot sauce is missing (important). 'Fries' "
-        "singularizes to 'fry'. 7 of 8 matched = 0.875, nothing critical missing.",
+        "is a plural that stays 'fries' (singularizing it to 'fry' was a bug fixed 2026-12-30). 7 of 8 matched = "
+        "0.875, nothing critical missing.",
         paths=("protected_term",),
         corrections="[Replaced after the first run. The original d3_07 (pantry 'cream cheese' against a recipe's "
         "'heavy cream') passed, but a mutation check showed it could not fail on protected-term logic: both names "
         "carry an extra word, so they never match whatever is protected. This case can fail: it is the one place "
-        "PROTECTED_TERMS changes an outcome, because 'hot' is stripped as a prep word.]",
+        "PROTECTED_TERMS changes an outcome, because 'hot' is stripped as a prep word.] [2026-12-31: the matched name "
+        "'fry' is now 'fries' after the singularizer fix; nothing else changed.]",
     ),
     MatchCase(
         "d3_08",
@@ -334,12 +336,14 @@ MATCH_CASES: list[MatchCase] = [
         "empty pantry: everything missing, score clamped to 0",
         *_BOULANGERE,
         pantry=(),
-        expected_matched=(),
-        expected_missing=("onion", "thyme", "olive oil", "potato", "vegetable stock"),
+        expected_matched=("olive oil",),
+        expected_missing=("onion", "thyme", "potato", "vegetable stock"),
         expected_critical_missing=("potato",),
         expected_score=0.0,
         expected_can_cook=False,
-        derivation="Nothing matched: base 0, minus 0.3 for the critical potato = -0.3, clamped to 0.0.",
+        derivation="Only olive oil matches, and only because a plain cooking oil is assumed on hand "
+        "(assumed_available.ASSUMED_STAPLES, 2026-12-31). Base 1/5 = 0.2, minus 0.3 for the critical potato = "
+        "-0.1, clamped to 0.0.",
         paths=("critical_missing", "clamp"),
     ),
     MatchCase(
@@ -473,15 +477,16 @@ MATCH_CASES: list[MatchCase] = [
     ),
     MatchCase(
         "d3_23",
-        "optional-only gaps: missing salt and coriander still cook",
+        "optional-only gap: a missing coriander still cooks (salt is assumed on hand)",
         *_MBUZI,
         pantry=("goat meat", "corn flour", "tomatoes", "onion", "green chilli"),
-        expected_matched=("goat meat", "corn flour", "tomato", "onion", "green chilli"),
-        expected_missing=("salt", "cilantro"),
-        expected_score=0.7143,
+        expected_matched=("goat meat", "corn flour", "tomato", "onion", "green chilli", "salt"),
+        expected_missing=("cilantro",),
+        expected_score=0.8571,
         expected_can_cook=True,
-        derivation="Both missing items are optional. 5/7 = 0.7143, nothing critical missing, can cook. "
-        "'Corn Flour' is protected and kept whole.",
+        derivation="The missing item is optional. Salt counts as on hand (assumed_available.ASSUMED_STAPLES, "
+        "2026-12-31; it was a second optional gap, 5/7 = 0.7143). 6/7 = 0.8571, nothing critical missing, "
+        "can cook. 'Corn Flour' is protected and kept whole.",
         paths=("optional_gap",),
     ),
     MatchCase(
@@ -534,12 +539,13 @@ MATCH_CASES: list[MatchCase] = [
         "synonyms: margarine=butter, white sugar=sugar, plain flour=flour",
         "52776",
         "Chocolate Gateau",
-        pantry=("chocolate", "margarine", "milk", "eggs", "white sugar", "plain flour"),
-        expected_matched=("chocolate", "butter", "milk", "egg", "sugar", "all purpose flour"),
+        pantry=("plain chocolate", "margarine", "milk", "eggs", "white sugar", "plain flour"),
+        expected_matched=("plain chocolate", "butter", "milk", "egg", "sugar", "all purpose flour"),
         expected_missing=(),
         expected_score=1.0,
         expected_can_cook=True,
-        derivation="'Plain chocolate' -> chocolate ('plain' is a prep word). Synonym table: margarine -> butter, "
+        derivation="'Plain chocolate' is dark chocolate, a different ingredient from plain 'chocolate', so 'plain' is "
+        "KEPT beside it (KNOWN_ISSUES 31, 2026-12-31; the pantry holds plain chocolate). Synonym table: margarine -> butter, "
         "white sugar and granulated sugar -> sugar, plain flour -> all-purpose flour. 6/6 = 1.0.",
         paths=("synonym", "normalization"),
     ),

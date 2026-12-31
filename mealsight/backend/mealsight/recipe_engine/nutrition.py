@@ -22,7 +22,7 @@ from typing import Any
 
 from mealsight.config.settings import settings
 from mealsight.db.connection import Database
-from mealsight.matching.normalize import normalize_ingredient
+from mealsight.matching.normalize import normalize_ingredient, nutrition_key
 from mealsight.matching.synonyms import load_synonym_map, resolve_canonical
 from mealsight.pantry.deduction import INDIVISIBLE_UNITS
 from mealsight.pantry.line_weight import LineWeight, line_weight
@@ -146,11 +146,15 @@ async def calculate_nutrition(db: Database, recipe_id: str, servings: int) -> Nu
 
     for ingredient in recipe.ingredients:
         canonical = resolve_canonical(normalize_ingredient(ingredient.name), synonym_map)
-        row = await db.fetch_one(
+        # "unsalted butter" has its own figures (11 mg sodium, not 643): look under the name that keeps what
+        # changes nutrition first, then under the matching key.
+        sql = (
             "SELECT calories_per_100g, protein_per_100g, carbs_per_100g, fat_per_100g, "
-            "fiber_per_100g, sodium_per_100g FROM nutrition_reference WHERE ingredient = ?",
-            (canonical,),
+            "fiber_per_100g, sodium_per_100g FROM nutrition_reference WHERE ingredient = ?"
         )
+        row = await db.fetch_one(sql, (resolve_canonical(nutrition_key(ingredient.name), synonym_map),))
+        if row is None:
+            row = await db.fetch_one(sql, (canonical,))
         weight: LineWeight | None = None
         if (
             row is not None

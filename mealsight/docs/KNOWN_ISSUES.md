@@ -528,21 +528,26 @@ a recomputed key another row holds is reported, never merged). The one damaged r
 (73 both ways). The Gruyère recipes already matched, because recipe and synonym row were mangled identically. The evaluation pantry is now 89 rows, not 90
 (`strawberry in` and `strawberry` were always one item); recorded as a second equivalent in the baseline.
 
-## 31. Preparation words are stripped from every name, including the ones that change the food (open, logged not fixed)
+## 31. Preparation words were stripped from every name, including the ones that change the food (resolved 2026-12-31)
 
-`_PREP_MODIFIERS` removes fresh, frozen, raw, dried, ground, whole, plain, hot, cold, chopped, minced and the rest from a name before it becomes a match key, so
-`frozen yogurt` is `yogurt`, `ground beef` is `beef`, `whole milk` is `milk`. For most words that is the point (a recipe's "freshly chopped parsley" is the pantry's
-`parsley`). For some it is a different ingredient.
-**What it costs, measured on the corpus:** 50 of 697 distinct recipe ingredient names (7%) lose a modifier. Most are harmless (chopped 8, minced 6, fresh 3, beaten 3,
-shredded 2, cubed, chilled, diced). The ones that change the food: `Sun-Dried Tomatoes` and `Diced Tomatoes` both become `tomato`; `Dried Apricots`, `Dried Fruit` and `Frozen Peas`
-become `apricot`, `fruit` and `pea`; `ground almonds` becomes `almond` (and so matches whole almonds); `Plain chocolate` becomes `chocolate`; `whole wheat` becomes `wheat`;
-`ground ginger` and `ground cumin` become `ginger` and `cumin` (a fresh root and a spice). On the pantry side a person who types `frozen yogurt` holds `yogurt` and a
-recipe asking for yogurt counts it. Nothing is measured to be wrong in a recommendation today; this is the exposure, not an observed failure.
-**What fixing it involves:** (1) decide per word whether it is prep or identity (`dried`, `ground`, `whole`, `plain`, `frozen` are the candidates) and protect the identity cases the way
-`PROTECTED_TERMS` protects `sweet potato`, since a blanket removal of a word from the list would stop `dried oregano` matching `oregano`; (2) every stored pantry key and every synonym row is
-a normalized key, so changed keys need the repair in `pantry/name_repair.py` run over the real pantry, with collisions reported; (3) the matcher gate and Dimensions 1, 2 and 4 re-measured on the
-new keys, as its own change with its own baseline, because it moves matching corpus-wide (the 50 names above, plus every pantry typing of them); (4) the lists are hashed into provenance, so the
-change is attributable. Deliberately not done with the accent work: it would have hidden which of the two moved a score.
+`_PREP_MODIFIERS` removes a word from a name before it becomes a match key. For most words that is the point; for some it made a different ingredient (`frozen yogurt` was `yogurt`, `Dried Apricots` were `apricot`), and a few real "same food" modifiers were not stripped (`Unsalted Butter` was not `butter`, so an expiring butter was not seen as used by a recipe that lists unsalted butter).
+**The test for each word:** could someone holding the plain item cook the recipe? Butter for "unsalted butter": yes. Apricots for "dried apricots": no.
+
+| Word | Verdict | Why |
+|---|---|---|
+| salted, unsalted | stripped (new) | the same recipe is cooked; nutrition keeps them (`nutrition_key`: unsalted butter 11 mg sodium, salted 643) |
+| skimmed, semi-skimmed, full-fat, low-fat, reduced-fat, fat-free | stripped (new) | same: milk for semi-skimmed milk; nutrition keeps them (46 kcal against 61) |
+| free-range, extra virgin, organic | stripped (new) | how it was produced, not what it is |
+| charlotte, floury, waxy, maris piper, russet, yukon | stripped (new) | a potato is a potato to cook with |
+| whole (milk), plain (flour, yogurt), frozen (peas), dried (oregano, thyme), ground (cumin), minced/ground (beef) | stay stripped | a plain holder can cook it |
+| frozen yogurt, dried apricot / fruit / cranberry / fig / mango / tomato / mushroom, sun-dried tomato, ground almond / hazelnut / walnut / pecan / ginger, plain chocolate, whole wheat, hot chocolate / pepper, salted cod | kept (protected terms) | a different ingredient |
+| smoked, cured | not stripped; the evaluation treats them as different | smoked salmon is ready to eat, not salmon to cook (**unsure**: could go either way) |
+| ground beef, minced beef | stripped (**unsure**) | in this corpus "beef" stands for mince; a pantry "beef" is taken to cook it |
+| raw, cooked | stripped (**unsure**) | "raw king prawns" and cooked prawns are not interchangeable, but one corpus line shows it |
+| dried chilli | stripped (**unsure**) | fresh and dried chillies differ in heat and use |
+
+Also: a recipe that uses a LESS specific pantry item ("chicken" for "chicken thighs") is cooked with it, so it now counts as using an expiring item (`expiring_uses(..., partial_items=...)`); `ground ginger` is linked to `ginger` (`GENERIC_PARENT`) because 11 of the corpus's 24 ginger lines are in teaspoons, so a spice jar cooks a generic "Ginger" line.
+**Effect, measured on all 250 recipes (old code and corpus against new):** 10 match scores move, all up; one cookability flips, Salmon Eggs Eggs Benedict (not cookable to cookable; 77 cookable to 78). The corpus lost 3 duplicate butter lines the dedupe now catches (Apple Frangipan Tart, Salmon Eggs Eggs Benedict, Strawberry Rhubarb Pie), `recipes_snapshot.json` has a new digest, and the real `recipes.db` needs `seed_all --from-snapshot`. The eval pantry is 88 rows (`cream semi skimmed` merges into `heavy cream`, `ground ginger` is its own row). Real pantry: one key repaired (`ginger` typed as "ground ginger" to `ground ginger`), one collision left alone (`cream semi skimmed` against `heavy cream`).
 
 ## 32. Inline links are underline-only, in the same colour and weight as the text around them (open; a design-system decision)
 
@@ -553,3 +558,10 @@ Every inline link in the app (`<Link className="underline hover:text-ink-600">`)
 ## 33. A fresh data directory could not start the app, and the README path had never been walked (resolved 2026-12-31)
 
 The grocery migration ran before the pantry tables existed (`no such table`), and the three MCP servers each creating the same new database files at once failed with `database is locked`; the lifespan now creates the three databases first, one after the other. Walking the README from an empty checkout also found: `.env.example` held bare names with no `=`, so the copy it tells you to make failed with "Missing required environment variable(s)" even for the offline seed; a failed `seed_all` or `reset_demo_pantry` printed its traceback and then hung (an open connection kept the process alive); the README said the demo pantry has 90 rows (89); and `reset_demo_pantry.py` refuses to run while ANY uvicorn or MealSight process is running anywhere on the machine, which the README did not say. All named in the README or fixed.
+
+## 34. Two evaluation checks still read the system's own rules (open, low; logged 2026-12-31, not worth another run)
+
+Found while removing the same shape of tautology from Dimension 5 (restrictions, protein) and `eval/analysis.py` (the normalizer and synonyms, now `eval/ownrules.py`):
+- **Dimension 2, soft cuisine** (`eval/dimension2.py`, the soft-cuisine score) decides whether the recommended recipe's cuisine satisfies the requested one with `mealsight.matching.cuisine.cuisines_match`, the function the system filters with. A change to the cuisine families or regions would move the answer and the grade together. Narrow: it is one soft term, not a constraint.
+- **Dimension 1, synonym map** (`eval/matching.py` via `dimension1.py`) uses the system's synonym table to decide that "scallion" equals "green onion" when scoring photo recognition. The ground-truth labels are hand-made; only the equivalences between names are shared. Lower risk: the table changes rarely and the benchmark was validated against it.
+What fixing either involves: give the check its own short list of cuisine families (about 15 words) and its own equivalence pairs (about a dozen), as `eval/ownrules.py` does for foods.

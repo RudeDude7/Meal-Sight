@@ -50,6 +50,15 @@
         "difference": "1 row fewer: 'strawberry in' merged into 'strawberry'. The fixture's raw vision output 'strawberries in container' used to normalise to 'strawberry in' (stripping 'container' left its preposition behind), so the fixture recorded two rows for one item; 89 is the true count. The fixture file (a22be828984b) is unchanged",
         "effect": "all 250 recipes matched against the old and the new pantry on the old and the new code: can_cook identical (73 of 250 both ways) and exactly one score moves, Lamb Rogan josh 0.0571 to 0.1286, because 'Tomato Purée' used to normalise to 'tomato pur e' and now matches the pantry's 'tomato puree'. That change comes from the accent fold, not from the pantry row",
         "why_not_rerecorded": "Dimensions 2 and 4 were measured on f23f3314d453 and have not been re-run on the new pantry or the new normalizer; overwriting the hash would claim they were"
+      },
+      {
+        "sha256": "943fc298df17",
+        "rows": 88,
+        "since_commit": "the modifier change (this commit)",
+        "verified": "2026-12-31",
+        "difference": "Two rows: the fixture's 'cream semi skimmed' is now 'cream' (the semi-skimmed modifier is stripped), which resolves to 'heavy cream' and merges into that row; and the fixture's 'ground ginger' is now its own row, not folded into the fresh 'ginger' (ground ginger is protected from stripping). The fixture file (a22be828984b) is unchanged",
+        "effect": "all 250 recipes matched against the old and the new pantry on the old and the new code (the corpus also lost 3 duplicate butter lines): 10 scores move, all up, and one cookability flips, Salmon Eggs Eggs Benedict False to True (77 cookable to 78); the 25 matches the ginger split would have cost are kept by a ground ginger to ginger link in specificity.GENERIC_PARENT",
+        "why_not_rerecorded": "Dimensions 2 and 4 were measured before the modifier, protein and key changes and have not been re-run; overwriting the hash would claim they were"
       }
     ],
     "pantry_fixture_sha256": "a22be828984b",

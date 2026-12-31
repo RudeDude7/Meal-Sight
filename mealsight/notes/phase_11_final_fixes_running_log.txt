@@ -12,7 +12,7 @@ copies: section 3 (numbers), section 4 (open items: strike or delete what is don
 section 5 (what the recorded evaluation scores describe). Keep entries short; if one
 needs a page, give it its own notes file and leave a pointer here.
 
-Last updated: 2026-12-30 (entries 1-131; 119a-119f unnumbered extras). Sections 1, 3, 4, 5 and 6 were rewritten on that date: they had not been kept in
+Last updated: 2026-12-30 (entries 1-133; 119a-119f unnumbered extras). Sections 1, 3, 4, 5 and 6 were rewritten on that date: they had not been kept in
 place since 2026-12-14 and described a system that no longer exists.
 
 
@@ -2492,6 +2492,29 @@ place since 2026-12-14 and described a system that no longer exists.
    the photo card ("1 piece"), "2 bags of pear" (was "2 bag"), pantry/grocery/cook text, 47 backend "(s)" strings, 7 private helpers; both sides have a test that fails if a hedged plural or a raw count-unit template returns.
    Nutrition: one hedge per figure ("at least", not "at least about"), calories/sodium whole, grams to a tenth.
  - CHECKS. 16 mutations (one needed a stronger test, one equivalent). Backend 3821 passed, 3 deselected; frontend 817; ruff, mypy clean.
+
+132. TWO MORE TAUTOLOGIES IN THE EVALUATION (2026-12-31; uncommitted)
+ - D5 RESTRICTIONS. The aligned set read the corpus tag for the five tag-backed restrictions (it would have scored 1.000 with every tag wrong). It now judges every restriction from the recipe's ingredient list by D2's own rules.
+   Corruption check: tag all 250 recipes vegetarian and the old check calls 250 aligned, the new one 99 (151 contradictions flagged). On the real corpus: 96 vegetarian tags, 0 contradictions. The shared scorer
+   rules lacked prosciutto, pancetta, gammon, rabbit, pheasant, partridge, meatball, dripping, kidney, bone broth (a prosciutto-wrapped recipe passed as vegetarian): added, with a kidney-bean guard.
+ - D5 PROTEIN and analysis.py. New eval/ownrules.py: the evaluation's own "same food" and "has this protein" rules, imported from nothing in mealsight.matching. Intent of "uses the expiring item": the line IS the item's
+   food (same food in other words; a finer line over a plainer item or the reverse), never a different food sharing a word (cream/cream cheese, onion/green onion, chicken/chicken stock). Cookability stays the system's.
+   Verified by corruption: with the system's normalizer and protein function broken, the scorer's answers do not move.
+ - FOUND ON THE WAY. Dimension 4's no-model stand-in returned an empty ExtractionAnswer, which now requires request_summary, so the mechanics run scored 0.067: fixed.
+ - LOGGED (KNOWN_ISSUES 34): D2's soft cuisine (system's cuisines_match) and D1's synonym map are still shared with the system.
+
+133. THE MODIFIER CHANGE, CLOSING KNOWN_ISSUES 31 AND THE D4 BUTTER GAP (2026-12-31; uncommitted)
+ - TEST PER WORD: could someone holding the plain item cook the recipe? Newly stripped: salted/unsalted, skimmed/semi-skimmed/full-fat/low-fat/reduced-fat/fat-free, free-range, extra virgin, organic, potato varieties.
+   Now KEPT (protected terms): frozen yogurt, dried apricot/fruit/cranberry/fig/mango/tomato/mushroom, ground almond/hazelnut/walnut/pecan/ginger, plain chocolate, whole wheat, hot chocolate/pepper, salted cod.
+   Unsure and flagged: smoked salmon (kept different), ground/minced beef, raw/cooked, dried chilli. Nutrition keeps salted/unsalted and skim distinctions (nutrition_key: unsalted butter 11 mg sodium, salted 643).
+ - ALSO. An expiring item counts as used by a recipe that holds a finer form of it (chicken for chicken thighs: partial matches now count). ground ginger is linked to ginger in GENERIC_PARENT (the protection alone cost
+   25 ginger matches). The pantry key repair now covers every row, not only accent-damaged ones.
+ - MEASURED (250 recipes, old code and corpus against new): 10 scores move, all up; one cookability flips (Salmon Eggs Eggs Benedict, 77 -> 78 cookable). 3 recipes lose a duplicate butter line (snapshot re-deduped, new
+   digest; the real recipes.db still needs seed_all --from-snapshot). Eval pantry is 88 rows (third recorded equivalent, 943fc298df17). Real pantry: backup 
+   data/backups/pantry.pre_modifiers_20261231.db, 1 key repaired (ground ginger), 1 collision left (cream semi skimmed vs heavy cream).
+ - EVAL CASES. d4_13 now passes; d4_08 and d4_09 were re-derived (Feteer Meshaltet became a 1.0 match from staples and beat the designed winner); D3, stale since the staples and accent changes, re-derived (d3_07, d3_14,
+   d3_23, d3_27) and is 1.0 on 32 cases; D4 mechanics 15 of 15.
+ - CHECKS. 11 of 13 mutations fail a test (one redundant, one equivalent). Backend 3899 passed, 3 deselected; frontend 817; ruff, mypy clean. Eval run and baseline re-record still owed.
 
 ---------------------------------------------------------------------
 5. WHAT THE RECORDED EVALUATION SCORES DESCRIBE

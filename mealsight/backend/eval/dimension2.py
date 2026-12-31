@@ -204,6 +204,18 @@ _MEAT = [
     "chorizo",
     "salami",
     "brisket",
+    # Found 2026-12-31 by checking this list against the corpus: a recipe wrapped in prosciutto passed as
+    # vegetarian because these were missing.
+    "prosciutto",
+    "pancetta",
+    "gammon",
+    "rabbit",
+    "pheasant",
+    "partridge",
+    "meatball",
+    "dripping",
+    "kidney",
+    "bone broth",
 ]
 _ALCOHOL = [
     "wine",
@@ -397,6 +409,7 @@ def restriction_violations(restriction: str, ingredient_names: list[str]) -> lis
     if terms is None:
         return []
     names = [n for n in ingredient_names if "vinegar" not in n.lower()]
+    names = [n for n in names if "kidney bean" not in n.lower()]  # a kidney bean is a pulse, not an organ
     if restriction == "gluten_free":
         names = [n for n in ingredient_names if _gluten_candidate(n)]  # malt vinegar is not exempt here
     elif restriction == "nut_free":

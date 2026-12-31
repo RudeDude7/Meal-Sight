@@ -33,9 +33,10 @@ def in_aligned_set(aspect: Aspect, cand: Candidate) -> bool:
     if kind == "dislike":
         return not ingredient_hits([str(value)], cand.ingredient_names)
     if kind == "restriction":
-        # Tag-backed restrictions: the corpus tags. The rest: this scorer's OWN ingredient rules.
-        if str(value) in ("vegetarian", "vegan", "dairy_free", "gluten_free", "nut_free"):
-            return str(value) in cand.tags
+        # EVERY restriction is judged from the recipe's own ingredient list, by this scorer's own rules
+        # (eval.dimension2). For the five the corpus tags, reading the tag instead graded the system against
+        # data it produced itself: it would have scored 1.000 with every tag wrong (the same shape as the
+        # Dimension 2 tautology fixed on 2026-12-26).
         return not restriction_violations(str(value), cand.ingredient_names)
     if kind == "protein":
         return names_include_protein(cand.ingredient_names, str(value))

@@ -185,11 +185,13 @@ class TasteInsights(BaseModel):
 
     protein_variety_score is normalized Shannon entropy (Pielou's
     evenness index) over which protein each cooked meal centered on —
-    0.0 means every meal centered on the same one protein, 1.0 means
-    every distinct protein cooked appeared equally often. Null when
-    sufficient_history is False, or when not one cooked meal in the
-    window had an identifiable protein at all (see mealsight.user_
-    intelligence.scoring.derive_protein).
+    near 0.0 means one protein dominates, 1.0 means every distinct
+    protein cooked appeared equally often. Null when sufficient_history
+    is False, or when fewer than two distinct proteins were identified
+    (with one there is nothing to be even about; the suggestion says so
+    in words). Which protein a meal centered on is
+    mealsight.matching.recipe_protein, and a dessert or a baked good
+    centers on none.
 
     preferred_cook_time_minutes is the MEDIAN cook_time_minutes among
     recipes actually cooked in the window — deliberately not the same

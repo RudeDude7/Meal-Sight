@@ -31,7 +31,6 @@ from __future__ import annotations
 
 import asyncio
 import hashlib
-import re
 import time
 import uuid
 from collections.abc import Collection
@@ -47,6 +46,7 @@ from mealsight.matching.cuisine import lookup_cuisine_score
 from mealsight.matching.diet import split_restrictions, violated_ingredient_restrictions
 from mealsight.matching.explore import fit_terms
 from mealsight.matching.normalize import normalize_ingredient
+from mealsight.matching.recipe_protein import recipe_protein
 from mealsight.pantry.deduction import amount_to_deduct, scale_factor
 from mealsight.pantry.depletion import DayRunsOut, PantryLedger, RunsOut
 from mealsight.pantry.expiring import split_usable_and_waste, usable_pantry_names
@@ -70,7 +70,6 @@ from mealsight.planning.leftovers import (
 from mealsight.planning.skip_days import skip_evidence
 from mealsight.planning.variety import Seen, Sighting, variety_scores
 from mealsight.planning.week_nutrition import EatingDay, summarize_week
-from mealsight.seed.recipe_parsing import PROTEIN_TERMS
 from mealsight.utils.logging import bind_trace_id, get_logger
 
 logger = get_logger("mealsight.agent.meal_planner")
@@ -95,34 +94,6 @@ MAX_OPTION_CANDIDATES = 300
 REPETITION_CHECK_TOP_K = 20
 
 NEUTRAL_CUISINE_SCORE = 0.5
-
-
-def _protein_type(ingredient_names: list[str]) -> str | None:
-    """Derives a recipe's own defining protein, the same way seed.
-    recipe_parsing.assign_importances derives a CRITICAL ingredient:
-    the first ingredient (in the order match_ingredients itself
-    returned them) whose normalized name is a whole-word match against
-    PROTEIN_TERMS. None for a recipe with no protein-forward ingredient
-    at all (a vegetable/grain-forward dish) — never guessed.
-
-    Deliberately reimplements just the whole-word check inline rather
-    than importing seed.recipe_parsing's own private _matches_any_term_
-    whole_word: that function is private to a module meant for one-time
-    seeding scripts, and the check itself is three lines against a
-    public, already-imported constant (PROTEIN_TERMS) — not worth
-    crossing that module's own privacy boundary for.
-    """
-    for name in ingredient_names:
-        normalized = normalize_ingredient(name)
-        if any(re.search(rf"\b{re.escape(term)}(?:es|s)?\b", normalized) for term in PROTEIN_TERMS):
-            # The matched TERM, not the ingredient's own full name, is
-            # what "protein_type" means here — "chicken thighs" and
-            # "chicken breast" both count as the same "chicken" for the
-            # max_same_protein_per_week cap to mean anything.
-            return next(
-                term for term in PROTEIN_TERMS if re.search(rf"\b{re.escape(term)}(?:es|s)?\b", normalized)
-            )
-    return None
 
 
 def _all_ingredient_names(match_data: dict[str, Any]) -> list[str]:
@@ -299,7 +270,7 @@ def _candidate_from(
         critical_missing=list(match_data.get("critical_missing") or []),
         missing_ingredient_names=[str(n) for n in missing_names],
         all_ingredient_names=all_names,
-        protein_type=_protein_type(all_names),
+        protein_type=recipe_protein(all_names, recipe.get("meal_type")),
         uses_expiring_ingredient_names=uses_expiring,
         cuisine_score=lookup_cuisine_score(cuisine_preferences, cuisine, NEUTRAL_CUISINE_SCORE),
         repetition_score=0.0,

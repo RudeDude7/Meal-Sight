@@ -418,7 +418,8 @@ async def get_taste_insights(time_range: str) -> dict[str, Any]:
     most-cooked cuisine, average rating, protein_variety_score (a
     0.0-1.0 evenness measure over which protein each meal centered on —
     NOT a distinct-count; cooking chicken nine times and beef once
-    scores poorly here, close to 0.0, not "2 proteins"),
+    scores poorly here, close to 0.0, not "2 proteins"; null when only one
+    protein appears),
     cooking_frequency_per_week, the ACTUAL median cook time of recipes
     cooked (preferred_cook_time_minutes) alongside the profile's own
     STATED preference (stated_preferred_cook_time_minutes) for direct

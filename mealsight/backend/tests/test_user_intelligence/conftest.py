@@ -73,12 +73,13 @@ async def insert_recipe(
     name: str,
     cuisine: str | None = None,
     ingredients: list[str] | None = None,
+    meal_type: str | None = None,
 ) -> None:
     ingredient_objects = [
         {"name": name, "quantity": 1.0, "unit": None, "importance": "important", "raw_measure": "1"}
         for name in (ingredients or [])
     ]
     await recipe_db.execute(
-        "INSERT INTO recipes (id, name, cuisine, ingredients, steps) VALUES (?, ?, ?, ?, ?)",
-        (recipe_id, name, cuisine, json.dumps(ingredient_objects), json.dumps(["Cook it."])),
+        "INSERT INTO recipes (id, name, cuisine, meal_type, ingredients, steps) VALUES (?, ?, ?, ?, ?, ?)",
+        (recipe_id, name, cuisine, meal_type, json.dumps(ingredient_objects), json.dumps(["Cook it."])),
     )

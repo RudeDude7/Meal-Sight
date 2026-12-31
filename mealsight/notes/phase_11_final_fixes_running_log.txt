@@ -12,7 +12,7 @@ copies: section 3 (numbers), section 4 (open items: strike or delete what is don
 section 5 (what the recorded evaluation scores describe). Keep entries short; if one
 needs a page, give it its own notes file and leave a pointer here.
 
-Last updated: 2026-12-27 (entries 1-126; 119a-119f unnumbered extras). Sections 1, 3, 4, 5 and 6 were rewritten on that date: they had not been kept in
+Last updated: 2026-12-30 (entries 1-129; 119a-119f unnumbered extras). Sections 1, 3, 4, 5 and 6 were rewritten on that date: they had not been kept in
 place since 2026-12-14 and described a system that no longer exists.
 
 
@@ -2433,6 +2433,42 @@ place since 2026-12-14 and described a system that no longer exists.
  - NOT BUILT, LOGGED in SCOPE_AND_TRADEOFFS: extraction on ministral-3b (needs an extraction eval on a smaller model); extraction on Groq (~50 recommendations a day, a second provider sees the text); ONE CALL
    FOR EXTRACTION AND REASONING IS IMPOSSIBLE (it would apply the dietary filter after the choice); skipping reasoning for one candidate is a product decision, not a latency fix.
  - CHECKS. 7 mutations each fail a test. Backend 3565 -> 3577 passed, 3 deselected; frontend 731; ruff, mypy clean. Eval run and baseline re-record still owed (the extraction prompt moved).
+
+127. COOKING A DAY YOU CANNOT MAKE (2026-12-30; committed 30b2062)
+ - FOUND. Cooking a plan day whose ingredients the pantry lacked claimed a deduction that did not happen, and the shopping-list lines for that day vanished.
+ - CHANGE. A cooked day carries still_needed (its missing ingredient names) back through every sync; the planner keeps those lines on the list while they are still missing. Warn, do not block: the Cook form says
+   what is missing and that cooking logs the meal and takes off only what the pantry has. Receipt wording: "Nothing came off your pantry..." / "N ingredients came off your pantry".
+ - CHECKS. Browser, empty pantry: warning shown, receipt honest, list stayed 13 lines before and after reload. 9 mutations each fail a test. Backend 3583 passed; frontend 738.
+
+128. THE MATCH KEY DAMAGED WHAT WAS TYPED (2026-12-30; committed e96e626)
+ - FOUND (four bugs, one family). Accents became spaces ("Crème fraîche" -> cr me fra che; açaí refused); the singularizer stripped the s from verbs ("looks" -> look) and made chillies -> chilly, cookies -> cooky,
+   cheeses -> chees; stripping a container word left its preposition ("strawberries in container" -> strawberry in); an apostrophe split a word (hellmann s). Provenance hashed the word lists but not the rule,
+   which is why it went unnoticed.
+ - CHANGE. fold_accents (NFKD, marks dropped, ß æ œ ø ł đ mapped) before lowercasing; verb/not-plural list, -us words, irregulars; dangling prepositions trimmed; apostrophe joins, & is "and"; fold table, lists
+   and key pattern hashed into component_versions. pantry/name_repair.py recomputes keys from display_name at pantry-server start (safety net, collision = report). Photo items show the model's accent. Session overlay:
+   "yogurt or dairy product champlain" is a kept flagged hedge; four fixture-damaged names go back through a labelled repair_fixture block (the fixture and its hash do not change). KNOWN_ISSUES 30.
+ - MEASURED. All 250 recipes matched on old and new code: one score moves (Lamb Rogan josh 0.0571 -> 0.1286, "Tomato Purée" now matches tomato puree); can_cook 73 both ways. CORRECTION to the earlier report: the Gruyère
+   recipes already matched (recipe and synonym row were mangled identically), so the "5 changed results" were 1. Eval pantry is 89 rows, not 90 (strawberry in + strawberry were one item): recorded as a second
+   equivalent (2770ba40819c, rows 89) in the baseline, and the baseline test now checks rows per accepted hash.
+ - ALSO. A vulgar fraction in a name is dropped as a quantity ("½ avocado" briefly became "1 2 avocado": my fold's regression); the parser gained ⅐ ⅑ ⅒ and its count regex is built from the table.
+   ClientProfile REFUSES a list entry over 60 characters with a sentence instead of cutting it. The live pantry's one damaged row (strawberry in, a duplicate in another unit that the app's rename refused to merge)
+   was removed after a backup (data/backups/pantry.pre_strawberry_repair_20261230.db); consumption_log and waste_log keep the name for events that happened.
+ - LOGGED, NOT FIXED. Prep-word stripping loses the food's identity for ~50 of 697 corpus names (Sun-Dried Tomatoes, Dried Fruit, Frozen Peas, ground almonds, Plain chocolate, whole wheat...): KNOWN_ISSUES 31.
+ - CHECKS. 17 + 8 mutations each fail a test (two survivors strengthened, one equivalent). Backend 3704 passed, 3 deselected; frontend 744; ruff, mypy clean. Eval run and baseline re-record still owed.
+
+129. EGGS IN BAKED GOODS WERE COUNTED AS THE PROTEIN (2026-12-30; uncommitted)
+ - FOUND. egg was the "protein" of 63 of 250 recipes (41 of 60 desserts); "Egg Plants" counted as egg; stock and fish sauce made chicken/fish (11 recipes); beans, lentils and chickpeas never matched (plural terms vs a
+   singularized name: 19 legume recipes got none); the tag is computed at display time, not stored, so no corpus hash moves. Four lists: scoring.derive_protein and meal_planner._protein_type (identical on all 250),
+   assign_importances (STORED), and matching/protein.py (richer, already skips flavourings).
+ - CHANGE. One function, matching/recipe_protein.recipe_protein, used by Taste insights, repetition, protein preferences and the plan cards (a test requires agreement on every recipe). Order: animal/tofu/tempeh/paneer
+   (ingredient order), then legume, then egg ONLY if not a dessert, no baking signature (flour with sugar or a raising agent; wider than sugar-plus-flour because Pierogi has baking powder) and nothing else to be the
+   protein. Flavouring names skipped; kidney beans are not organs. assign_importances left alone with a comment (egg IS critical to a cake; it borrows a protein list for "what is essential": latent confusion).
+ - DISPLAY. One distinct protein: variety score null (the 0.00 read as "measured and poor"; it was 0/0), the sentence still shows; the score appears at two or more.
+ - MEASURED. egg now 7 recipes (Shakshuka, Chakchouka, Spanish Tortilla, Kafteji, French Omelette, Provençal Omelette Cake, Flamiche). No protein: 84 of 250 = 60 desserts + 24 others, 21 genuinely none (vegetable,
+   pasta/cheese, dough dishes), 2 were missing terms (pilchard, "doner meat"; added), 1 has no egg in its corpus entry (Egg Drop Soup). Brie wrapped in prosciutto claims ham (true; drop the term for none).
+   recipes.db unwritten (mtime Dec 12); pantry baseline and fixture hash tests pass. matching/protein.py's sets untouched (they enforce diets); pantry/category.py still reads PROTEIN_TERMS.
+ - CHECKS. 14 mutations each fail a test (4 survived first and were strengthened). Backend 3754 passed, 3 deselected; frontend 744; ruff, mypy clean. Eval re-run and baseline re-record still owed (new recipe_protein
+   component digest).
 
 ---------------------------------------------------------------------
 5. WHAT THE RECORDED EVALUATION SCORES DESCRIBE

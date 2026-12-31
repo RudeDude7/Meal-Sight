@@ -478,6 +478,12 @@ GARNISH_AND_SEASONING_TERMS = frozenset(
     }
 )
 
+# LATENT CONFUSION, left alone on purpose. This list answers "what is essential to this recipe" for
+# assign_importances below, and it borrows a protein vocabulary to do it. Egg genuinely IS critical to a
+# cake, so the importances it produces are right for their job, and they are stored in the corpus (changing
+# them moves the corpus hash). It is NOT "the protein of the dish": that question has its own definition and
+# its own rules (a dessert's egg is not its protein) in mealsight.matching.recipe_protein. Do not use this
+# list to name a protein.
 PROTEIN_TERMS = frozenset(
     {
         "chicken",

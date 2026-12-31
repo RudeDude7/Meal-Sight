@@ -88,3 +88,21 @@ async def test_protein_score_derived_from_recipe_ingredients(user_db: Database, 
     )
     values = {row["value"]: row["data_points"] for row in rows}
     assert values.get("chicken") == 1
+
+
+async def test_rating_baked_goods_teaches_no_protein_preference(
+    user_db: Database, recipe_db: Database
+) -> None:
+    await insert_recipe(
+        recipe_db,
+        recipe_id="cookies",
+        name="Cookies",
+        ingredients=["Eggs", "Butter", "Cream"],  # no baking signature: only the meal type says dessert
+        meal_type="dessert",
+    )
+    meal = await log_meal(
+        "cookies", "Cookies", "american", None, date.today(), user_db=user_db, recipe_db=recipe_db
+    )
+    await rate_meal(meal.id, 5, user_db=user_db, recipe_db=recipe_db)
+    rows = await user_db.fetch_all("SELECT value FROM preference_scores WHERE dimension = 'protein'")
+    assert rows == []

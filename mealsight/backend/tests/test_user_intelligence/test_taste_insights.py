@@ -138,7 +138,7 @@ async def test_protein_variety_scores_a_skewed_distribution_lower_than_an_even_o
     assert even.protein_variety_score == 1.0
 
 
-async def test_a_single_protein_scores_zero_variety(
+async def test_a_single_protein_has_no_variety_number_but_says_so_in_words(
     user_db: Database, recipe_db: Database, pantry_db: Database
 ) -> None:
     await insert_recipe(recipe_db, recipe_id="chicken-r", name="Chicken", ingredients=["chicken breast"])
@@ -147,7 +147,8 @@ async def test_a_single_protein_scores_zero_variety(
             "chicken-r", "Chicken", "american", "dinner", date.today(), user_db=user_db, recipe_db=recipe_db
         )
     result = await get_taste_insights("all_time", user_db=user_db, recipe_db=recipe_db, pantry_db=pantry_db)
-    assert result.protein_variety_score == 0.0
+    assert result.protein_variety_score is None
+    assert any("chicken made up 100%" in text for text in result.suggestions)
 
 
 # --------------------------------------------------------------------
@@ -326,3 +327,47 @@ async def test_preferred_cook_time_is_derived_from_actual_cooked_meals(
     # Default stated profile preference is 30 minutes — genuinely different.
     assert result.stated_preferred_cook_time_minutes == 30
     assert any("10" in s and "30" in s for s in result.suggestions)
+
+
+async def test_a_history_of_baking_has_no_protein_to_vary_and_nothing_to_branch_out_from(
+    user_db: Database, recipe_db: Database, pantry_db: Database
+) -> None:
+    """The reported bug: six cookies, pancakes and pizza read as "egg made up 100% of your meals"."""
+    await insert_recipe(
+        recipe_id="cookies",
+        recipe_db=recipe_db,
+        name="Custards",
+        ingredients=["Eggs", "Cream", "Butter"],  # no baking signature: only the meal type says dessert
+        meal_type="dessert",
+    )
+    await insert_recipe(
+        recipe_id="pancakes",
+        recipe_db=recipe_db,
+        name="Pancakes",
+        ingredients=["Eggs", "Flour", "Milk", "Sugar"],
+        meal_type="main",
+    )
+    for recipe_id, name in (("cookies", "Cookies"), ("pancakes", "Pancakes")) * 3:
+        await log_meal(
+            recipe_id, name, "american", "dinner", date.today(), user_db=user_db, recipe_db=recipe_db
+        )
+    result = await get_taste_insights("all_time", user_db=user_db, recipe_db=recipe_db, pantry_db=pantry_db)
+    assert result.protein_variety_score is None
+    assert not any("protein" in text or "egg" in text for text in result.suggestions)
+
+
+async def test_two_proteins_get_a_variety_score(
+    user_db: Database, recipe_db: Database, pantry_db: Database
+) -> None:
+    await insert_recipe(
+        recipe_id="c", recipe_db=recipe_db, name="Chicken", ingredients=["chicken breast"], meal_type="main"
+    )
+    await insert_recipe(
+        recipe_id="b", recipe_db=recipe_db, name="Beef", ingredients=["beef mince"], meal_type="main"
+    )
+    for recipe_id, name in (("c", "Chicken"), ("b", "Beef")) * 3:
+        await log_meal(
+            recipe_id, name, "american", "dinner", date.today(), user_db=user_db, recipe_db=recipe_db
+        )
+    result = await get_taste_insights("all_time", user_db=user_db, recipe_db=recipe_db, pantry_db=pantry_db)
+    assert result.protein_variety_score == 1.0

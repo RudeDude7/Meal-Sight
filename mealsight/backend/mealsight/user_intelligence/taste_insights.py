@@ -32,7 +32,11 @@ from mealsight.matching.normalize import normalize_ingredient
 from mealsight.user_intelligence._datetime_utils import parse_sqlite_timestamp
 from mealsight.user_intelligence.models import TasteInsights, TasteTimeRange
 from mealsight.user_intelligence.profile import get_user_profile
-from mealsight.user_intelligence.scoring import derive_protein, load_recipe_ingredient_names
+from mealsight.user_intelligence.scoring import (
+    derive_protein,
+    load_recipe_ingredient_names,
+    load_recipe_meal_types,
+)
 
 # "Frequently wasted" reuses settings.waste_insight_threshold directly
 # — the exact bar mealsight.pantry.waste already uses to decide an item
@@ -89,18 +93,20 @@ def _protein_variety_score(proteins: list[str]) -> float | None:
     """Normalized Shannon entropy (Pielou's evenness index): H = -sum(p
     * ln p) over each distinct protein's own share of `proteins`,
     divided by ln(N) where N is how many distinct proteins appear at
-    all. 0.0 means every meal centered on the same single protein; 1.0
-    means every distinct protein appeared equally often. This is
+    all. 0.0 means one protein dominates almost completely; 1.0 means
+    every distinct protein appeared equally often. This is
     deliberately NOT a distinct-count — cooking chicken nine times and
     beef once is 2 distinct proteins by a naive count but scores 0.0-
     0.5-ish here (skewed, not actually varied), while five different
-    proteins cooked twice each scores close to 1.0. None when no meal
-    in the window had an identifiable protein at all."""
+    proteins cooked twice each scores close to 1.0. None when fewer than two
+    distinct proteins appear (with one there is nothing to be even about)."""
     if not proteins:
         return None
     counts = Counter(proteins)
     if len(counts) == 1:
-        return 0.0
+        # Evenness over one protein is 0 / 0: there is nothing to be even about. Reporting 0.0 read as
+        # "measured and poor"; the suggestion below says it in words instead.
+        return None
     total = len(proteins)
     entropy = -sum((count / total) * log(count / total) for count in counts.values())
     max_entropy = log(len(counts))
@@ -120,6 +126,20 @@ async def _actual_ingredient_names_by_meal(rows: list[Any], recipe_db: Database)
         else:
             result.append([])
     return result
+
+
+async def _meal_proteins(
+    rows: list[Any], recipe_db: Database, ingredient_lists: list[list[str]]
+) -> list[str]:
+    """The protein of each cooked meal that has one: the shared definition, which needs the recipe's meal type
+    as well as its ingredients (a dessert's egg is not its protein)."""
+    ids = {row["recipe_id"] for row in rows if row["recipe_id"] is not None}
+    meal_types = await load_recipe_meal_types(recipe_db, ids)
+    found = (
+        derive_protein(names, meal_types.get(row["recipe_id"]) if row["recipe_id"] is not None else None)
+        for row, names in zip(rows, ingredient_lists, strict=True)
+    )
+    return [protein for protein in found if protein is not None]
 
 
 async def _waste_correlation_suggestion(
@@ -205,8 +225,8 @@ def _cuisine_dominance_suggestion(
 
 
 def _protein_variety_suggestion(proteins: list[str], score: float | None) -> str | None:
-    if score is None or score >= _LOW_PROTEIN_VARIETY_THRESHOLD or not proteins:
-        return None
+    if not proteins or (score is not None and score >= _LOW_PROTEIN_VARIETY_THRESHOLD):
+        return None  # a score of None with proteins means exactly one distinct protein: that is the finding
     dominant_protein, dominant_count = Counter(proteins).most_common(1)[0]
     share_pct = round(100 * dominant_count / len(proteins))
     return (
@@ -289,7 +309,7 @@ async def get_taste_insights(
     average_rating = sum(ratings) / len(ratings) if ratings else None
 
     ingredient_lists = await _actual_ingredient_names_by_meal(rows, recipe_db)
-    proteins = [p for names in ingredient_lists for p in [derive_protein(names)] if p is not None]
+    proteins = await _meal_proteins(rows, recipe_db, ingredient_lists)
     protein_variety_score = _protein_variety_score(proteins)
 
     recipe_ids_needed = {row["recipe_id"] for row in rows if row["recipe_id"] is not None}

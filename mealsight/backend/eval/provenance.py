@@ -66,6 +66,7 @@ def _module(name: str) -> Any:
 def component_versions() -> dict[str, str]:
     diet = _module("mealsight.matching.diet")
     protein = _module("mealsight.matching.protein")
+    recipe_protein = _module("mealsight.matching.recipe_protein")
     cuisine = _module("mealsight.matching.cuisine")
     avoid = _module("mealsight.matching.avoid")
     normalize = _module("mealsight.matching.normalize")
@@ -89,6 +90,19 @@ def component_versions() -> dict[str, str]:
             }
         ),
         "protein_lexicon": digest({"groups": protein.PROTEIN_GROUPS, "flavouring": protein.FLAVOURING_WORDS}),
+        "recipe_protein": digest(
+            {
+                "animal": recipe_protein.ANIMAL_PROTEINS,
+                "plant": recipe_protein.PLANT_PROTEINS,
+                "legume": recipe_protein.LEGUME_WORDS,
+                "not_a_legume_bean": recipe_protein.NOT_A_LEGUME_BEAN,
+                "not_an_egg": recipe_protein.NOT_AN_EGG,
+                "sugar": recipe_protein.SUGAR_WORDS,
+                "flour": recipe_protein.FLOUR_WORDS,
+                "leavening": recipe_protein.LEAVENING_WORDS,
+                "labels": recipe_protein._LABEL,
+            }
+        ),
         "cuisine_families": digest(cuisine._FAMILIES),
         "cuisine_regions": digest(cuisine._REGIONS),
         "avoid_groups": digest(avoid.ALLERGEN_GROUPS),

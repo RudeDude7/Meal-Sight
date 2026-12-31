@@ -19,14 +19,12 @@ Deterministic, no LLM calls.
 from __future__ import annotations
 
 import json
-import re
 from collections.abc import Mapping
 
 from mealsight.db import get_recipe_db, get_user_db
 from mealsight.db.connection import Database
 from mealsight.matching.cuisine import canonical_cuisine_label
-from mealsight.matching.normalize import normalize_ingredient
-from mealsight.seed.recipe_parsing import PROTEIN_TERMS
+from mealsight.matching.recipe_protein import recipe_protein
 
 # How many "assumed neutral" (score 0.5) pseudo-ratings each dimension
 # value's score is shrunk toward before its real ratings are trusted at
@@ -77,28 +75,10 @@ def pool_with_stated_rating(
     return _shrink_toward_neutral((raw_sum + stated_value * stated_points) / total, total), total
 
 
-def _matches_whole_word(name: str, term: str) -> bool:
-    """Whole-word containment, not raw substring containment — the same
-    discipline mealsight.pantry.category and mealsight.seed.recipe_
-    parsing's own _matches_any_term_whole_word already use, and for the
-    identical reason: a raw `term in name` check would let "egg" match
-    inside "reggiano"."""
-    return re.search(rf"\b{re.escape(term)}\b", name) is not None
-
-
-def derive_protein(ingredient_names: list[str]) -> str | None:
-    """Returns the first PROTEIN_TERMS word found among ingredient_names
-    (each run through normalize_ingredient first, so "Chicken Breasts"
-    and "chicken breast" both resolve the same way, and a plural term
-    like "eggs" naturally never matches since normalization already
-    singularized it to "egg") — or None when no ingredient is
-    identifiably a protein at all."""
-    for name in ingredient_names:
-        normalized = normalize_ingredient(name)
-        for term in PROTEIN_TERMS:
-            if _matches_whole_word(normalized, term):
-                return term
-    return None
+def derive_protein(ingredient_names: list[str], meal_type: str | None = None) -> str | None:
+    """The protein a meal was made around, or None when there is none or it cannot be told. The one shared
+    definition is mealsight.matching.recipe_protein.recipe_protein; the meal-plan cards use it too."""
+    return recipe_protein(ingredient_names, meal_type)
 
 
 async def load_recipe_ingredient_names(recipe_db: Database, recipe_ids: set[str]) -> dict[str, list[str]]:
@@ -115,6 +95,18 @@ async def load_recipe_ingredient_names(recipe_db: Database, recipe_ids: set[str]
         f"SELECT id, ingredients FROM recipes WHERE id IN ({placeholders})", tuple(recipe_ids)
     )
     return {row["id"]: [item["name"] for item in json.loads(row["ingredients"])] for row in rows}
+
+
+async def load_recipe_meal_types(recipe_db: Database, recipe_ids: set[str]) -> dict[str, str | None]:
+    """{recipe_id: meal_type} for the same ids: what the protein definition needs besides the ingredients (a
+    dessert's egg is an ingredient, not its protein)."""
+    if not recipe_ids:
+        return {}
+    placeholders = ",".join("?" for _ in recipe_ids)
+    rows = await recipe_db.fetch_all(
+        f"SELECT id, meal_type FROM recipes WHERE id IN ({placeholders})", tuple(recipe_ids)
+    )
+    return {row["id"]: row["meal_type"] for row in rows}
 
 
 async def _write_dimension_scores(
@@ -163,6 +155,7 @@ async def recompute_preference_scores(
 
     recipe_ids_needed = {row["recipe_id"] for row in rows if row["recipe_id"] is not None}
     ingredients_by_recipe = await load_recipe_ingredient_names(recipe_db, recipe_ids_needed)
+    meal_types = await load_recipe_meal_types(recipe_db, recipe_ids_needed)
 
     cuisine_ratings: dict[str, list[float]] = {}
     protein_ratings: dict[str, list[float]] = {}
@@ -179,7 +172,9 @@ async def recompute_preference_scores(
         if row["recipe_id"] is not None:
             # The same shrinkage as cuisine, keyed by the exact recipe: one rating is weak evidence.
             recipe_ratings.setdefault(row["recipe_id"], []).append(normalized)
-            protein = derive_protein(ingredients_by_recipe.get(row["recipe_id"], []))
+            protein = derive_protein(
+                ingredients_by_recipe.get(row["recipe_id"], []), meal_types.get(row["recipe_id"])
+            )
             if protein is not None:
                 protein_ratings.setdefault(protein, []).append(normalized)
 

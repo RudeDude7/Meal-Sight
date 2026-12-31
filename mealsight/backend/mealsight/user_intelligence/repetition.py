@@ -21,7 +21,11 @@ from mealsight.config.settings import settings
 from mealsight.db import get_recipe_db, get_user_db
 from mealsight.db.connection import Database
 from mealsight.user_intelligence.models import RepetitionCheck
-from mealsight.user_intelligence.scoring import derive_protein, load_recipe_ingredient_names
+from mealsight.user_intelligence.scoring import (
+    derive_protein,
+    load_recipe_ingredient_names,
+    load_recipe_meal_types,
+)
 
 # A cuisine must account for at least this fraction of the window's
 # meals with a known cuisine (and the window must have at least two such
@@ -62,9 +66,8 @@ async def check_repetition(
 
       1. exact repeat: this exact recipe was already cooked within the
          window. repetition_score 1.0, recommendation "too_repetitive".
-      2. protein repetition: this recipe's own dominant protein (the
-         first mealsight.seed.recipe_parsing.PROTEIN_TERMS word found
-         among its ingredients) has already appeared in more than
+      2. protein repetition: this recipe's own protein (the shared
+         definition, mealsight.matching.recipe_protein) has already appeared in more than
          settings.max_same_protein_per_week other meals in the window.
          repetition_score 0.7, recommendation "suggest_alternative".
       3. cuisine dominance: this recipe's cuisine already accounts for
@@ -91,13 +94,13 @@ async def check_repetition(
     window_days = check_window_days if check_window_days is not None else settings.repetition_window_days
 
     recipe_row = await recipe_db.fetch_one(
-        "SELECT cuisine, ingredients FROM recipes WHERE id = ?", (recipe_id,)
+        "SELECT cuisine, ingredients, meal_type FROM recipes WHERE id = ?", (recipe_id,)
     )
     if recipe_row is None:
         raise ValueError(f"No recipe found with id {recipe_id!r}.")
     candidate_cuisine = recipe_row["cuisine"]
     candidate_ingredients = [item["name"] for item in json.loads(recipe_row["ingredients"])]
-    candidate_protein = derive_protein(candidate_ingredients)
+    candidate_protein = derive_protein(candidate_ingredients, recipe_row["meal_type"])
 
     last_cooked_row = await user_db.fetch_one(
         "SELECT date FROM meal_history WHERE recipe_id = ? ORDER BY date DESC LIMIT 1", (recipe_id,)
@@ -131,13 +134,15 @@ async def check_repetition(
     if candidate_protein is not None:
         recipe_ids_needed = {row["recipe_id"] for row in window_rows if row["recipe_id"] is not None}
         ingredients_by_recipe = await load_recipe_ingredient_names(recipe_db, recipe_ids_needed)
+        meal_types = await load_recipe_meal_types(recipe_db, recipe_ids_needed)
 
         protein_count = 0
         for row in window_rows:
             names = await _meal_ingredient_names(
                 row["recipe_id"], row["ingredients_used"], ingredients_by_recipe
             )
-            if derive_protein(names) == candidate_protein:
+            meal_type = meal_types.get(row["recipe_id"]) if row["recipe_id"] is not None else None
+            if derive_protein(names, meal_type) == candidate_protein:
                 protein_count += 1
 
         if protein_count > settings.max_same_protein_per_week:

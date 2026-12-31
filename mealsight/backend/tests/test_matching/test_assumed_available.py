@@ -7,6 +7,7 @@ import pytest
 from mealsight.matching import MatchResult, match_recipe
 from mealsight.matching import RecipeIngredientInput as Line
 from mealsight.matching.assumed_available import ASSUMED_AVAILABLE, is_assumed_available
+from mealsight.matching.normalize import normalize_ingredient
 from mealsight.matching.unlock import UnlockStep
 from mealsight.pantry.models import (
     GroceryListItem,
@@ -102,14 +103,14 @@ def test_water_counts_as_on_hand_for_the_score() -> None:
 
 
 def test_water_no_longer_uses_up_the_gap_allowance() -> None:
-    """Five required lines allow one to be missing. Salt is one; water used to be the second."""
+    """Five required lines allow one to be missing. Cumin is one; water used to be the second."""
     have = [Line(name=n, importance="important") for n in ("Leek", "Carrot", "Onion")]
-    salt = Line(name="Salt", importance="important")
+    salt = Line(name="Cumin", importance="important")
     water = Line(name="Water", importance="important")
 
     result = _match([*have, salt, water], ["leek", "carrot", "onion"])
 
-    assert [m.name for m in result.missing_items] == ["salt"]
+    assert [m.name for m in result.missing_items] == ["cumin"]
     assert result.can_cook
     # The same recipe with a second real line in place of water is still over the allowance.
     other = Line(name="Parsley", importance="important")
@@ -139,3 +140,51 @@ def test_a_pantry_row_for_water_changes_nothing() -> None:
     lines = [Line(name="Leek", importance="important"), Line(name="Water", importance="important")]
 
     assert _match(lines, ["leek", "water"]).match_score == _match(lines, ["leek"]).match_score
+
+
+# ---- salt, pepper and plain cooking oil: assumed, and said ----
+
+
+@pytest.mark.parametrize(
+    "name",
+    [
+        "Salt",
+        "Sea Salt",
+        "Black Pepper",
+        "pepper",
+        "Olive Oil",
+        "Vegetable Oil",
+        "oil",
+        "Extra Virgin Olive Oil",
+    ],
+)
+def test_a_staple_counts_as_on_hand_and_is_recorded(name: str) -> None:
+    lines = [Line(name="Leek", importance="critical"), Line(name=name, importance="important")]
+    result = _match(lines, ["leek"])
+    assert result.missing_items == [] and result.can_cook
+    assert result.assumed_staples == [normalize_ingredient(name)]
+
+
+@pytest.mark.parametrize(
+    "name", ["Flour", "Sugar", "Butter", "Baking Powder", "Sesame Oil", "Truffle Oil", "Salt Cod"]
+)
+def test_what_can_define_a_dish_is_not_assumed(name: str) -> None:
+    result = _match(
+        [Line(name="Leek", importance="critical"), Line(name=name, importance="critical")], ["leek"]
+    )
+    assert result.assumed_staples == [] and [m.name for m in result.missing_items] == [
+        normalize_ingredient(name)
+    ]
+    assert not result.can_cook
+
+
+def test_a_staple_the_pantry_really_holds_is_not_reported_as_assumed() -> None:
+    lines = [Line(name="Leek", importance="critical"), Line(name="Salt", importance="important")]
+    assert _match(lines, ["leek", "salt"]).assumed_staples == []
+
+
+def test_a_recipe_blocked_only_by_oil_and_salt_is_no_longer_blocked() -> None:
+    have = [Line(name=n, importance="important") for n in ("Leek", "Carrot")]
+    lines = [*have, Line(name="Olive Oil", importance="important"), Line(name="Salt", importance="important")]
+    # four required lines allow none missing: oil and salt would have blocked it
+    assert _match(lines, ["leek", "carrot"]).can_cook

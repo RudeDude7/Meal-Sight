@@ -388,3 +388,52 @@ describe('with storage blocked', () => {
     expect(text(page, 'storage-note')).toContain('not keeping the recommendation')
   })
 })
+
+describe('the headline of a result that was not cookable', () => {
+  const heading = (page: HTMLElement): string => page.querySelector('section h2')?.textContent ?? ''
+
+  it('does not announce that nothing matched when it found and named the closest recipe', async () => {
+    keep(
+      stored({
+        result: {
+          final_response: 'x',
+          top_recommendation: { available: false },
+          closest_recipe: { recipe_id: 'r9', name: 'Baingan Bharta' },
+        } as RecommendationResult,
+      }),
+    )
+    const page = await mount()
+    expect(heading(page)).toBe('Nothing you can cook yet')
+  })
+
+  it('keeps "No match this time" for the run that found nothing', async () => {
+    keep(
+      stored({
+        result: {
+          final_response: 'x',
+          top_recommendation: { available: false },
+        } as RecommendationResult,
+      }),
+    )
+    const page = await mount()
+    expect(heading(page)).toBe('No match this time')
+  })
+})
+
+describe('a first visit', () => {
+  it('opens on what the app does and offers setup as a card, never as a gate', async () => {
+    localStorage.removeItem(ONBOARDING_STORAGE_KEY)
+    const page = await mount()
+    expect(text(page, 'pitch')).toContain('Photograph your fridge')
+    expect(page.querySelector('[data-testid="setup-card"]')).not.toBeNull()
+    expect(page.textContent).not.toContain('Step 1 of 3')
+    expect(
+      [...page.querySelectorAll('button')].some((b) => b.textContent === 'Get a recommendation'),
+    ).toBe(true)
+  })
+
+  it('stops offering setup once it has been put off', async () => {
+    const page = await mount() // onboarding is already marked done by the test's setup
+    expect(page.querySelector('[data-testid="setup-card"]')).toBeNull()
+  })
+})

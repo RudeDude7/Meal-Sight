@@ -1,3 +1,4 @@
+import { FromYourPhoto } from '@/components/recommend/result/FromYourPhoto'
 import { EscapeHatchLine } from '@/components/recommend/result/EscapeHatchLine'
 import { CookableResult } from '@/components/recommend/result/CookableResult'
 import { NoCookableResult } from '@/components/recommend/result/NoCookableResult'
@@ -32,16 +33,24 @@ export function RecommendationResultView({
 }: RecommendationResultViewProps) {
   if (result.top_recommendation?.available) {
     return (
-      <CookableResult
-        result={result}
-        idempotencyKey={runKey ? `recommend:${runKey}` : undefined}
-        cooked={cooked}
-        onCooked={onCooked}
-      />
+      <>
+        <div className="mb-4">
+          <FromYourPhoto result={result} />
+        </div>
+        <CookableResult
+          result={result}
+          idempotencyKey={runKey ? `recommend:${runKey}` : undefined}
+          cooked={cooked}
+          onCooked={onCooked}
+        />
+      </>
     )
   }
   return (
     <>
+      <div className="mb-4">
+        <FromYourPhoto result={result} />
+      </div>
       <NoCookableResult result={result} pantrySnapshotNote={pantrySnapshotNote} />
       {result.escape_alternative && (
         <EscapeHatchLine

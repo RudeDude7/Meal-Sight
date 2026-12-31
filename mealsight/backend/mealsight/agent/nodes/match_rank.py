@@ -366,6 +366,7 @@ async def _rank_pool(state: MealSightState, runtime: Runtime[AgentContext]) -> d
                     "partial_matches": match_data.get("partial_matches"),
                     "missing_items": match_data.get("missing_items"),
                     "critical_missing": critical_missing,
+                    "assumed_staples": match_data.get("assumed_staples") or [],
                     "match_summary": match_data.get("summary"),
                     # True only when the recipe earned freshness credit: an item that has expired earns none.
                     "uses_expiring_ingredient": freshness > 0,

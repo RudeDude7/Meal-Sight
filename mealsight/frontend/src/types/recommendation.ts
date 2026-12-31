@@ -154,6 +154,12 @@ export interface PantryUpdateSummary {
   updated_count: number
   added_names: string[]
   updated_names: string[]
+  /** What the pantry held before this photo, or null when that could not be read. */
+  pantry_before_count?: number | null
+  /** Each item the photo added, as stored (the amount may be unknown). */
+  added?: { name: string; quantity: number | null; unit: string | null }[]
+  /** Each item the photo changed: what it held before and what it holds now. */
+  updated?: { name: string; before: number | null; after: number | null; unit: string | null }[]
   /** Counts the photo gave as a fraction of something used whole (1.5 packets), rounded to a whole one. */
   rounded?: { name: string; from: number; to: number | null }[]
 }
@@ -177,6 +183,12 @@ export interface RecommendationResult {
   /** Set when nothing the user sent could be used: the reason, in place of any recommendation. */
   refusal?: string
   pantry_update?: PantryUpdateSummary | null
+  /** How many items the pantry holds as the run ended (after any photo was added). */
+  pantry_count?: number
+  /** How many of the candidates the run compared could be cooked as things stand. */
+  cookable_count?: number
+  /** Salt, pepper or oil lines of the chosen (or closest) recipe that were counted as on hand, not seen. */
+  assumed_staples?: string[]
   unified_request?: UnifiedRequest
   final_response?: string
   top_recommendation?: TopRecommendation

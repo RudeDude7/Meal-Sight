@@ -6,6 +6,7 @@ import { RecipeIcon } from '@/components/primitives/RecipeIcon'
 import { Stamp } from '@/components/primitives/Stamp'
 import { Ticket } from '@/components/primitives/Ticket'
 import { CookThis } from '@/components/recommend/result/CookThis'
+import { CheckYouHave } from '@/components/recommend/result/CheckYouHave'
 import { MissingAndSubstitutions } from '@/components/recommend/result/MissingAndSubstitutions'
 import { MethodNote } from '@/components/recipe/MethodNote'
 import { NutritionPanel } from '@/components/recommend/result/NutritionPanel'
@@ -195,6 +196,8 @@ export function CookableResult({ result, idempotencyKey, cooked, onCooked }: Coo
         reasoning={result.top_recommendation?.reasoning}
         overallSummary={result.top_recommendation?.overall_summary}
       />
+
+      <CheckYouHave names={result.assumed_staples ?? []} />
 
       <MissingAndSubstitutions
         missingIngredients={missingIngredients.map((ing) => ({

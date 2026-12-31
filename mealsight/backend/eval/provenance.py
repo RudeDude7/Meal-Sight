@@ -67,6 +67,7 @@ def component_versions() -> dict[str, str]:
     diet = _module("mealsight.matching.diet")
     protein = _module("mealsight.matching.protein")
     recipe_protein = _module("mealsight.matching.recipe_protein")
+    assumed_available = _module("mealsight.matching.assumed_available")
     cuisine = _module("mealsight.matching.cuisine")
     avoid = _module("mealsight.matching.avoid")
     normalize = _module("mealsight.matching.normalize")
@@ -90,6 +91,12 @@ def component_versions() -> dict[str, str]:
             }
         ),
         "protein_lexicon": digest({"groups": protein.PROTEIN_GROUPS, "flavouring": protein.FLAVOURING_WORDS}),
+        "assumed_available": digest(
+            {
+                "water_and_ice": assumed_available.ASSUMED_AVAILABLE,
+                "staples": assumed_available.ASSUMED_STAPLES,
+            }
+        ),
         "recipe_protein": digest(
             {
                 "animal": recipe_protein.ANIMAL_PROTEINS,

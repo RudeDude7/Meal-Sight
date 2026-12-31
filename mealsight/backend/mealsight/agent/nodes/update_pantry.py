@@ -40,6 +40,11 @@ async def _apply_pantry_update(
         return [f"[{NODE_NAME}] No new items from a photo this run — checking the existing pantry."], None
 
     pantry_items = to_pantry_item_inputs(vision)
+    # What the pantry held before this photo, so the page can say "your pantry was empty before this".
+    before = await runtime.context.mcp.call_tool("pantry_manager", "get_pantry", _tz_args(state))
+    held_before = (
+        len(before.data.get("items", [])) if before.success and isinstance(before.data, dict) else None
+    )
     result = await runtime.context.mcp.call_tool(
         "pantry_manager",
         "update_pantry",
@@ -54,6 +59,22 @@ async def _apply_pantry_update(
         "identified_count": len(vision.identified_items),
         "added_count": int(data.get("added_count", 0)),
         "updated_count": int(data.get("updated_count", 0)),
+        "pantry_before_count": held_before,
+        "added": [
+            {"name": str(d.get("canonical_name")), "quantity": d.get("quantity_after"), "unit": d.get("unit")}
+            for d in details
+            if d.get("action") == "added"
+        ],
+        "updated": [
+            {
+                "name": str(d.get("canonical_name")),
+                "before": d.get("quantity_before"),
+                "after": d.get("quantity_after"),
+                "unit": d.get("unit"),
+            }
+            for d in details
+            if d.get("action") == "updated"
+        ],
         "added_names": [str(d.get("canonical_name")) for d in details if d.get("action") == "added"],
         "updated_names": [str(d.get("canonical_name")) for d in details if d.get("action") == "updated"],
         # A count the photo gave as a fraction of something used whole (1.5 packets), rounded to a whole one.

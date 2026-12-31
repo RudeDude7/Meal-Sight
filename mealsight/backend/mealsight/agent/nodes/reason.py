@@ -622,6 +622,9 @@ def _relaxable(unified: Any, *, cuisine_kept: bool = False) -> str:
     return " or ".join(named)
 
 
+_MISSING_NAMED_MAX = 6
+
+
 def _no_cookable_explanation(
     candidates: list[dict[str, Any]],
     unified: Any = None,
@@ -632,7 +635,15 @@ def _no_cookable_explanation(
     closest = candidates[0]
     missing = closest.get("missing_items") or []
     missing_names = [str(m.get("name")) if isinstance(m, dict) else str(m) for m in missing]
-    shopping_list = ", ".join(missing_names) if missing_names else "a few more ingredients"
+    if not missing_names:
+        shopping_list = "a few more ingredients"
+    elif len(missing_names) > _MISSING_NAMED_MAX:
+        # A recipe checked against a nearly empty pantry is missing nearly everything: name a few and count
+        # the rest rather than print a hundred ingredients in one sentence.
+        named = ", ".join(missing_names[:_MISSING_NAMED_MAX])
+        shopping_list = f"{named} and {len(missing_names) - _MISSING_NAMED_MAX} more"
+    else:
+        shopping_list = ", ".join(missing_names)
     # The cuisine was kept on purpose (nothing of it is cookable) or dropped because nothing could honour it:
     # either way "relax your cuisine preference" is not advice that fits. What fits is buying, or the
     # dish that can be cooked now.

@@ -35,7 +35,15 @@ const SHARED = vi.hoisted(() => ({
   },
   nutrition: null,
 }))
-vi.mock('@/api/recipes', () => ({ getScaledRecipe: vi.fn().mockResolvedValue(SHARED) }))
+vi.mock('@/api/recipes', () => ({
+  getScaledRecipe: vi.fn().mockResolvedValue(SHARED),
+  getPantryCheck: vi.fn().mockResolvedValue({
+    pantry_count: 3,
+    can_cook: true,
+    missing_ingredient_names: [],
+    assumed_staples: [],
+  }),
+}))
 Element.prototype.scrollTo = vi.fn()
 window.scrollTo = vi.fn() as unknown as typeof window.scrollTo
 
@@ -70,12 +78,13 @@ describe('a fresh visitor opening a link they were sent', () => {
   it('sees the shared recipe, with no first-visit setup on top of it', async () => {
     const page = await open('/recipe/r1')
     expect(page.textContent).toContain('Shared Pierogi')
-    expect(page.textContent).not.toContain('Set up your tastes')
+    expect(page.textContent).not.toContain('Tell us what you avoid')
     expect(page.querySelector('[role="dialog"], [role="alertdialog"]')).toBeNull()
   })
 
   it('is still offered the first-visit setup on the home page, where it belongs', async () => {
     const page = await open('/')
-    expect(page.textContent).toContain('Set up your tastes')
+    expect(page.textContent).toContain('Tell us what you avoid')
+    expect(page.querySelector('[data-testid="pitch"]')).not.toBeNull() // the app says what it does first
   })
 })

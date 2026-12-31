@@ -106,6 +106,9 @@ class PantryChangeDetail(BaseModel):
     canonical_name: str
     action: Literal["added", "updated"]
     quantity_after: float | None
+    # What the row held before an update (None for an added row or an unknown amount), and its unit.
+    quantity_before: float | None = None
+    unit: str | None = None
     # Set when the sighting's count was a fraction of something used whole (1.5 packets) and was rounded to
     # the nearest whole one: the count as the photo gave it.
     rounded_from: float | None = None

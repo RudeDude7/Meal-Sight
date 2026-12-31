@@ -21,7 +21,7 @@ from typing import Any
 
 from mealsight.config.settings import settings
 from mealsight.db.connection import Database
-from mealsight.matching.assumed_available import is_assumed_available
+from mealsight.matching.assumed_available import is_assumed_available, is_assumed_staple
 from mealsight.matching.models import (
     Importance,
     MatchedItem,
@@ -200,6 +200,7 @@ def match_recipe(
     partial_matches: list[PartialMatchItem] = []
     missing_items: list[MissingItem] = []
     critical_missing: list[str] = []
+    assumed_staples: list[str] = []
 
     for ingredient in recipe_ingredients:
         canonical = resolve_canonical(normalize_ingredient(ingredient.name), synonym_map)
@@ -215,6 +216,15 @@ def match_recipe(
         # ingredient (e.g. "chicken thighs" for a recipe that just wants
         # "chicken") satisfies the requirement fully — see
         # mealsight.matching.specificity for the exact rule.
+        # Salt, pepper and plain cooking oil are assumed too, but said: the recipe will ask "check you have".
+        if is_assumed_staple(ingredient.name):
+            matched_items.append(
+                MatchedItem(name=canonical, importance=ingredient.importance, recipe_name=ingredient.name)
+            )
+            if canonical not in assumed_staples:
+                assumed_staples.append(canonical)
+            continue
+
         full_specificity_match = find_full_specificity_match(canonical, available_canonical)
         if full_specificity_match is not None:
             matched_items.append(
@@ -303,6 +313,7 @@ def match_recipe(
         partial_matches=partial_matches,
         missing_items=missing_items,
         critical_missing=critical_missing,
+        assumed_staples=assumed_staples,
         summary=summary,
     )
 

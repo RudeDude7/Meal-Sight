@@ -99,3 +99,29 @@ async def test_a_key_that_differs_from_plain_typed_text_for_another_reason_is_no
     assert await _names(pantry_db) == {"green onion"}
     assert await repair_pantry_keys(pantry_db, {}) == {"repaired": [], "collisions": []}
     assert await _names(pantry_db) == {"green onion"}
+
+
+async def test_a_photo_that_adds_to_an_item_reports_what_it_held_before_and_its_unit(
+    pantry_db: Database,
+) -> None:
+    from mealsight.pantry.models import PantryItemInput as Item
+
+    first = await update_pantry(
+        [Item(name="tomato", quantity=2, unit="count", category="vegetable")],
+        pantry_db=pantry_db,
+        synonym_map={},
+    )
+    again = await update_pantry(
+        [Item(name="tomato", quantity=3, unit="count", category="vegetable")],
+        pantry_db=pantry_db,
+        synonym_map={},
+    )
+    (added,) = first.details
+    (updated,) = again.details
+    assert (added.action, added.quantity_after, added.unit) == ("added", 2.0, "count")
+    assert (updated.action, updated.quantity_before, updated.quantity_after, updated.unit) == (
+        "updated",
+        2.0,
+        5.0,
+        "count",
+    )

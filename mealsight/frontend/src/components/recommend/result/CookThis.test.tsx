@@ -165,3 +165,68 @@ describe('a genuine cook is not touched by that', () => {
     expect(getPantry).not.toHaveBeenCalled()
   })
 })
+
+describe('cooking what the pantry cannot supply', () => {
+  async function mountWith(missing: string[]): Promise<HTMLElement> {
+    host = document.createElement('div')
+    document.body.append(host)
+    root = createRoot(host)
+    await act(async () =>
+      root?.render(
+        <CookThis
+          recipeId="r1"
+          defaultServings={2}
+          cuisine={null}
+          idempotencyKey="k"
+          missingNames={missing}
+          missingSubject="recipe"
+        />,
+      ),
+    )
+    return host
+  }
+
+  it('says what is missing BEFORE the Cook button', async () => {
+    const page = await mountWith(['flour', 'eggs'])
+    const warning = page.querySelector('[data-testid="cook-missing-warning"]')
+    expect(warning?.textContent).toContain('This recipe is missing 2 items (flour, eggs)')
+    const button = [...page.querySelectorAll('button')].find((b) => b.textContent === 'Cook This')
+    expect(warning?.compareDocumentPosition(button as Node)).toBe(Node.DOCUMENT_POSITION_FOLLOWING)
+  })
+
+  it('says nothing when nothing is missing', async () => {
+    const page = await mountWith([])
+    expect(page.querySelector('[data-testid="cook-missing-warning"]')).toBeNull()
+  })
+
+  it('does not claim a deduction that did not happen', async () => {
+    postCook.mockResolvedValue({ ...cooked(false), deducted: [], skipped: [] })
+    host = document.createElement('div')
+    document.body.append(host)
+    root = createRoot(host)
+    await act(async () =>
+      root?.render(
+        <CookThis
+          recipeId="r1"
+          defaultServings={2}
+          cuisine={null}
+          idempotencyKey="k"
+          missingNames={['flour']}
+        />,
+      ),
+    )
+    const press = [...host.querySelectorAll('button')].find((b) => b.textContent === 'Cook This')
+    await act(async () => press?.click())
+    await act(async () => undefined)
+    const line = host.querySelector('[data-testid="cook-honest-line"]')?.textContent ?? ''
+    expect(line).toContain('Nothing came off your pantry')
+    expect(line).toContain('It was missing flour')
+    expect(host.querySelector('[data-testid="cook-receipt"]')).toBeNull()
+  })
+
+  it('adds no extra line to a cook that took things off the pantry and missed nothing', async () => {
+    postCook.mockResolvedValue(cooked(false))
+    const page = await cookOnce()
+    expect(page.querySelector('[data-testid="cook-honest-line"]')).toBeNull()
+  })
+})

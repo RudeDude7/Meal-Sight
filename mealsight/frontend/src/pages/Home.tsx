@@ -11,7 +11,7 @@ import { KeepRecommendation } from '@/components/kept/KeepRecommendation'
 import { KeptCard } from '@/components/kept/KeptCard'
 import { Button } from '@/components/primitives/Button'
 import { DemoNotice } from '@/components/recommend/DemoNotice'
-import { Onboarding } from '@/components/onboarding/Onboarding'
+import { SetupCard } from '@/components/onboarding/SetupCard'
 import { PhotoInput } from '@/components/recommend/PhotoInput'
 import { RestoredNotice } from '@/components/recommend/RestoredNotice'
 import { ProcessingTrace } from '@/components/recommend/ProcessingTrace'
@@ -38,7 +38,7 @@ import {
   type StoredRun,
 } from '@/lib/homeState'
 import { MAX_TEXT_LENGTH } from '@/lib/inputLimits'
-import { INPUT_ACCURACY_NOTE, describePantryUpdate } from '@/lib/pantryNotice'
+import { INPUT_ACCURACY_NOTE } from '@/lib/pantryNotice'
 import type { CookResponse } from '@/types/cook'
 import { Ticket } from '@/components/primitives/Ticket'
 
@@ -265,7 +265,6 @@ function HomeInner({ onShowLast }: { onShowLast: () => void }) {
   // "considered everything, nothing was cookable" (reason.py) — never
   // inferred from final_response being empty or absent.
   const recommendationAvailable = result?.top_recommendation?.available
-  const pantryUpdateText = describePantryUpdate(result?.pantry_update)
 
   // showInputs and showStream are mutually exclusive by construction
   // (idle/submitting vs. streaming/complete/error never overlap) — a
@@ -273,11 +272,6 @@ function HomeInner({ onShowLast }: { onShowLast: () => void }) {
   // leaving the second column empty and full-height on anything wider
   // than a phone, unlike every other page's single full-width section
   // in the shared 960px column. A plain stack matches them.
-  // First visit: the setup flow comes first, and can be skipped. It is never shown again once saved or skipped.
-  if (onboarding === 'unseen' && appState === 'idle') {
-    return <Onboarding />
-  }
-
   const isKeptRun = kept.status?.kept?.session_id === sessionId && sessionId !== null
   const keepOffer =
     appState === 'complete' && result && sessionId && !isKeptRun
@@ -319,8 +313,9 @@ function HomeInner({ onShowLast }: { onShowLast: () => void }) {
       {showInputs && (
         <section className="rounded-sm bg-paper-raised p-6">
           <h1 className="text-title text-ink-900">What's for dinner?</h1>
-          <p className="mt-2 text-body-lg text-ink-600">
-            Upload a photo of your pantry, record a voice memo, or describe what you're craving.
+          <p className="mt-2 text-body-lg text-ink-900" data-testid="pitch">
+            Photograph your fridge, say what you have, or describe what you are craving. MealSight
+            finds one recipe you can cook now, or tells you exactly what it would take.
           </p>
 
           {lastKept && !isBusy && (
@@ -380,6 +375,8 @@ function HomeInner({ onShowLast }: { onShowLast: () => void }) {
         </section>
       )}
 
+      {showInputs && onboarding === 'unseen' && <SetupCard />}
+
       {showStream && (
         <section className="rounded-sm bg-paper-raised p-6">
           <div className="flex items-center justify-between">
@@ -388,7 +385,9 @@ function HomeInner({ onShowLast }: { onShowLast: () => void }) {
                 ? result?.refusal
                   ? 'Couldn’t use what you sent'
                   : recommendationAvailable === false
-                    ? 'No match this time'
+                    ? result?.closest_recipe
+                      ? 'Nothing you can cook yet'
+                      : 'No match this time'
                     : 'Recommendation ready'
                 : appState === 'error'
                   ? 'Something went wrong'
@@ -473,20 +472,6 @@ function HomeInner({ onShowLast }: { onShowLast: () => void }) {
           {appState === 'error' && runError && (
             <div className="mt-4 rounded-sm border border-signal-negative/20 bg-signal-negative/10 px-3 py-2 text-body-lg text-signal-negative">
               {runError}
-            </div>
-          )}
-
-          {appState === 'complete' && pantryUpdateText && (
-            <div className="mt-4" data-testid="pantry-update-notice">
-              <Ticket padding="compact" className="border-signal-info">
-                <p className="text-body-lg text-ink-900">
-                  {pantryUpdateText} The photo reading can be wrong, so{' '}
-                  <Link to="/pantry" className="underline hover:text-ink-600">
-                    review them on the Pantry page
-                  </Link>
-                  .
-                </p>
-              </Ticket>
             </div>
           )}
 

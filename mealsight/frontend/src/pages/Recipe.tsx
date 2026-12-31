@@ -2,11 +2,12 @@ import { useEffect, useState } from 'react'
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom'
 
 import { ApiError } from '@/api/client'
-import { getScaledRecipe } from '@/api/recipes'
+import { getPantryCheck, getScaledRecipe, type PantryCheck } from '@/api/recipes'
 import { PageError } from '@/components/common/PageError'
 import { PageLoading } from '@/components/common/PageLoading'
 import { Button } from '@/components/primitives/Button'
 import { RecreatedRecipe } from '@/components/recipe/RecreatedRecipe'
+import { CheckYouHave } from '@/components/recommend/result/CheckYouHave'
 import { CookThis } from '@/components/recommend/result/CookThis'
 import { cookEntryFor, rememberReceipt, startAnotherCook, type CookEntry } from '@/lib/recipeCook'
 import type { ScaledRecipeResponse } from '@/types/recipe'
@@ -29,8 +30,8 @@ function servingsFromQuery(raw: string | null): number | null {
 
 /**
  * One recipe on its own page, at /recipe/:recipeId: the recipe as the recipe database holds it, scaled to a serving
- * count, with the cook action. It knows nothing about the pantry (what you have and what you lack is a recommendation's
- * business), so it never says a recipe is cookable. The serving count lives in the address, so a reload or a shared
+ * count, with the cook action. It does not rank or recommend, so it never says a recipe is cookable; it does read the
+ * pantry once, to say what is missing BEFORE the Cook button (the same warning a plan day gives). The serving count lives in the address, so a reload or a shared
  * link shows the same page.
  */
 export function Recipe() {
@@ -44,6 +45,17 @@ export function Recipe() {
   // The cook lives with the recipe, not with this visit: its key and its receipt are kept in this browser, so a
   // reload sends the same key (a repeat is a replay, never a second meal) and shows the meal as logged.
   const [cook, setCook] = useState<CookEntry>(() => cookEntryFor(recipeId))
+  // What the pantry can supply for this recipe, read when the page opens: said before the Cook button.
+  const [check, setCheck] = useState<PantryCheck | null>(null)
+
+  useEffect(() => {
+    const controller = new AbortController()
+    setCheck(null)
+    getPantryCheck(recipeId, controller.signal)
+      .then(setCheck)
+      .catch(() => undefined) // the recipe is still shown and can still be cooked; only the warning is lost
+    return () => controller.abort()
+  }, [recipeId])
 
   useEffect(() => {
     const controller = new AbortController()
@@ -167,6 +179,8 @@ export function Recipe() {
 
       <RecreatedRecipe data={data} />
 
+      <CheckYouHave names={check?.assumed_staples ?? []} />
+
       <div data-testid="recipe-cook">
         <CookThis
           // The form's own serving count starts from this page's; it is rebuilt when that changes, unless a
@@ -175,6 +189,8 @@ export function Recipe() {
           recipeId={recipeId}
           defaultServings={target}
           cuisine={data.recipe.cuisine}
+          missingNames={check?.missing_ingredient_names ?? []}
+          missingSubject="recipe"
           idempotencyKey={cook.key}
           cooked={cook.receipt}
           onCooked={(response) => setCook(rememberReceipt(recipeId, cook, response))}

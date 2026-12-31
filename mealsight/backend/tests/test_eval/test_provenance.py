@@ -31,6 +31,7 @@ def test_each_component_changes_alone_when_its_lexicon_changes(monkeypatch: pyte
         "dietary_vocabulary",
         "protein_lexicon",
         "recipe_protein",
+        "assumed_available",
         "cuisine_families",
         "cuisine_regions",
         "avoid_groups",

@@ -6,7 +6,7 @@ from __future__ import annotations
 
 from typing import Literal
 
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, Field
 
 Importance = Literal["critical", "important", "optional"]
 FlavorImpact = Literal["minimal", "noticeable", "significant"]
@@ -77,4 +77,7 @@ class MatchResult(BaseModel):
     partial_matches: list[PartialMatchItem]
     missing_items: list[MissingItem]
     critical_missing: list[str]
+    # Salt, pepper and oil lines counted as matched only because kitchens are assumed to have them
+    # (assumed_available.ASSUMED_STAPLES): the ones to say "check you have".
+    assumed_staples: list[str] = Field(default_factory=list)
     summary: str

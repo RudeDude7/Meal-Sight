@@ -2,11 +2,13 @@ import { useState } from 'react'
 
 import { postCook } from '@/api/cook'
 import { ApiError } from '@/api/client'
+import { CookMissingWarning } from '@/components/common/CookMissingWarning'
 import { Button } from '@/components/primitives/Button'
 import { Stamp } from '@/components/primitives/Stamp'
 import { Well } from '@/components/primitives/Well'
 import { CookReceipt } from '@/components/recommend/result/CookReceipt'
 import { PantryNow } from '@/components/recommend/result/PantryNow'
+import { cameOffSentence } from '@/lib/cookedSentence'
 import type { CookResponse } from '@/types/cook'
 
 interface CookThisProps {
@@ -21,6 +23,12 @@ interface CookThisProps {
   idempotencyKey?: string
   /** Called once, with the server's response, when the cook was logged. */
   onCooked?: (response: CookResponse, rating: number | null) => void
+  /** What the pantry cannot supply for this cook, said before the button and again in the receipt. */
+  missingNames?: string[]
+  /** What is being cooked, as a noun, for that warning ("day", "recipe"). */
+  missingSubject?: string
+  /** What happens to the missing items afterwards, when the caller knows. */
+  missingNote?: string
   /** The receipt of a cook logged earlier (kept with a restored recommendation): shown, never offered again. */
   cooked?: CookResponse
 }
@@ -85,6 +93,9 @@ export function CookThis({
   idempotencyKey,
   onCooked,
   cooked,
+  missingNames = [],
+  missingSubject = 'recipe',
+  missingNote,
 }: CookThisProps) {
   const [servings, setServings] = useState(defaultServings)
   const [rating, setRating] = useState<number | null>(null)
@@ -132,6 +143,14 @@ export function CookThis({
           {response.meal.rating !== null ? `, rated ${response.meal.rating}/5` : ''}.
         </p>
 
+        {(response.deducted.length === 0 || missingNames.length > 0) && (
+          <p className="text-body-lg text-ink-900" data-testid="cook-honest-line">
+            {cameOffSentence(response.deducted.length, response.skipped.length)}
+            {missingNames.length > 0 &&
+              ` It was missing ${missingNames.join(', ')}, which the pantry did not hold.`}
+          </p>
+        )}
+
         <CookReceipt
           deducted={response.deducted}
           skipped={response.skipped}
@@ -146,6 +165,8 @@ export function CookThis({
   return (
     <Well className="flex flex-col gap-4 p-4">
       <h3 className="text-heading text-ink-900">Cook this?</h3>
+
+      <CookMissingWarning names={missingNames} subject={missingSubject} note={missingNote} />
 
       <div className="flex flex-wrap items-end gap-4">
         <label className="flex flex-col gap-1">

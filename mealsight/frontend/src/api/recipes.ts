@@ -50,3 +50,17 @@ export async function getScaledRecipe(
     signal,
   })
 }
+
+/** What cooking a recipe now would meet, against the pantry as it is (the same match a recommendation uses). */
+export interface PantryCheck {
+  pantry_count: number
+  can_cook: boolean
+  missing_ingredient_names: string[]
+  assumed_staples: string[]
+}
+
+export async function getPantryCheck(recipeId: string, signal?: AbortSignal): Promise<PantryCheck> {
+  return apiRequest<PantryCheck>(`/api/recipes/${encodeURIComponent(recipeId)}/pantry-check`, {
+    signal,
+  })
+}

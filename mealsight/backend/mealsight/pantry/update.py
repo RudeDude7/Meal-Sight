@@ -134,7 +134,7 @@ async def update_pantry(
             item = item.model_copy(update={"quantity": float(max(1, math.floor(item.quantity + 0.5)))})
             logger.info("sighting_count_rounded", name=canonical, was=rounded_from, now=item.quantity)
         existing = await pantry_db.fetch_one(
-            "SELECT id, quantity, estimated_shelf_days, added_date, freshness_status, expiry_source, "
+            "SELECT id, quantity, unit, estimated_shelf_days, added_date, freshness_status, expiry_source, "
             "package_amount "
             "FROM pantry WHERE name = ?",
             (canonical,),
@@ -208,6 +208,8 @@ async def update_pantry(
                     canonical_name=canonical,
                     action="updated",
                     quantity_after=new_quantity,
+                    quantity_before=existing["quantity"],
+                    unit=existing["unit"],
                     rounded_from=rounded_from,
                 )
             )
@@ -259,6 +261,7 @@ async def update_pantry(
                     canonical_name=canonical,
                     action="added",
                     quantity_after=item.quantity,
+                    unit=item.unit,
                     rounded_from=rounded_from,
                 )
             )

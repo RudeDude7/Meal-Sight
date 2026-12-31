@@ -133,6 +133,19 @@ def _serialize_result(final_state: MealSightState) -> dict[str, object]:
     if final_state.get("terminal"):
         # Refused: nothing the user sent could be used. A reason, never a recommendation.
         result["refusal"] = final_state.get("terminal_reason") or "Nothing you sent could be used."
+    # What the page needs to say honestly where the pantry stands: how much it holds, how many candidates
+    # were cookable, and which salt/pepper/oil lines the chosen (or closest) recipe only counted because
+    # kitchens are assumed to have them.
+    result["pantry_count"] = len(final_state.get("pantry_items") or [])
+    candidates = final_state.get("matched_recipes") or []
+    result["cookable_count"] = sum(1 for c in candidates if c.get("can_cook"))
+    chosen = (final_state.get("top_recommendation") or {}).get("recipe_id") or (
+        final_state.get("closest_recipe") or {}
+    ).get("recipe_id")
+    result["assumed_staples"] = next(
+        (list(c.get("assumed_staples") or []) for c in candidates if chosen and c.get("recipe_id") == chosen),
+        [],
+    )
     explore_context = build_explore_context(final_state)
     if explore_context is not None:
         result["explore"] = explore_context

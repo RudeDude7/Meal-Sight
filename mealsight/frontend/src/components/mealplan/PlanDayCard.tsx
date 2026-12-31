@@ -505,13 +505,11 @@ export function PlanDayCard({
 
         {cooking && (
           <div className="mt-3" data-testid="cook-form">
-            {day.missing_ingredient_names.length > 0 && (
-              <p className="mb-2 text-label text-signal-active" data-testid="cook-missing-warning">
-                {`This day is missing ${day.missing_ingredient_names.length} ${day.missing_ingredient_names.length === 1 ? 'item' : 'items'} (${day.missing_ingredient_names.join(', ')}). The pantry does not hold ${day.missing_ingredient_names.length === 1 ? 'it' : 'them'}, so cooking logs the meal and takes off only what the pantry has. What is missing stays on your shopping list.`}
-              </p>
-            )}
             <CookThis
               recipeId={day.recipe_id}
+              missingNames={day.missing_ingredient_names}
+              missingSubject="day"
+              missingNote="What is missing stays on your shopping list."
               defaultServings={day.servings}
               cuisine={day.cuisine}
               idempotencyKey={idempotencyKey}

@@ -12,8 +12,10 @@ import type { ScaledRecipeResponse } from '@/types/recipe'
 ;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
 
 const getScaledRecipe = vi.fn()
+const getPantryCheck = vi.fn()
 vi.mock('@/api/recipes', () => ({
   getScaledRecipe: (...args: unknown[]) => getScaledRecipe(...args),
+  getPantryCheck: (...args: unknown[]) => getPantryCheck(...args),
 }))
 const RECEIPT = { meal: { id: 12 }, deducted: [], skipped: [] } as unknown as CookResponse
 vi.mock('@/components/recommend/result/CookThis', () => ({
@@ -22,12 +24,14 @@ vi.mock('@/components/recommend/result/CookThis', () => ({
     defaultServings: number
     idempotencyKey?: string
     cooked?: unknown
+    missingNames?: string[]
     onCooked?: (r: unknown) => void
   }) => (
     <div
       data-testid="cook-this"
       data-servings={props.defaultServings}
       data-key={props.idempotencyKey}
+      data-missing={(props.missingNames ?? []).join('|')}
     >
       Cook {props.recipeId}
       {props.cooked ? (
@@ -109,6 +113,13 @@ const button = (page: HTMLElement, label: string) =>
 
 beforeEach(() => {
   getScaledRecipe.mockReset()
+  getPantryCheck.mockReset()
+  getPantryCheck.mockResolvedValue({
+    pantry_count: 5,
+    can_cook: true,
+    missing_ingredient_names: [],
+    assumed_staples: [],
+  })
   search = ''
   localStorage.clear()
 })
@@ -177,6 +188,29 @@ describe('the recipe page', () => {
     const cook = page.querySelector('[data-testid="cook-this"]')
     expect(cook?.getAttribute('data-servings')).toBe('4')
     expect(cook?.getAttribute('data-key')).toMatch(/^recipe-page:53019:/)
+  })
+
+  it('hands the cook what the pantry cannot supply, so it can say so before the button', async () => {
+    getScaledRecipe.mockImplementation(() => Promise.resolve(data(4)))
+    getPantryCheck.mockResolvedValue({
+      pantry_count: 0,
+      can_cook: false,
+      missing_ingredient_names: ['flour', 'eggs'],
+      assumed_staples: ['salt'],
+    })
+    const page = await open('/recipe/53019')
+    expect(getPantryCheck).toHaveBeenCalledWith('53019', expect.anything())
+    expect(page.querySelector('[data-testid="cook-this"]')?.getAttribute('data-missing')).toBe(
+      'flour|eggs',
+    )
+    expect(page.querySelector('[data-testid="check-you-have"]')?.textContent).toContain('salt')
+  })
+
+  it('still shows and cooks the recipe when the pantry cannot be read', async () => {
+    getScaledRecipe.mockImplementation(() => Promise.resolve(data(4)))
+    getPantryCheck.mockRejectedValue(new Error('down'))
+    const page = await open('/recipe/53019')
+    expect(page.querySelector('[data-testid="cook-this"]')?.getAttribute('data-missing')).toBe('')
   })
 
   it('says so when the recipe is not in the database, and offers a way back', async () => {

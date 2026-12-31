@@ -101,3 +101,23 @@ async def get_scaled_recipe(
         else None
     )
     return {"recipe": recipe, "scaled": scaled, "nutrition": nutrition}
+
+
+@router.get("/{recipe_id}/pantry-check")
+async def get_pantry_check(recipe_id: str, manager: MCPManagerDep) -> dict[str, Any]:
+    """What cooking this recipe now would meet: {"pantry_count", "can_cook", "missing_ingredient_names",
+    "assumed_staples"}. The same match a recommendation and a plan day use, run against the pantry as it is.
+    It is how a recipe page reached from an uncookable result says what is missing BEFORE the Cook button."""
+    pantry = unwrap_mcp_result(await manager.call_tool("pantry_manager", "get_pantry", {}))
+    names = [str(item["name"]) for item in pantry.get("items", [])]
+    match = unwrap_mcp_result(
+        await manager.call_tool(
+            "recipe_engine", "match_ingredients", {"recipe_id": recipe_id, "available_ingredients": names}
+        )
+    )
+    return {
+        "pantry_count": len(names),
+        "can_cook": bool(match.get("can_cook")),
+        "missing_ingredient_names": [str(m["name"]) for m in match.get("missing_items") or []],
+        "assumed_staples": list(match.get("assumed_staples") or []),
+    }

@@ -82,6 +82,14 @@ NODE_NAME = "reason"
 CANDIDATES_IN_PROMPT = 5
 assert CANDIDATES_IN_PROMPT <= NUTRITION_TOP_K
 
+# RULE 6 OF THE PROMPT IS LOAD-BEARING FOR EVALUATION CASE d4_02 (added 2027-01-01). Two recipes that use the
+# expiring milk, with nothing missing, ranked above Feteer Meshaltet (0.77 against 0.675) and the model chose
+# Feteer in three of three runs at temperature 0: nothing in the prompt said that using up food is a reason to
+# choose one of several equally good recipes. With rule 6, the same case chose Pancakes in three of three
+# measured runs. It was shipped without a paired study: the full evaluation measures it (Dimensions 2 and 5
+# are the ones that could move against it). If they do, revert the rule and d4_02 goes back to failing.
+# Removing or rewording this rule changes every recommendation made with an expiring item, so it needs a
+# measured run, not a tidy-up.
 SYSTEM_PROMPT = (
     "You are choosing one recipe for a home cook from a short, pre-ranked list, and "
     "explaining the tradeoff. Every factual detail about the recipes (ingredients, "
@@ -111,7 +119,9 @@ SYSTEM_PROMPT = (
     "one: whether anything is cookable at all is decided before you are asked. If the "
     "request is not fully met by any candidate (a cuisine, a protein, a mood), still "
     "choose the closest and say plainly in tradeoff that the request is not met. "
-    "Never write that no recipe can be recommended while choosing one."
+    "Never write that no recipe can be recommended while choosing one.\n"
+    "6. When several candidates are about equally good, prefer the one that uses pantry items that are "
+    "expiring soon or past their shelf life, so food is not wasted."
 )
 
 

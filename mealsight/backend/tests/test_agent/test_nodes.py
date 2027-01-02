@@ -1865,6 +1865,13 @@ def test_system_prompt_limits_the_model_to_judgment() -> None:
     assert "You always choose one" in text
 
 
+def test_system_prompt_prefers_expiring_food_among_equals() -> None:
+    """Rule 6 is load-bearing for evaluation case d4_02 (see the comment above SYSTEM_PROMPT): without it the
+    model chose a recipe that uses no expiring item over two equally complete ones that use the milk."""
+    text = reason_module.SYSTEM_PROMPT
+    assert "about equally good" in text and "expiring soon" in text
+
+
 async def test_reason_skips_when_terminal() -> None:
     result = await reason({"terminal": True, "stream_messages": []}, _runtime(FakeMCP()))
     assert "top_recommendation" not in result

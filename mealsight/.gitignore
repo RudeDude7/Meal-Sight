@@ -10,6 +10,8 @@ node_modules/
 .DS_Store
 eval/results/*.json
 !eval/results/.gitkeep
+# Crash checkpoints are working state, not records (scorecards stay tracked; see backend/eval/README.md)
+backend/eval/results/checkpoint_*.json
 dist/
 build/
 *.egg-info/

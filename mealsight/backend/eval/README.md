@@ -299,3 +299,25 @@ repeated on the current code.
 The run that produces the re-record ends red at its last step on purpose: the gate compares the new scorecard with the old baseline and
 the hashes differ. The scorecard is still uploaded, and `eval.compare --update` is run by hand on it. See `docs/CI.md`, "The regression
 gate".
+
+## Checkpoints, and why a crashed run is not resumed or merged (2027-01-01)
+
+A full run on 2026-12-31 to 2027-01-01 completed Dimensions 1 to 4 over about 1 h 34 min, then failed while starting
+Dimension 5 (`pantry_manager` raised `sqlite3.OperationalError: disk I/O error` and the client gave up after 15 s), and
+nothing had been saved: the scorecard is written only at the end, and that error was not one the runner caught.
+
+What changed (additive; nothing that is scored, and no provenance value, was touched):
+
+- After every dimension that completes, `run_eval` rewrites `eval/results/checkpoint_<start>.json`: the completed
+  dimensions in full, the pinned clock, the pantry snapshot, and the git commit with its dirty flag and diff hash as they were
+  when that dimension finished. Written through a temporary file and renamed, so a crash cannot leave half of one.
+- Any other exception in a dimension now ends the run as an ABORTED scorecard (`aborted: true`, `abort_reason` naming the
+  error and how many dimensions had completed) holding the dimensions that did complete, as the infrastructure circuit
+  breaker already did. The process exits with 3, as for the breaker.
+
+**Neither is valid for a baseline re-record, and a full clean run is still required.** There is no resume (a restart
+begins at Dimension 1), and merging dimensions from two runs would record one set of provenance hashes for numbers
+produced under different conditions: the pinned clock, the pantry state the run started from, the code and data, and the rate-limit
+position are properties of one process. The checkpoint's per-dimension git hash exists so that a reader can see
+whether the code changed between dimensions, but even identical hashes would not make two separate processes one run, and
+`eval.compare --update` refuses an aborted scorecard outright. The checkpoint's use is evidence: what completed, and what it scored.

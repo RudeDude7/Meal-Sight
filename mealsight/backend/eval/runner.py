@@ -170,6 +170,31 @@ def _print_summary(scorecard: Scorecard) -> None:
     print(f"\n=== overall: {overall} ===\n")
 
 
+def _write_checkpoint(
+    path: Path, started: str, context: dict[str, Any], results: list[DimensionResult]
+) -> None:
+    """Rewrites the checkpoint after every dimension that completes, so a crash in a later one cannot discard
+    the earlier ones. Additive: nothing here is read by scoring, the scorecard or the gate. Each entry is a
+    full DimensionResult; `git` is taken when that dimension finished, so a reader can see whether the code or
+    data changed between dimensions (which would make the pieces unfit to be treated as one run)."""
+    git_dirty, git_diff_sha256 = _git_state()
+    payload = {
+        "note": (
+            "Checkpoint, not a scorecard: the dimensions completed when it was written. It cannot be "
+            "recorded as a baseline (see eval/README.md). Rewritten after each dimension."
+        ),
+        "started": started,
+        "written": datetime.now(UTC).isoformat(),
+        "completed": [d.name for d in results],
+        "git": {"commit": _git_commit(), "dirty": git_dirty, "diff_sha256": git_diff_sha256},
+        **context,
+        "dimensions": [d.model_dump(mode="json") for d in results],
+    }
+    tmp = path.with_suffix(".tmp")
+    tmp.write_text(json.dumps(payload, indent=2, default=str))
+    tmp.replace(path)
+
+
 async def run_eval(
     dimensions: tuple[str, ...] = DIMENSIONS,
     case_limit: int | None = None,
@@ -181,23 +206,35 @@ async def run_eval(
     os.environ[NOW_OVERRIDE_ENV] = PINNED_NOW
 
     aborted: InfrastructureFailure | None = None
+    crashed: Exception | None = None
+    started = datetime.now(UTC).isoformat()
+    RESULTS_DIR.mkdir(parents=True, exist_ok=True)
+    checkpoint_path = RESULTS_DIR / f"checkpoint_{int(time.time())}.json"
+    checkpoint_context: dict[str, Any] = {"eval_clock": PINNED_NOW, "pantry": pantry}
+
+    def keep(result: DimensionResult) -> None:
+        results.append(result)
+        _write_checkpoint(checkpoint_path, started, checkpoint_context, results)
+
     try:
         if "dimension1" in dimensions:
-            results.append(await run_dimension1(case_limit=case_limit))
+            keep(await run_dimension1(case_limit=case_limit))
         if "dimension2" in dimensions:
-            results.append(await run_dimension2(case_limit=case_limit, sampled=sampled))
+            keep(await run_dimension2(case_limit=case_limit, sampled=sampled))
         if "dimension3" in dimensions:
-            results.append(await run_dimension3(case_limit=case_limit))
+            keep(await run_dimension3(case_limit=case_limit))
         if "dimension4" in dimensions or "dimension4_mechanics" in dimensions:
-            results.append(await run_dimension4_mechanics(case_limit=case_limit))
+            keep(await run_dimension4_mechanics(case_limit=case_limit))
         if "dimension4" in dimensions or "dimension4_outcome" in dimensions:
-            results.append(await run_dimension4(case_limit=case_limit))
+            keep(await run_dimension4(case_limit=case_limit))
         if "dimension5" in dimensions:
             from eval.dimension5 import run_dimension5
 
-            results.append(await run_dimension5(case_limit=case_limit))
+            keep(await run_dimension5(case_limit=case_limit))
     except InfrastructureFailure as failure:
         aborted = failure
+    except Exception as error:  # anything else (a service that would not start): keep what completed
+        crashed = error
     finally:
         breaker.stop()
 
@@ -216,15 +253,28 @@ async def run_eval(
         component_versions=component_versions(),
         data_versions=await data_versions(),
         dimensions=results,
-        passed=aborted is None and all(d.passed for d in results),
+        passed=aborted is None and crashed is None and all(d.passed for d in results),
         pantry=pantry,
         eval_clock=PINNED_NOW,
         notes=SCORER_NOTES,
         git_dirty=git_dirty,
         git_diff_sha256=git_diff_sha256,
-        aborted=aborted is not None,
-        abort_reason=aborted.reason if aborted else None,
-        abort_detail=aborted.detail if aborted else {},
+        aborted=aborted is not None or crashed is not None,
+        abort_reason=(
+            aborted.reason
+            if aborted
+            else f"unexpected error after {len(results)} completed dimension(s): "
+            f"{type(crashed).__name__}: {crashed}"
+            if crashed
+            else None
+        ),
+        abort_detail=(
+            aborted.detail
+            if aborted
+            else {"error_type": type(crashed).__name__, "completed": [d.name for d in results]}
+            if crashed
+            else {}
+        ),
     )
 
     RESULTS_DIR.mkdir(parents=True, exist_ok=True)

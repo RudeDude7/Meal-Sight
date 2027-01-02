@@ -4,7 +4,7 @@ import type { Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { ApiError } from '@/api/client'
-import type { SkippedIngredient } from '@/types/cook'
+import type { DeductedIngredient, SkippedIngredient } from '@/types/cook'
 
 ;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
 
@@ -103,5 +103,52 @@ describe('a line that was not taken off because the row has no size', () => {
     const el = mount([{ ...flour, pantry_item_id: undefined }])
     expect(el.querySelector('[data-testid="set-size"]')).toBeNull()
     expect(el.textContent).toContain('counts it in bag')
+  })
+})
+
+describe('the receipt: what asks for action is not the smallest text', () => {
+  it('sets the notes that need the person at least as large and as dark as the lines that need nothing', () => {
+    // Found 2027-01-02: the deduction lines were large and the "Not taken off your pantry" notes, which carry the
+    // forms, were the smallest and palest text on the receipt.
+    container = document.createElement('div')
+    document.body.appendChild(container)
+    root = createRoot(container)
+    const deducted = [
+      {
+        name: 'Butter',
+        before: 500,
+        after: 475,
+        quantity_removed: 25,
+        quantity_requested: 25,
+        short_by: 0,
+        unit: 'g',
+        before_text: '500 g',
+        after_text: '475 g',
+      },
+    ] as unknown as DeductedIngredient[]
+    const adjust: SkippedIngredient = {
+      name: 'potato',
+      reason: 'unit_mismatch',
+      recipe_quantity: 2,
+      recipe_unit: 'kg',
+      pantry_quantity: 1,
+      pantry_unit: 'bag',
+    }
+    act(() =>
+      root?.render(
+        <CookReceipt deducted={deducted} skipped={[adjust]} error="the pantry was busy" />,
+      ),
+    )
+    const deductionLine = container.querySelector('[data-testid="cook-receipt"] li') as HTMLElement
+    const note = container.querySelector('[data-testid="cook-receipt-notes"] li') as HTMLElement
+    const error = container.querySelector('[data-testid="cook-receipt-error"]') as HTMLElement
+
+    expect(deductionLine.className).toContain('text-body-lg')
+    for (const el of [note, error]) {
+      expect(el.className).toContain('text-body-lg')
+      expect(el.className).toContain('text-ink-900')
+      expect(el.className).not.toContain('text-label')
+    }
+    expect(note.textContent).toContain('Adjust it in the Pantry')
   })
 })

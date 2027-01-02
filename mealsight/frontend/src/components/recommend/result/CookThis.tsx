@@ -158,7 +158,11 @@ export function CookThis({
           error={response.pantry_deduction_error}
         />
 
-        {changeText && <p className="text-label text-ink-600">{changeText}</p>}
+        {changeText && (
+          <p className="text-body-lg text-ink-900" data-testid="cook-preference-change">
+            {changeText}
+          </p>
+        )}
       </Well>
     )
   }

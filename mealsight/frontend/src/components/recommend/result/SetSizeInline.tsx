@@ -46,7 +46,7 @@ export function SetSizeInline({ item }: { item: SkippedIngredient }) {
 
   if (status === 'saved') {
     return (
-      <p className="mt-1 text-label text-signal-positive" data-testid="size-saved">
+      <p className="mt-1 text-body-lg text-ink-900" data-testid="size-saved">
         Saved: each {container} of {label} holds {draft.size} {draft.unit}. It will be taken off
         from your next cook.{notes.length > 0 ? ` ${notes.join(' ')}` : ''}
       </p>
@@ -65,7 +65,7 @@ export function SetSizeInline({ item }: { item: SkippedIngredient }) {
       <Button variant="secondary" onClick={() => void save()} disabled={status === 'saving'}>
         Save size
       </Button>
-      {error && <p className="w-full text-label text-signal-negative">{error}</p>}
+      {error && <p className="w-full text-body-lg text-signal-negative">{error}</p>}
     </div>
   )
 }

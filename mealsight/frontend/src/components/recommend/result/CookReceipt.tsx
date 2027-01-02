@@ -24,7 +24,7 @@ export function CookReceipt({
     <>
       {deducted.length > 0 && (
         <div data-testid="cook-receipt">
-          <p className="text-label font-medium text-ink-600">Pantry updated</p>
+          <p className="text-body-lg font-medium text-ink-900">Pantry updated</p>
           <ul className="mt-1 flex flex-col gap-1">
             {deducted.map((item) => (
               <li key={item.name} className="text-body-lg text-ink-900">
@@ -36,10 +36,12 @@ export function CookReceipt({
       )}
       {notDeducted.length > 0 && (
         <div>
-          <p className="text-label font-medium text-ink-600">Not taken off your pantry</p>
-          <ul className="mt-1 flex flex-col gap-1">
+          <p className="text-body-lg font-medium text-ink-900">Not taken off your pantry</p>
+          <ul className="mt-1 flex flex-col gap-2" data-testid="cook-receipt-notes">
             {notDeducted.map(({ line, item }) => (
-              <li key={line} className="text-label text-signal-info">
+              // The lines that ask the person to DO something (say a size, adjust the row) are at least as large
+              // and as dark as the lines that need nothing: they used to be the smallest, palest text here.
+              <li key={line} className="text-body-lg text-ink-900">
                 {line}
                 {item.pantry_item_id !== undefined && <SetSizeInline item={item} />}
               </li>
@@ -47,7 +49,11 @@ export function CookReceipt({
           </ul>
         </div>
       )}
-      {error && <p className="text-label text-signal-info">Pantry wasn't fully updated: {error}</p>}
+      {error && (
+        <p className="text-body-lg text-ink-900" data-testid="cook-receipt-error">
+          Pantry wasn't fully updated: {error}
+        </p>
+      )}
     </>
   )
 }

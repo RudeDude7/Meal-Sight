@@ -271,8 +271,9 @@ half an egg takes one egg. Everything else is exact: a quarter of a tomato leave
 A recipe line that gives a count or a volume with no weight is weighed from a source or not at all. `pantry/reference_weights.py`
 holds USDA FoodData Central SR Legacy portions (April 2018 CSV) for 36 of the 50 most common otherwise-unweighted ingredients,
 each row with its fdc id, the portion text and a note, written by `scripts/build_reference_weights.py`; `pantry/volume_weights.py`
-holds 62 rows read from the King Arthur ingredient weight chart or USDA by `scripts/build_volume_weights.py`, with the chart's own
-wording, and a test checks that every row's grams appear in its wording. Where the two sources differ by more than 10% the USDA
+holds 62 rows read from the King Arthur ingredient weight chart or USDA by `scripts/build_volume_weights.py`: 41 from USDA (with
+USDA's own wording) and 21 from the chart, each of which keeps only the number, the unit and a citation, not the chart's phrasing (a
+test fails if that phrasing comes back; see NOTICE). A test checks that every row's grams appear in its wording. Where the two sources differ by more than 10% the USDA
 figure is used, marked "typical", and the other figure is in the row's note. `pantry/line_weight.py` gives one weight for a line
 (measured, from a density, or typical), and nutrition and the cook both use it. Size words ("large", "small") choose the portion.
 What is left out is left out on purpose: herbs that are fresh or dried, salt by grain, and ingredients with no sourced record

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import re
+from pathlib import Path
 
 import pytest
 
@@ -74,3 +75,44 @@ def test_ground_ginger_is_the_ground_record_and_a_bare_ginger_stays_the_fresh_on
 def test_ingredients_whose_form_or_grain_is_ambiguous_stay_left_out(canonical: str) -> None:
     """Fresh or dried, fine or flaky salt: the answer changes the weight, so there is no number."""
     assert line_weight(1.0, "tsp", canonical, text=f"{canonical} 1 tsp") is None
+
+
+_CHART_MEASURE_PHRASES = (
+    re.compile(r"\b(?:teaspoons?|tablespoons?)\b", re.IGNORECASE),  # the chart spells its units out
+    re.compile(r"\(\s*\d+(?:/\d+)?\s*(?:cups?|tbsp|tsp)\s*\)"),  # its "8 tablespoons (1/2 cup)" equivalents
+    re.compile(r"\d+/\d+"),  # its fractions ("1/4 cup"); ours are decimals
+)
+
+
+def test_the_charts_phrasing_does_not_come_back() -> None:
+    """GUARD AGAINST THE WORDING RETURNING. It does not check the regeneration: that needs the saved chart
+    page, which is not in the repository. What it checks is the committed file: a King Arthur row carries only
+    a number, a unit and a citation (its `wording` is exactly "<amount> <unit> = <grams> g"), and neither a
+    row's note nor the file's text contains the chart's own phrasing (spelled-out units, bracketed
+    equivalents, fractions). A regeneration that brought the cell text back would fail here."""
+    plain = re.compile(r"^\d+(?:\.\d+)? (?:cup|tbsp|tsp|fl oz) = \d+(?:\.\d+)? g$")
+    for key, row in VOLUME_WEIGHTS.items():
+        if row.source.startswith("King Arthur"):
+            assert plain.match(row.wording), (key, row.wording)
+            assert row.wording == f"{row.amount:g} {row.unit} = {row.grams:g} g", (key, row.wording)
+        for pattern in _CHART_MEASURE_PHRASES:
+            for text in (row.wording, row.note):
+                if row.source.startswith("King Arthur") or "King Arthur" in text:
+                    assert not pattern.search(text), (key, pattern.pattern, text)
+    source = (Path(__file__).parents[2] / "mealsight" / "pantry" / "volume_weights.py").read_text()
+    assert not re.search(r"\(\s*\d+/\d+\s*cups?\s*\)", source), "a bracketed chart equivalent is in the file"
+
+
+def test_rows_with_the_same_grams_in_usda_come_from_usda() -> None:
+    """A public-domain source wins when it gives the identical figure: five rows were moved off the chart."""
+    expected = {
+        "cheddar cheese": 113.0,
+        "monterey jack cheese": 113.0,
+        "mexican cheese": 113.0,
+        "white chocolate chip": 170.0,
+        "chocolate chip": 170.0,
+    }
+    for key, grams in expected.items():
+        row = VOLUME_WEIGHTS[key]
+        assert row.source.startswith("USDA") and row.ref.startswith("fdc "), key
+        assert row.grams == grams and row.amount == 1.0 and row.unit == "cup", key

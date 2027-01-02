@@ -1,0 +1,95 @@
+MealSight: third-party data and materials
+
+The repository's LICENSE (MIT) covers the source code only. Everything below is other people's material, or derived
+from it, and keeps the terms stated here. Where a term could not be confirmed, that is said. Nothing in this file is
+legal advice. Last reviewed 2026-12-31.
+
+------------------------------------------------------------------------------------------------------------------
+1. Recipes: TheMealDB  (https://www.themealdb.com)
+------------------------------------------------------------------------------------------------------------------
+What: 250 recipes (names, ingredient lists, steps, categories, areas) fetched from TheMealDB's API and kept as a
+snapshot in mealsight/backend/mealsight/seed/data/recipes_snapshot.json. Cook times, dietary tags and ingredient
+importances in the snapshot are this project's own derivations.
+
+Terms: TheMealDB's terms of use (issued by TheDataDB Ltd, page dated 01/07/2025) say that you "can scrape, copy and
+modify any content returned from the API, as long as you use the official end points", and that the free test API
+key may be used "during development of your app or for educational use". They also say you cannot use third-party
+content in the API without the owner's permission, and that publishing to an app store needs a paid subscription.
+They state no redistribution clause either way and do not say who owns the recipe text.
+
+Status: this is an educational portfolio project, it is not published to an app store, and the snapshot was fetched
+from the official endpoints. It is included as a snapshot USED UNDER THEIR API TERMS. NO LICENCE IS CLAIMED OVER IT,
+and the project's MIT licence does not apply to it. Recipe content belongs to its original authors and to TheMealDB;
+credit and thanks to TheMealDB. Anyone reusing the snapshot should read their terms themselves.
+
+------------------------------------------------------------------------------------------------------------------
+2. Nutrition values and typical weights: USDA FoodData Central
+------------------------------------------------------------------------------------------------------------------
+What: per-100 g nutrient values (mealsight/backend/mealsight/seed/data/nutrition_data.json, hand-curated from USDA
+values) and typical portion weights (mealsight/backend/mealsight/pantry/reference_weights.py and part of
+volume_weights.py), read from SR Legacy (April 2018 release), food_portion.csv.
+
+Terms: USDA states that FoodData Central data "are in the public domain and they are not copyrighted", published under
+CC0 1.0 Universal (https://creativecommons.org/publicdomain/zero/1.0/). No permission is needed; USDA asks that users
+list FoodData Central as the source. The site-wide statement is the one that covers SR Legacy; the pages read did not
+carry a separate SR Legacy statement.
+
+Source: U.S. Department of Agriculture, Agricultural Research Service, Beltsville Human Nutrition Research Center.
+FoodData Central. https://fdc.nal.usda.gov/
+
+------------------------------------------------------------------------------------------------------------------
+3. Volume weights: King Arthur Baking ingredient weight chart
+------------------------------------------------------------------------------------------------------------------
+What: some entries in mealsight/backend/mealsight/pantry/volume_weights.py give what a cup, tablespoon or teaspoon of
+an ingredient weighs. They cite the chart at https://www.kingarthurbaking.com/learn/ingredient-weight-chart
+(copyright King Arthur Baking Company, Inc.).
+
+Terms: the chart page carries a copyright notice, and the site's terms of use restrict reproducing its content and
+scraping it without written permission. A measurement (a number of grams) is a fact; this project uses the numbers and a
+citation to the chart, and does not reproduce the chart's phrasing. Of the 62 rows in volume_weights.py, 21 come from the
+chart; each keeps only the amount, the unit, the grams, the chart's row name and its address, in this project's own words
+("8 tbsp = 113 g"). Five rows that the chart and USDA give identical grams for (cheddar, Monterey jack, Mexican cheese,
+white chocolate chips, chocolate chips) were moved to USDA, which is public domain. The other figures were kept on the
+chart's numbers because a baking chart measures how a baker scoops, which suits baking ingredients better than SR Legacy;
+they were not switched. A test (test_the_charts_phrasing_does_not_come_back) fails if the chart's wording is put back. A few
+comments and cross-check notes elsewhere quote a chart figure next to USDA's (for example "King Arthur lists 1 teaspoon as
+4 g"): numbers with a name, not the chart's text. King Arthur Baking has not endorsed this project and has not been asked
+for permission.
+
+------------------------------------------------------------------------------------------------------------------
+4. Fridge photographs: Roboflow Universe "aicook"
+------------------------------------------------------------------------------------------------------------------
+What: 30 JPEG photographs, mealsight/test_data/images/photo_01.jpg to photo_30.jpg, selected from the 516-image
+"aicook" dataset (https://universe.roboflow.com/karel-cornelis-q2qqg/aicook-lcv4d, workspace karel-cornelis-q2qqg),
+with labels in mealsight/test_data/eval_cases/image_ground_truth.csv. They are used only to evaluate ingredient
+recognition.
+
+Copyright and credit: the "aicook" dataset, by Karel Cornelis (Soluco), produced as postgraduate groupwork at Erasmus
+Brussels. Original: 516 images of ingredients in a fridge.
+https://universe.roboflow.com/karel-cornelis-q2qqg/aicook-lcv4d
+
+Terms: MIT licence, confirmed 2026-12-31 by the project owner from the Roboflow pages: a fork
+(https://universe.roboflow.com/objectdetectionlearning-4empo/aicook-lcv4d-zzbgs) states the MIT licence explicitly, and
+Roboflow's blog post on the project confirms the author and the 516-image origin. The canonical page could not be read
+by automated fetch (HTTP 403), so its own licence field has not been seen by this project. MIT requires this copyright
+credit to accompany the images; it is given here. Details: mealsight/test_data/eval_cases/DATASET_PROVENANCE.md. The
+project's own MIT licence (LICENSE) does not extend to these files; they remain Karel Cornelis's work under MIT.
+
+------------------------------------------------------------------------------------------------------------------
+5. Fonts, icons, audio, media
+------------------------------------------------------------------------------------------------------------------
+- Fonts Public Sans and IBM Plex Mono: SIL Open Font License 1.1; licence texts are beside the files in
+  mealsight/frontend/src/assets/fonts/.
+- Icons from Google's Noto Emoji project: licence notes beside the files in mealsight/frontend/src/assets/icons/
+  (that file says most of the project's image resources are under the Apache License 2.0).
+- Voice memos (mealsight/test_data/audio/): synthetic speech generated with edge-tts (Microsoft's online service) from
+  scripts written for this project; see mealsight/test_data/audio/PROVENANCE.md. The terms of the service's generated
+  audio were not checked.
+- Demo GIFs in mealsight/docs/media/ are screen recordings of this project.
+
+------------------------------------------------------------------------------------------------------------------
+6. Services and dependencies (not bundled)
+------------------------------------------------------------------------------------------------------------------
+Mistral, Groq and OpenWeatherMap are external services used through the owner's own API keys under their own terms;
+nothing of theirs is included in the repository. Python and npm dependencies are installed, not bundled, and keep
+their own licences.

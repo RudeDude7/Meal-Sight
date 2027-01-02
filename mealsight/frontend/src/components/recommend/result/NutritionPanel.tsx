@@ -74,7 +74,10 @@ export function NutritionPanel({ nutrition }: NutritionPanelProps) {
             <dt className="text-label text-steel-400">{label}</dt>
             <dd className="mt-1 font-mono text-heading text-ink-900">
               {qualifier !== '' && (
-                <span className="mr-1 font-sans text-label text-steel-400" data-testid="at-least">
+                <span
+                  className="mr-1 block font-sans text-label text-steel-400 sm:inline"
+                  data-testid="at-least"
+                >
                   {qualifier}
                 </span>
               )}

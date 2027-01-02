@@ -348,3 +348,84 @@ describe('recipes that use an expiring item', () => {
     )
   })
 })
+
+describe('searching the pantry', () => {
+  const MANY = [
+    row(1, 'egg', { category: 'dairy' }),
+    row(2, 'kiwi', { category: 'fruit' }),
+    row(3, 'cherry tomato', { category: 'vegetable' }),
+    row(4, 'tomato', { category: 'vegetable', display_name: 'Tomatoes' }),
+    row(5, 'milk', { ...EXPIRED, category: 'dairy' }),
+  ]
+  const search = (page: HTMLElement): HTMLInputElement =>
+    page.querySelector('[data-testid="pantry-search"] input') as HTMLInputElement
+  async function type(page: HTMLElement, text: string): Promise<void> {
+    await act(async () => {
+      const input = search(page)
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')?.set?.call(input, text)
+      input.dispatchEvent(new Event('input', { bubbles: true }))
+    })
+  }
+  const shown = (page: HTMLElement): string[] =>
+    [...page.querySelectorAll('input[aria-label^="Select "]')].map((i) =>
+      (i.getAttribute('aria-label') ?? '').replace('Select ', ''),
+    )
+
+  beforeEach(() => {
+    getPantry.mockResolvedValue({ items: MANY, count: MANY.length })
+  })
+
+  it('filters as you type, on name and category, and clearing restores the list', async () => {
+    const page = await mount()
+    expect(shown(page)).toHaveLength(4)
+
+    await type(page, 'tomato')
+    expect(shown(page).sort()).toEqual(['cherry tomato', 'Tomatoes'].sort())
+    expect(page.querySelector('[data-testid="pantry-search-count"]')?.textContent).toBe(
+      '2 of 5 shown',
+    )
+
+    await type(page, 'DAIRY') // the category, and not case-sensitive
+    expect(shown(page)).toEqual(['egg'])
+    expect(page.textContent).toContain('2 of 5 shown') // the egg, and the expired milk in its own panel
+
+    await click(button('Clear', page.querySelector('[data-testid="pantry-search"]') ?? page))
+    expect(shown(page)).toHaveLength(4)
+    expect(page.querySelector('[data-testid="pantry-search-count"]')).toBeNull()
+    expect(search(page).value).toBe('')
+  })
+
+  it('says so when nothing matches, and never leaves a hidden selection behind', async () => {
+    const page = await mount()
+    await click(page.querySelector('input[aria-label="Select egg"]') as HTMLElement)
+    expect(page.textContent).toContain('1 of 4 selected')
+
+    await type(page, 'zzzz')
+    expect(page.querySelector('[data-testid="pantry-no-match"]')?.textContent).toContain('zzzz')
+    await type(page, '')
+    expect(page.textContent).toContain('Select all 4') // the selection went when the list changed
+  })
+
+  it('"Select all" selects only what is shown', async () => {
+    const page = await mount()
+    await type(page, 'tomato')
+    await click(page.querySelector('label input[type="checkbox"]') as HTMLElement)
+    expect(page.textContent).toContain('2 of 2 selected')
+  })
+
+  it('has no search box on an empty pantry', async () => {
+    getPantry.mockResolvedValue({ items: [], count: 0 })
+    const page = await mount()
+    expect(page.querySelector('[data-testid="pantry-search"]')).toBeNull()
+  })
+})
+
+describe('adding an item by hand', () => {
+  it('is reachable at the top, above the list, not after every row', async () => {
+    const page = await mount()
+    const form = page.querySelector('form[aria-label="Add an item"]') as HTMLElement
+    const firstRow = page.querySelector('input[aria-label^="Select "]') as HTMLElement
+    expect(form).not.toBeNull()
+    expect(form.compareDocumentPosition(firstRow) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+  })
+})

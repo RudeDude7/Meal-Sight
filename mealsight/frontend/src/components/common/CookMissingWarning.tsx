@@ -17,7 +17,7 @@ export function CookMissingWarning({
   if (names.length === 0) return null
   const count = names.length
   return (
-    <p className="mb-2 text-label text-signal-active" data-testid="cook-missing-warning">
+    <p className="mb-2 text-body text-ink-900" data-testid="cook-missing-warning">
       {`This ${subject} is missing ${count} ${count === 1 ? 'item' : 'items'} (${names.join(', ')}). The pantry does not hold ${count === 1 ? 'it' : 'them'}, so cooking logs the meal and takes off only what the pantry has.`}
       {note ? ` ${note}` : ''}
     </p>

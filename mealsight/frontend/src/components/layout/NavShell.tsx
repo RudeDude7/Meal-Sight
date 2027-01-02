@@ -16,6 +16,8 @@ import {
 interface NavItem {
   to: string
   label: string
+  /** The label where the bar is too narrow for the full one (the bottom bar at 375px). */
+  short?: string
   end?: boolean
   Icon: ComponentType<{ className?: string }>
 }
@@ -24,7 +26,7 @@ const NAV_ITEMS: NavItem[] = [
   { to: '/', label: 'Home', end: true, Icon: HomeIcon },
   { to: '/pantry', label: 'Pantry', Icon: PantryIcon },
   { to: '/meal-plan', label: 'Meal Plan', Icon: MealPlanIcon },
-  { to: '/grocery-list', label: 'Grocery List', Icon: GroceryListIcon },
+  { to: '/grocery-list', label: 'Grocery List', short: 'Grocery', Icon: GroceryListIcon },
   { to: '/history', label: 'History', Icon: HistoryIcon },
   { to: '/profile', label: 'Profile', Icon: ProfileIcon },
 ]
@@ -82,14 +84,15 @@ function BottomTabBar() {
       aria-label="Primary"
       className="fixed inset-x-0 bottom-0 z-20 flex h-14 border-t border-ink-900 bg-paper-raised md:hidden"
     >
-      {NAV_ITEMS.map(({ to, label, end, Icon }) => (
+      {NAV_ITEMS.map(({ to, label, short, end, Icon }) => (
         <NavLink
           key={to}
           to={to}
           end={end}
+          aria-label={label}
           className={({ isActive }) =>
             [
-              'flex flex-1 flex-col items-center justify-center gap-1 border-t-[3px] text-[11px] font-medium transition-colors',
+              'flex min-w-0 flex-1 flex-col items-center justify-center gap-1 border-t-[3px] text-[11px] font-medium transition-colors',
               isActive
                 ? 'border-signal-active text-signal-active'
                 : 'border-transparent text-ink-600',
@@ -97,7 +100,7 @@ function BottomTabBar() {
           }
         >
           <Icon className="h-4 w-4" />
-          <span>{label}</span>
+          <span className="whitespace-nowrap">{short ?? label}</span>
         </NavLink>
       ))}
     </nav>

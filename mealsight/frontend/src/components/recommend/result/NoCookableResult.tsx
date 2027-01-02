@@ -46,7 +46,9 @@ export function NoCookableResult({ result, pantrySnapshotNote = null }: NoCookab
   return (
     <Ticket>
       <div className="flex flex-col gap-4">
-        <Stamp signal="negative">{closest ? 'not cookable yet' : 'no match'}</Stamp>
+        <div>
+          <Stamp signal="negative">{closest ? 'not cookable yet' : 'no match'}</Stamp>
+        </div>
         {pantryEmpty && (
           <p className="text-body-lg text-ink-900" data-testid="empty-pantry-reason">
             Your pantry is empty, so nothing can be cooked from it yet. Photograph what you have, or

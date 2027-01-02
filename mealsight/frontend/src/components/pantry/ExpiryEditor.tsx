@@ -28,13 +28,13 @@ export function ExpiryEditor({
   const set = (patch: Partial<ExpiryDraft>): void => onChange({ ...draft, ...patch })
   return (
     <div className="flex flex-wrap items-end gap-3">
-      <label className="flex flex-col gap-1">
+      <label className="flex min-w-0 max-w-full flex-col gap-1">
         <span className="text-label text-ink-600">Expiry</span>
         <select
           value={draft.mode}
           onChange={(event) => set({ mode: event.target.value as ExpiryMode })}
           disabled={disabled}
-          className={FIELD}
+          className={`${FIELD} max-w-full`}
           aria-label={`Expiry source for ${label}`}
         >
           <option value="estimated">Estimated (a guess from a table)</option>

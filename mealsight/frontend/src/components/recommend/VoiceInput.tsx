@@ -196,7 +196,6 @@ export function VoiceInput({ file, onChange, disabled = false }: VoiceInputProps
             >
               {mediaRecorderSupported ? 'Start recording' : 'Recording unavailable in this browser'}
             </Button>
-            <span className="text-label text-steel-400">or upload an audio file</span>
           </div>
         )}
 

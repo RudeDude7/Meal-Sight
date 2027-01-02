@@ -119,6 +119,7 @@ export function Pantry() {
   const [confirmingThrowAll, setConfirmingThrowAll] = useState(false)
   const [throwingAll, setThrowingAll] = useState(false)
   const [notice, setNotice] = useState<Notice | null>(null)
+  const [query, setQuery] = useState('')
 
   const load = useCallback(async () => {
     setLoading(true)
@@ -245,7 +246,7 @@ export function Pantry() {
 
   function handleSelectAll(all: boolean): void {
     setConfirmingBulk(false)
-    setSelected(all ? new Set((items ?? []).map((item) => item.id)) : new Set())
+    setSelected(all ? new Set(shownItems.map((item) => item.id)) : new Set())
   }
 
   async function handleBulkDelete(): Promise<void> {
@@ -336,9 +337,16 @@ export function Pantry() {
     .sort((a, b) => (a.days_remaining ?? 0) - (b.days_remaining ?? 0))
   const sortedItems = allSorted.filter((item) => !isExpired(item))
   const EXPIRED_PREVIEW = 5
-  const visibleExpired = showAllExpired ? expiredItems : expiredItems.slice(0, EXPIRED_PREVIEW)
+  // The search box narrows both lists as you type, on the name as shown, the stored name and the category.
+  const needle = query.trim().toLowerCase()
+  const matches = (item: PantryItem): boolean =>
+    needle === '' ||
+    [itemLabel(item), item.name, item.category].some((text) => text.toLowerCase().includes(needle))
+  const shownItems = sortedItems.filter(matches)
+  const shownExpired = expiredItems.filter(matches)
+  const visibleExpired = showAllExpired ? shownExpired : shownExpired.slice(0, EXPIRED_PREVIEW)
 
-  const allSelected = sortedItems.length > 0 && sortedItems.every((item) => selected.has(item.id))
+  const allSelected = shownItems.length > 0 && shownItems.every((item) => selected.has(item.id))
   const someSelected = selected.size > 0 && !allSelected
   const selectedNames = sortedItems.filter((item) => selected.has(item.id)).map(itemLabel)
 
@@ -356,6 +364,10 @@ export function Pantry() {
             void load()
           }}
         />
+      </div>
+
+      <div className="mt-6" data-testid="add-item-section">
+        <AddPantryItemForm onAdd={handleAdd} />
       </div>
 
       <div className="mt-6">
@@ -389,6 +401,35 @@ export function Pantry() {
               </Button>
             </div>
           </Ticket>
+        </div>
+      )}
+
+      {sortedItems.length + expiredItems.length > 0 && (
+        <div className="mt-6 flex flex-wrap items-end gap-3" data-testid="pantry-search">
+          <label className="flex min-w-0 basis-full flex-col gap-1 sm:flex-1 sm:basis-0">
+            <span className="text-label text-ink-600">Search your pantry</span>
+            <input
+              type="search"
+              value={query}
+              onChange={(event) => {
+                setQuery(event.target.value)
+                setSelected(new Set()) // a selection the page no longer shows must not be removable
+                setConfirmingBulk(false)
+              }}
+              placeholder="Name or category, e.g. tomato or dairy"
+              className="w-full rounded-sm border border-ink-900/10 bg-paper-raised px-3 py-2 text-body-lg text-ink-900"
+            />
+          </label>
+          {needle !== '' && (
+            <div className="flex items-center gap-3 pb-2">
+              <span className="text-label text-ink-600" data-testid="pantry-search-count">
+                {`${shownItems.length + shownExpired.length} of ${sortedItems.length + expiredItems.length} shown`}
+              </span>
+              <Button variant="ghost" onClick={() => setQuery('')}>
+                Clear
+              </Button>
+            </div>
+          )}
         </div>
       )}
 
@@ -476,10 +517,15 @@ export function Pantry() {
                 />
               ))}
             </div>
-            {expiredItems.length > EXPIRED_PREVIEW && (
+            {shownExpired.length === 0 && needle !== '' && (
+              <p className="mt-3 text-label text-ink-600">
+                No expired item matches “{query.trim()}”.
+              </p>
+            )}
+            {shownExpired.length > EXPIRED_PREVIEW && (
               <div className="mt-3">
                 <Button variant="ghost" onClick={() => setShowAllExpired((current) => !current)}>
-                  {showAllExpired ? 'Show fewer' : `Show all ${expiredItems.length} expired items`}
+                  {showAllExpired ? 'Show fewer' : `Show all ${shownExpired.length} expired items`}
                 </Button>
               </div>
             )}
@@ -489,6 +535,12 @@ export function Pantry() {
 
       {sortedItems.length === 0 && expiredItems.length > 0 && (
         <p className="mt-6 text-body-lg text-ink-600">Nothing else is in your pantry right now.</p>
+      )}
+
+      {needle !== '' && shownItems.length === 0 && shownExpired.length === 0 && (
+        <p className="mt-6 text-body-lg text-ink-600" data-testid="pantry-no-match">
+          {`Nothing in your pantry matches “${query.trim()}”.`}
+        </p>
       )}
 
       {sortedItems.length === 0 && expiredItems.length === 0 ? (
@@ -514,8 +566,8 @@ export function Pantry() {
               />
               <span>
                 {selected.size === 0
-                  ? `Select all ${sortedItems.length}`
-                  : `${selected.size} of ${sortedItems.length} selected`}
+                  ? `Select all ${shownItems.length}`
+                  : `${selected.size} of ${shownItems.length} selected`}
               </span>
             </label>
 
@@ -581,7 +633,7 @@ export function Pantry() {
           )}
 
           <div className="mt-3 flex flex-col gap-3">
-            {sortedItems.map((item) => (
+            {shownItems.map((item) => (
               <PantryItemRow
                 key={item.id}
                 item={item}
@@ -600,10 +652,6 @@ export function Pantry() {
 
       <div className="mt-8">
         <RememberedCorrections refreshKey={items} />
-      </div>
-
-      <div className="mt-8">
-        <AddPantryItemForm onAdd={handleAdd} />
       </div>
 
       <div className="mt-8">

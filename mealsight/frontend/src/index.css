@@ -5,6 +5,13 @@
 @tailwind utilities;
 
 @layer base {
+  /* A native select renders a few pixels shorter than a text input with the same padding, which put the labels
+     above a row of mixed fields at different heights. 2.625rem is a text input's own height here (24px line,
+     two 8px paddings, two 1px borders). */
+  select {
+    min-height: 2.625rem;
+  }
+
   body {
     @apply bg-paper-0 text-ink-900 font-sans text-body-lg antialiased;
   }

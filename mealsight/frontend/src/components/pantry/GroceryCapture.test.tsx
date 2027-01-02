@@ -122,6 +122,16 @@ async function readPhoto(scan: GroceryScan): Promise<void> {
 }
 
 describe('the grocery capture flow', () => {
+  it('says where the photo goes before the photo is chosen', () => {
+    const page = mount()
+    act(() => button('Photograph groceries').click())
+    const note = page.querySelector('[data-testid="upload-privacy-note"]') as HTMLElement
+    expect(note.textContent).toContain('photos go to Mistral')
+    expect(note.textContent).not.toContain('Groq')
+    const fileInput = button('choose photo')
+    expect(note.compareDocumentPosition(fileInput) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+  })
+
   it('writes nothing until confirmed, and says to photograph items one at a time', () => {
     mount()
     expect(text()).toContain('Nothing is saved until you do')

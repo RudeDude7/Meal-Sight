@@ -13,6 +13,7 @@ import { Button } from '@/components/primitives/Button'
 import { DemoNotice } from '@/components/recommend/DemoNotice'
 import { SetupCard } from '@/components/onboarding/SetupCard'
 import { PhotoInput } from '@/components/recommend/PhotoInput'
+import { UploadPrivacyNote } from '@/components/recommend/UploadPrivacyNote'
 import { RestoredNotice } from '@/components/recommend/RestoredNotice'
 import { ProcessingTrace } from '@/components/recommend/ProcessingTrace'
 import { RecommendationResultView } from '@/components/recommend/result/RecommendationResultView'
@@ -333,6 +334,7 @@ function HomeInner({ onShowLast }: { onShowLast: () => void }) {
           )}
 
           <div className="mt-6 flex flex-col gap-6">
+            <UploadPrivacyNote />
             <PhotoInput file={photo} onChange={setPhoto} disabled={isBusy} />
             <VoiceInput file={audio} onChange={setAudio} disabled={isBusy} />
             <p className="text-label text-ink-600" data-testid="input-accuracy-note">

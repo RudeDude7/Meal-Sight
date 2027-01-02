@@ -437,3 +437,17 @@ describe('a first visit', () => {
     expect(page.querySelector('[data-testid="setup-card"]')).toBeNull()
   })
 })
+
+describe('before anything is uploaded', () => {
+  it('says where photos and voice go, ahead of the photo and voice inputs, with a link to the statement', async () => {
+    const page = await mount()
+    const note = page.querySelector('[data-testid="upload-privacy-note"]') as HTMLElement
+    expect(note.textContent).toContain('photos go to Mistral and voice to Groq')
+    expect(note.textContent).toContain('shared and not private')
+    const link = note.querySelector('a') as HTMLAnchorElement
+    expect(link.href).toContain('SECURITY_AND_PRIVACY.md')
+    expect(link.rel).toContain('noopener')
+    const fileInput = page.querySelector('input[type="file"]') as HTMLElement
+    expect(note.compareDocumentPosition(fileInput) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+  })
+})

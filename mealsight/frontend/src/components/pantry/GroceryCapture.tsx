@@ -7,6 +7,7 @@ import { confirmGroceries, scanGroceries } from '@/api/pantry'
 import { PageLoading } from '@/components/common/PageLoading'
 import { CaptureItemForm } from '@/components/pantry/CaptureItemForm'
 import { PhotoInput } from '@/components/recommend/PhotoInput'
+import { UploadPrivacyNote } from '@/components/recommend/UploadPrivacyNote'
 import { Button } from '@/components/primitives/Button'
 import { Ticket } from '@/components/primitives/Ticket'
 import { Well } from '@/components/primitives/Well'
@@ -245,7 +246,8 @@ export function GroceryCapture({ onConfirmed, groceryListId }: GroceryCapturePro
           Tip: photograph items one at a time. A single clear item is read far more accurately than
           a full shelf.
         </p>
-        <div className="mt-4">
+        <div className="mt-4 flex flex-col gap-3">
+          <UploadPrivacyNote photoOnly />
           <PhotoInput file={photo} onChange={setPhoto} disabled={stage === 'reading'} />
         </div>
         {stage === 'reading' && (

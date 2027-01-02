@@ -27,6 +27,7 @@ import { profileToRequestField } from '@/lib/browserProfile'
 import { useBrowserProfile } from '@/lib/browserProfileContext'
 import {
   RESULT_KEEP_DAYS,
+  clearRun,
   describeAge,
   loadDraft,
   loadRun,
@@ -117,6 +118,7 @@ function HomeInner({ onShowLast }: { onShowLast: () => void }) {
   const runError = friendly(ws.error) ?? staticRun?.error ?? (lost ? RUN_GONE : null)
 
   const remember = (run: StoredRun): void => {
+    discardOnLeave.current = false // a new run replaces the old one, so there is nothing left to discard
     runRef.current = run
     const outcome = saveRun(run)
     setKeptNote(
@@ -242,9 +244,24 @@ function HomeInner({ onShowLast }: { onShowLast: () => void }) {
 
   // The stored run is NOT deleted by "Start a new recommendation": it stays until a new run actually starts and
   // replaces it (remember), so a misclick loses nothing and the previous result can be shown again from the form.
+  // It is also not kept past this visit: pressing "Start a new recommendation" is a decision to move on, so if the
+  // page is left (another page, a reload, closing the tab) while the old result is still only "kept for a
+  // misclick", it is discarded then. Found 2027-01-02: it came back on returning to Home.
   const [lastKept, setLastKept] = useState(false)
+  const discardOnLeave = useRef(false)
+  useEffect(() => {
+    const discard = (): void => {
+      if (discardOnLeave.current) clearRun()
+    }
+    window.addEventListener('pagehide', discard)
+    return () => {
+      window.removeEventListener('pagehide', discard)
+      discard()
+    }
+  }, [])
 
   function handleStartNew(): void {
+    discardOnLeave.current = runRef.current !== null
     setLastKept(runRef.current !== null)
     runRef.current = null
     saveDraft('')
@@ -325,9 +342,15 @@ function HomeInner({ onShowLast }: { onShowLast: () => void }) {
               data-testid="last-result-kept"
             >
               <p className="text-label text-ink-600">
-                Your last recommendation is kept until you ask for a new one.
+                Your last recommendation is still here until you leave this page.
               </p>
-              <Button variant="ghost" onClick={onShowLast}>
+              <Button
+                variant="ghost"
+                onClick={() => {
+                  discardOnLeave.current = false // bringing it back remounts the page: that is not leaving
+                  onShowLast()
+                }}
+              >
                 Show it again
               </Button>
             </div>

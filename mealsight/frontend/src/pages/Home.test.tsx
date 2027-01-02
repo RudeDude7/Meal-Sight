@@ -240,7 +240,52 @@ describe('a finished recommendation comes back', () => {
 
     expect(localStorage.getItem(HOME_RUN_KEY)).not.toBeNull()
     expect(page.textContent).toContain("What's for dinner?")
-    expect(text(page, 'last-result-kept')).toContain('kept until you ask for a new one')
+    expect(text(page, 'last-result-kept')).toContain('still here until you leave this page')
+  })
+
+  it('leaving the page after "Start a new recommendation" discards the old result: it does not come back', async () => {
+    // Found 2027-01-02: press it, go to the Pantry, come back, and the old result was showing again.
+    keep(stored())
+    const page = await mount()
+    await act(async () => {
+      ;[...page.querySelectorAll('button')]
+        .find((b) => b.textContent === 'Start a new recommendation')
+        ?.click()
+    })
+    expect(localStorage.getItem(HOME_RUN_KEY)).not.toBeNull() // still there while the page is open
+
+    await act(async () => root?.unmount()) // go to another page
+    expect(localStorage.getItem(HOME_RUN_KEY)).toBeNull()
+
+    host?.remove()
+    const back = await mount() // come back to Home
+    expect(back.querySelector('[data-testid="result-view"]')).toBeNull()
+    expect(back.querySelector('[data-testid="last-result-kept"]')).toBeNull()
+    expect(back.textContent).toContain("What's for dinner?")
+  })
+
+  it('leaving the page WITHOUT pressing "Start a new recommendation" keeps the result, as before', async () => {
+    keep(stored())
+    await mount()
+    await act(async () => root?.unmount())
+    expect(localStorage.getItem(HOME_RUN_KEY)).not.toBeNull()
+  })
+
+  it('"Show it again" is not leaving: it brings the result back and it is kept afterwards', async () => {
+    keep(stored())
+    const page = await mount()
+    await act(async () => {
+      ;[...page.querySelectorAll('button')]
+        .find((b) => b.textContent === 'Start a new recommendation')
+        ?.click()
+    })
+    await act(async () => {
+      ;[...page.querySelectorAll('button')].find((b) => b.textContent === 'Show it again')?.click()
+    })
+    expect(text(page, 'result-view')).toBe('Cook the Pierogi')
+    expect(localStorage.getItem(HOME_RUN_KEY)).not.toBeNull()
+    await act(async () => root?.unmount())
+    expect(localStorage.getItem(HOME_RUN_KEY)).not.toBeNull()
   })
 
   it('"Show it again" brings the kept result back, exactly as coming back to the page does', async () => {

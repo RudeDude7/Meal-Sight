@@ -37,14 +37,89 @@ The project is a single-user demo on free tiers. Everything below follows from t
   - *Skipping the reasoning call when one candidate remains.* A product decision, not a latency fix: with one
     candidate the model is justifying a result rather than choosing one, and what it writes is the explanation the
     user sees.
-- **Dimension 1 fails at 0.5478 against a 0.60 threshold, and the threshold was kept.** It was set against
+- **Dimension 1 fails at about 0.54 against a 0.60 threshold, and the threshold was kept.** It was set against
   `mistral-medium-2505` (mean F1 0.64). The provider retired that model and the medium tier is unavailable on this
   account's free plan. Lowering the bar to fit the replacement would turn a measured result into a pass by definition.
-  CI gates on regression instead, so the failure is recorded and cannot get worse unnoticed.
+  CI gates on regression instead, so the failure is recorded and cannot get worse unnoticed. Why the live vision model
+  is `ministral-14b-2512` and not the model that scored 0.094 higher is the next section.
 - **A paid tier removes the rate-limit wait. This was a cost decision, not a technical limit.** The account has a $10
   monthly allowance with pay-as-you-go disabled, so the project cannot incur charges. A full evaluation costs about
   4 cents of tokens; throughput, not money per run, is the constraint. Whether a paid plan would also restore the
   medium vision tier, and so clear the 0.60 threshold, has not been tested.
+
+## Which vision model, and why not the one that scored higher
+
+**Decision (2027-01-02): photos are read by `ministral-14b-2512`. Dimension 1 stays known-failing at about 0.54, the
+0.60 threshold is unchanged, and the gate does not go red for it.** Qwen 3.8 27B on Groq scored higher and was not
+chosen. The reasoning is recorded here because it is a choice of the lower score, made with the measurements below.
+
+**All three models, the same 30 photos, the current production prompt, one run each** (F1 on the model's own item
+names, scored by the evaluation's matcher, visibility-adjusted):
+
+| Model | F1 | Precision | Recall | Note |
+|---|---|---|---|---|
+| `ministral-8b-2512` (the model until 2027-01-02) | 0.548 (0.551 after the system cleans the names; 0.556 in the recorded run) | 0.651 | 0.474 | |
+| `ministral-14b-2512` (the model now) | 0.535 (0.540 cleaned) | 0.669 | 0.449 | better than the 8b on 13 photos, worse on 15; mean difference -0.012 |
+| `qwen/qwen3.8-27b` on Groq | 0.642 | 0.748 | 0.565 | better than the 8b on 22 photos, worse on 7, tied on 1 |
+
+- **The 14b ties the 8b.** The difference is inside the 0.01 to 0.03 that the same model moves between runs.
+- **Qwen is better, and the evidence is one full run plus a partial repeat.** The paired gain over the 8b is **+0.094,
+  with a 95% paired bootstrap interval of +0.045 to +0.144**, which excludes zero. Photos 1 to 9 were run twice and
+  scored 0.584 and 0.588 (five of the nine item lists identical), so it is stable where it was repeated. Those nine are
+  the hardest for Qwen: the 8b scores 0.616 on them, so all of Qwen's advantage comes from photos 10 to 30. A second
+  full run was not made, because Groq's daily cap (below) stopped it.
+
+**The two providers limit differently, and that is the decision.**
+- **Mistral's limit is a rate.** Every model on the key is 2 requests and 40,000 tokens a minute, counted **per
+  model**. Hitting it costs a wait of up to a minute; it never stops the feature.
+- **Groq's limit is a hard daily stop.** `qwen/qwen3.8-27b` is 100 requests a day and 8,000 tokens a minute, and
+  **200,000 tokens a day**, which is the one that binds. The headers show the first two; the daily token limit appears
+  only in the error body. A photo call costs about 3,100 tokens (the image included), so the day allows **about 63
+  photos**. This was found by hitting it on 2027-01-02: "tokens per day (TPD): Limit 200000, Used 198352, Requested
+  2811". After that the bucket refills at about 2.3 tokens a second, one photo every 22 minutes.
+- **What 63 photos a day means.** One Dimension 1 run is 30 of them, so two evaluation runs use the whole day. A shared
+  demo where strangers may upload photos (`SECURITY_AND_PRIVACY.md`) would stop working after a few dozen visitors, with
+  no recovery until the next day. A feature that dies for the day is worse than one that makes you wait.
+- **What it would also have cost.** A new provider class (the vision path is built on Mistral's), a daily token budget
+  that survives a Render restart (the limiter models only a 60-second window), a fallback path for the day the budget
+  runs out, and a change to the privacy notice and document, which say photos go to Mistral.
+
+**Why the 14b, if it does not recognise better: it has its own bucket.** The rate limit is counted per model. With
+vision, extraction and reasoning all on the 8b, a photo recommendation with a typed request made three calls into one
+2-a-minute window, and the third waited. On the 14b the photo call does not spend one of the 8b's slots.
+
+**Measured end to end** (a photo and a typed request through the whole pipeline, idle buckets, a fresh process each
+trial, 75 seconds apart, three trials per model, interleaved):
+
+| Vision model | Total time | Limiter wait | Model calls (seconds) |
+|---|---|---|---|
+| `ministral-8b-2512` | **62.2, 62.4, 63.3 s** (mean 62.6) | 53.7, 55.1, 53.8 s, all on the third call | 1.5, 6.8, 1.1 |
+| `ministral-14b-2512` | **8.9, 12.9, 8.1 s** (mean 10.0) | none | 1.9, 7.0, 1.5 |
+
+The estimate made from the limiter's settings before measuring was 20 to 30 seconds; the real figure is about 10,
+because the calls themselves take 1 to 7 seconds and nothing waits. With two photo recommendations started at once,
+both vision calls and both extractions were granted immediately, and only the two reasoning calls waited (54 s), because
+the 8b's window held four calls for two slots. Per-model bucketing holds under load. It does not remove the wait for a
+second user: the 8b still serves two calls per recommendation, so sustained throughput rises from about 0.67 to about 1.0
+recommendations a minute, not more. A photo with no typed request was already two calls and is not changed by this
+(stated from the limiter's rules, not measured). Call times: Qwen about 2 s, the 8b a median of 5.8 s, the 14b a median
+of 7.5 s (90th percentile 8.9 s).
+
+**Why the score is low, and why the prompt is not the lever** (detail and method in `VISION_FINDINGS.md`, 2027-01-02):
+- **Misrecognition, not blindness.** Of 566 labelled items, 291 are missed, and 209 of those are nine items (goat cheese
+  29 photos, butter 27, corn 25, sugar 25, spinach 24, green beans 23, heavy cream 19, shrimp 19, flour 18), which are
+  packaged or bagged. Of 147 wrong predictions, 100 are look-alikes for an item missed in the same photo (56 green
+  leaves named lettuce, celery or avocado; 44 tubs named mayonnaise, cream cheese or peanut butter). The model sees
+  something there and names it wrongly. Fewer than 2% of the misses are a correct item named differently.
+- **Three prompt variants all scored lower** on the 8b (0.506, 0.495, 0.482 against 0.551); a fourth broke the output
+  format. The conservative prompt is not what holds the score down.
+- **The scorer is not inflating it.** Counting exact names only, with no synonyms or modifier credit, the score is 0.525
+  on the model's own words (0.544 after cleaning). The labels are sound: the items I looked for in three photos were all
+  visible.
+
+**The trade, stated plainly.** About 0.09 of F1 on a dimension that already fails was given up for a feature that keeps
+working all day and answers in about 10 seconds instead of about a minute. If Groq later offers a daily budget that fits
+a demo, or the daily cap can be covered by a fallback, the comparison above is the evidence to reopen this with.
 
 ## Data scope
 

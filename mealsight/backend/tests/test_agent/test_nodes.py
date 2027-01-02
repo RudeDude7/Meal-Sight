@@ -281,8 +281,8 @@ async def test_perceive_runs_groq_and_mistral_concurrently(monkeypatch: pytest.M
 async def test_perceive_runs_vision_and_text_concurrently(monkeypatch: pytest.MonkeyPatch) -> None:
     # Reopened this phase (see perceive's own module docstring): the
     # rate limiter keys buckets per model id, not per provider. Vision
-    # and text extraction now both run on ministral-8b-2512, so they share
-    # one bucket (the test mocks the calls, so the real limit is not in play).
+    # and text extraction run on different models (vision: ministral-14b-2512, extraction: ministral-8b-2512),
+    # so since 2027-01-02 they no longer share a bucket (the test mocks the calls; the limit is not in play).
     timeline: list[tuple[str, float]] = []
 
     async def slow_vision(image_bytes: bytes, **kwargs: object) -> VisionPerception:

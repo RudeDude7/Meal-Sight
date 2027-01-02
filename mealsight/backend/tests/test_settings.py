@@ -137,6 +137,22 @@ def test_rate_limit_specs_retrievable_per_model(monkeypatch: pytest.MonkeyPatch)
         settings.get_rate_limit("unknown-model-xyz")
 
 
+def test_vision_is_on_its_own_rate_limit_bucket(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The reason ministral-14b-2512 is the vision model (it ties the 8b on recognition): the provider counts
+    requests per MODEL, so a photo call on the 14b does not spend one of the 8b's two slots a minute. A vision
+    model with no entry would raise KeyError on its first call; one sharing the extraction model puts three
+    calls of a photo recommendation into one 2-a-minute bucket again."""
+    monkeypatch.setenv("MISTRAL_API_KEY", "test-mistral-key")
+    monkeypatch.setenv("GROQ_API_KEY", "test-groq-key")
+    settings = load_settings(env_file=None)
+
+    assert settings.VISION_MODEL == "ministral-14b-2512"
+    assert settings.get_rate_limit(settings.VISION_MODEL) == RateLimitSpec(
+        rps=2 / 60, tpm=40_000, window_requests=2
+    )
+    assert settings.VISION_MODEL not in {settings.EXTRACTION_MODEL, settings.REASONING_MODEL}
+
+
 def test_mcp_timeouts_default_to_the_normal_machine_values_and_can_be_raised_for_a_slow_host(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

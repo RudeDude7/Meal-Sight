@@ -3,6 +3,10 @@
 Full detail: `docs/vision_diagnostic_report.md` (single-sample diagnosis) and
 `docs/vision_benchmark_report.md` (135-call benchmark, 3 reps/combo, temperature=0).
 
+> **Status update, 2027-01-02:** the live vision model is now **`ministral-14b-2512`** (F1 about 0.54, a tie with the
+> 8b, chosen for its own rate-limit bucket), not `ministral-8b-2512`. The three-model comparison, the failure breakdown,
+> the prompt experiments and the measured latency are in "Update 2027-01-02" at the end of this file.
+>
 > **Status update, 2026-10-16:** the recommendation below (`mistral-medium-2505`)
 > is historical. That model was retired by Mistral and the medium tier is no
 > longer reachable on this account's free plan; the live choice is now
@@ -13,9 +17,9 @@ Full detail: `docs/vision_diagnostic_report.md` (single-sample diagnosis) and
 > scorer correction and a claim-by-claim audit are in "Update 2026-10-16" at
 > the end of this file.
 
-## Recommendation
+## Recommendation (SUPERSEDED: the model below is retired; the live choice is `ministral-14b-2512`, see "Update 2027-01-02")
 
-Use **`mistral-medium-2505`** with the **conservative ("B") prompt** —
+*(Historical, as written in August 2026. Do not use this model; it is no longer reachable.)* Use **`mistral-medium-2505`** with the **conservative ("B") prompt** —
 mean F1 0.64 across all 5 images (corrected scoring; see below). The
 original vision call used `mistral-small-2603`, which scored F1 0.07 on the
 same task — that model has a strong prior toward a generic "typical fridge"
@@ -427,3 +431,109 @@ people" was extracted as `avoid ingredients: chicken`. That is the opposite of
 the request, from the text-extraction step (also ministral-8b-2512), and the
 recommendation then correctly "avoided chicken". It is outside this task and
 untouched.
+
+
+## Update 2027-01-02: the 30-photo diagnosis, a three-model comparison, and the switch to ministral-14b
+
+Dimension 1 scored 0.556 against its 0.60 threshold and nobody could say which part was the model and which was ours.
+This section is that answer, all on the 30 test photos, all measured on 2027-01-01 and 2027-01-02 with the production
+prompt unless a variant is named. The recorded scorecard is `run_1798788830`; my own re-runs used the same code path.
+
+### 1. Where the points are lost (recorded run, ministral-8b-2512)
+
+566 labelled items, 422 predictions, 275 matched.
+
+- **291 items missed, and 209 of them (72%) are nine items:** goat cheese (29 of 30 photos), butter 27, corn 25, sugar
+  25, spinach 24, green beans 23, heavy cream 19, shrimp 19, flour 18. All nine are packaged, bagged or in a tub.
+  The other 82 misses are fresh produce and meat (ham 10, cheese 10, sweet potato 10, beef 9, ground beef 8, lime 8,
+  and smaller counts).
+- **147 predictions matched nothing, and 100 of them are look-alikes for an item missed in the same photo.** 56 are
+  green things (lettuce 24, celery 13, avocado 8, cucumber, peas) in photos where spinach, green beans or limes were
+  missed; 44 are white or red tubs (mayonnaise 18, cream cheese 8, yogurt 5, peanut butter 3) in photos where butter,
+  goat cheese or cream were missed. 5 are hedges ("ham or roast beef"); 42 are other.
+  **This is misrecognition, not blindness:** the model sees an object and names it wrongly (the red margarine tub is
+  "mayonnaise", the bag of green beans is "lettuce", the tub with the goat cheese brand is "cream cheese").
+- **Correct items scored wrong because of naming: under 2% of the misses** (the hedges and a few partial names).
+- **Counts are not scored.** The ground truth is a list of item names; the dataset has classes and no per-instance
+  counts, so "6 tomatoes where there were about 4" cannot be measured without new labels.
+- **The labels are sound.** I looked at photo_01, photo_19 and photo_23 against their labels: the corn can, the sugar
+  jar, the green-beans bag, the shrimp tub, the goat-cheese tub and the margarine tub are all visible.
+
+### 2. How much of the score is the scorer
+
+| Scoring of the same 30 responses | F1 |
+|---|---|
+| Dimension 1 as recorded (names after the system's cleaning) | 0.551 (recorded run 0.556) |
+| The evaluation's own matcher on the model's raw names (no use of the system's synonym table) | 0.548 |
+| Exact names only: no synonyms, no modifier credit, no "meat" matching anything | **0.525** (0.544 after cleaning) |
+
+The scorer is not inflating the result. The 0.525 is the honest floor. What KNOWN_ISSUES #34 describes matters far less
+than it sounded. Leniency credits a handful of matches ("cream" for heavy cream, "green limes" for lime).
+
+### 3. Prompt variants on ministral-8b-2512
+
+Each is 30 photos through `analyze_fridge_photo`, about 14.5 minutes a run because the model allows 2 requests a minute.
+The variants are generic on purpose: the test fridge repeats the same items, so naming them in a prompt would be
+tuning to the test.
+
+| Variant | What changed | F1 (cleaned names) |
+|---|---|---|
+| V0, the production prompt | (a repeat of the recorded run) | **0.551** |
+| V1 | drop "do not guess, list only what is clearly visible"; scan shelf by shelf | 0.506 |
+| V2 | add "read the text on packaging, in any language, to work out the food" | 0.495 |
+| V3 | V1 and V2 together | 0.482 |
+| V4 | V3 plus "list low-confidence guesses, marked low" | **invalid**: in 20 of 30 photos the model returned a bare JSON list where the parser expects an object (run twice, the second time with nothing else running) |
+
+All three valid variants were worse, so the prompt is not the lever. The conservative prompt was chosen in August against
+a different model (`mistral-medium-2505`) and a different output format; it is also the best of these on the model now in
+use, but that was never measured on all 30 photos until now. V4 is a finding of its own: the parser is brittle to the
+shape the small model chooses.
+
+### 4. Which models the key can reach
+
+- **Mistral** (`/v1/models`, probed 2027-01-02): of the vision-capable models only **`ministral-3b-2512`,
+  `ministral-8b-2512` and `ministral-14b-2512`** answer (2 requests and 40,000 tokens a minute each, counted per model).
+  Every medium, small, magistral and vibe model returns HTTP 429 with 0 requests a minute. The OCR models reject chat.
+  The October limits in section 1 of the 2026-10-16 update (188 requests a minute for the 8b) are out of date.
+- **Groq:** the model list has one multimodal model, `qwen/qwen3.8-27b` (it answered an image question; the two
+  `gpt-oss` models reject image input). Its limits are in section 5.
+
+### 5. The comparison
+
+All three on the same 30 photos, the production prompt, one run each, F1 on the model's own names:
+
+| Model | F1 | Precision | Recall (adjusted) |
+|---|---|---|---|
+| ministral-8b-2512 | 0.548 | 0.651 | 0.474 |
+| ministral-14b-2512 | 0.535 | 0.669 | 0.449 |
+| qwen/qwen3.8-27b (Groq) | **0.642** | 0.748 | 0.565 |
+
+- **Qwen over the 8b:** +0.094, paired 95% bootstrap interval +0.045 to +0.144; better on 22 photos, worse on 7, tied on 1.
+  Photos 1 to 9 were run twice (0.584 and 0.588, five of nine lists identical). On those nine the 8b scores 0.616, so
+  the whole advantage is on photos 10 to 30 (0.528 to 0.666 and 0.510 to 0.667 on photos 10 to 19 and 20 to 30).
+  It is one full run plus a partial repeat: a second full run was stopped by the daily cap.
+- **The 14b against the 8b:** -0.012, better on 13 photos and worse on 15: a tie. All 30 responses parsed.
+- **Limits:** Mistral is **a rate**, 2 requests and 40,000 tokens a minute per model. Groq's `qwen/qwen3.8-27b` is
+  100 requests a day and 8,000 tokens a minute, and **200,000 tokens a day**, a hard stop that appears only in the error
+  body ("tokens per day (TPD): Limit 200000, Used 198352, Requested 2811"). A photo call is about 3,100 tokens, so the
+  day allows **about 63 photos**, then the bucket refills at 2.3 tokens a second, one photo per 22 minutes.
+- **Call time:** Qwen about 2 s; the 8b median 5.8 s (5.0, 5.8, 15.8); the 14b median 7.5 s (90th percentile 8.9 s, 30 calls).
+
+### 6. The decision, and why availability over 0.094 of F1
+
+**Vision is `ministral-14b-2512`.** It ties the 8b on recognition, and it has its **own rate-limit bucket**, so the photo
+call no longer spends one of the 8b's two requests a minute. Measured end to end (photo plus typed request, idle
+buckets, fresh process, three trials each, interleaved): **before 62.2, 62.4 and 63.3 s** (the third model call waited
+about 54 s); **after 8.9, 12.9 and 8.1 s**, with no limiter wait. Two photo recommendations started together: both vision
+calls and both extractions were granted at once; only the two reasoning calls waited (54 s), on the 8b's own bucket, so
+per-model bucketing holds under load, and a second concurrent user still waits (about 1.0 recommendations a minute
+sustained, up from about 0.67).
+
+Qwen was not chosen. It scores 0.094 higher and stops dead at about 63 photos a day, with no recovery until the bucket
+refills; it would also need a new provider class, a daily budget that survives a restart, a fallback for the day it runs
+out, and a privacy notice that no longer says photos go only to Mistral. **A feature that dies for the day is worse than
+one that makes you wait.** The lower score was chosen on purpose and the reasoning is above.
+
+**Dimension 1 stays known-failing at about 0.54** (0.535 to 0.551 across the runs above). The 0.60 threshold is
+unchanged and the regression gate does not go red for it. The baseline's vision model id now differs, which the gate
+reports as a provenance difference; the baseline is re-recorded, with everything else, only after its numbers are read.

@@ -63,7 +63,7 @@ flowchart TB
     end
     subgraph Ext["External providers"]
         direction LR
-        MIS["Mistral ministral-8b-2512<br/>vision, extraction, reasoning"]
+        MIS["Mistral ministral-14b-2512 (vision)<br/>ministral-8b-2512 (extraction, reasoning)"]
         GRQ["Groq whisper-large-v3-turbo<br/>voice"]
         OWM["OpenWeatherMap<br/>weather, optional"]
     end
@@ -115,7 +115,9 @@ Five dimensions, 152 cases (counted 2026-12-29: 30 + 55 + 32 + 15 + 20; Dimensio
 
 Backend 3,304 tests, frontend 624.
 
-**Why Dimension 1 fails.** The 0.60 threshold was set against `mistral-medium-2505` (mean F1 0.64). Mistral retired that model and the medium tier is unavailable on this account's free plan. The best reachable replacement, `ministral-8b-2512`, scores about 0.49 to 0.55 depending on the scorer, and a prompt comparison showed the gap is the model tier, not the wording. Caveats, including that Dimension 2 was re-baselined after its first run (20/30), are in [docs/EVALUATION.md](mealsight/docs/EVALUATION.md).
+The table is the last recorded scorecard (2026-12-26). Between 2026-12-29 and 2026-12-31 the match key, the protein definition, the staples rule, the modifier rules and three of the evaluation's own scorers changed (see below and [docs/EVALUATION.md](mealsight/docs/EVALUATION.md) section 3c), so a re-run was in progress when this was written; the baseline is re-recorded only after its numbers have been read.
+
+**Why Dimension 1 fails.** The 0.60 threshold was set against `mistral-medium-2505` (mean F1 0.64). Mistral retired that model and the medium tier is unavailable on this account's free plan. The reachable replacements, `ministral-8b-2512` and (since 2027-01-02) `ministral-14b-2512`, score about 0.49 to 0.55 depending on the scorer and tie each other; three prompt variants all scored lower, so the gap is the model tier, not the wording. Qwen on Groq scored 0.094 higher but stops at about 63 photos a day, so it was not chosen (the comparison is in [docs/SCOPE_AND_TRADEOFFS.md](mealsight/docs/SCOPE_AND_TRADEOFFS.md) and [docs/VISION_FINDINGS.md](mealsight/docs/VISION_FINDINGS.md)). Caveats, including that Dimension 2 was re-baselined after its first run (20/30), are in [docs/EVALUATION.md](mealsight/docs/EVALUATION.md).
 
 **What these numbers describe.** One scorecard, `run_1798341095` (2026-12-26, commit `c18b625`, clean tree, clock pinned, no unmeasured cases). The baseline's scores and all its provenance hashes were recorded together from it, never the hashes alone. It supersedes the measurements of 2026-12-11 and 2026-12-12, and three things the suite got wrong about itself were fixed in the same pass, each of which changes what a 1.000 means:
 

@@ -4,7 +4,7 @@ Base: PROMPT_CONSERVATIVE ("B-conservative") from scripts/
 diagnose_vision.py, the winning prompt from scripts/benchmark_vision.py's
 multi-sample benchmark (originally mistral-medium-2505 + B-conservative,
 mean F1 0.64 at native resolution; that model was since retired and
-VISION_MODEL is now ministral-8b-2512, B-conservative mean F1 0.55 — see
+VISION_MODEL is now ministral-14b-2512 (ties the 8b), F1 about 0.54 — see
 docs/vision_benchmark_report.md and docs/VISION_FINDINGS.md). The
 prompt is benchmark-determined and is not substituted here; this module
 only extends that prompt's requested output.

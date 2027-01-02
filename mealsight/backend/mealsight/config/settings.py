@@ -51,8 +51,14 @@ class RateLimitSpec(BaseModel):
 # MEASURED 2026-12-30: two tiny requests a second apart, then the x-ratelimit-remaining-req-minute header.
 # The 2 a minute is a WINDOW, not a spacing: both were accepted at once and the header counted 2 -> 1 -> 0.
 # The counter is per MODEL (ministral-3b-2512 and ministral-8b-2512 count separately). Hence window_requests.
+#
+# ministral-14b-2512 (added 2027-01-02, the vision model): live headers x-ratelimit-limit-req-minute: 2 and
+# x-ratelimit-limit-tokens-minute: 40000, the same numbers as the 8b but a SEPARATE counter, so a photo call
+# on the 14b does not spend one of the 8b's two slots. That separation is the reason it is the vision model
+# (docs/SCOPE_AND_TRADEOFFS.md, "Which vision model"); the measurement is in docs/VISION_FINDINGS.md.
 MODEL_RATE_LIMITS: dict[str, RateLimitSpec] = {
     "ministral-8b-2512": RateLimitSpec(rps=2 / 60, tpm=40_000, window_requests=2),
+    "ministral-14b-2512": RateLimitSpec(rps=2 / 60, tpm=40_000, window_requests=2),
     "whisper-large-v3-turbo": RateLimitSpec(rps=20 / 60, tpm=0),
 }
 
@@ -111,9 +117,15 @@ class Settings(BaseSettings):
     # after its JSON; providers.mistral.strip_code_fences handles it (it did
     # not before 2026-10-16, which silently emptied every vision result).
     # Full history in docs/VISION_FINDINGS.md.
-    VISION_MODEL: str = "ministral-8b-2512"
+    # CHANGED 2027-01-02 to ministral-14b-2512, for availability and latency, NOT for recognition: on the 30
+    # test photos the 14b scores F1 0.540 against the 8b's 0.551 (inside run-to-run noise), so it ties. Its
+    # value is that it has its own 2-a-minute rate-limit bucket, so the photo call stops competing with
+    # extraction and reasoning for the 8b's two slots. Qwen on Groq scored 0.094 higher but has a hard daily
+    # cap of about 63 photos and was not chosen. Full comparison: docs/VISION_FINDINGS.md and
+    # docs/SCOPE_AND_TRADEOFFS.md.
+    VISION_MODEL: str = "ministral-14b-2512"
     EXTRACTION_MODEL: str = "ministral-8b-2512"  # limits: see MODEL_RATE_LIMITS
-    # Same model as VISION_MODEL, so both roles share one rate-limit bucket
+    # Same model as EXTRACTION_MODEL, so those two roles share one rate-limit bucket (vision has its own)
     # (see MODEL_RATE_LIMITS). 2026-10-16: end-to-end runs validated
     # against RecipeDecision with no repair retry or fallback; the reasoning
     # text was separately checked for faithfulness (docs/VISION_FINDINGS.md).

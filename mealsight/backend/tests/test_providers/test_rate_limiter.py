@@ -199,3 +199,20 @@ async def test_a_model_with_no_measured_burst_is_still_spaced_one_interval_apart
         await limiter.acquire(FAST_MODEL, 1)
 
     assert clock.now - start == pytest.approx(2 / FAST_RPS)  # the old token bucket, untouched
+
+
+async def test_a_photo_call_on_the_vision_model_does_not_wait_for_the_reasoning_models_window() -> None:
+    """Per-model bucketing under concurrency, not only in a header: with the 8b's two slots a minute spent
+    (extraction and reasoning), a vision call on ministral-14b-2512 is granted at once, while a third 8b call
+    would have to wait most of a minute. This is what turns a photo recommendation from three calls in one
+    bucket into two and one."""
+    limiter = RateLimiter()
+    eight, fourteen = "ministral-8b-2512", "ministral-14b-2512"
+    await limiter.acquire(eight, estimated_tokens=1000)
+    await limiter.acquire(eight, estimated_tokens=1000)
+    window = limiter._window_for(eight)
+    assert window is not None and window.time_until_available() > 30  # a third 8b call would wait
+
+    started = time.monotonic()
+    await asyncio.wait_for(limiter.acquire(fourteen, estimated_tokens=4000), timeout=1.0)
+    assert time.monotonic() - started < 0.5

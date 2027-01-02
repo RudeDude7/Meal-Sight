@@ -26,6 +26,7 @@ import { SizesNeeded } from '@/components/pantry/SizesNeeded'
 import { WhatCanIMake } from '@/components/pantry/WhatCanIMake'
 import { isExpired } from '@/lib/expiry'
 import { planImpactOf } from '@/lib/planImpact'
+import { foldForSearch } from '@/lib/foldAccents'
 import { usePlanImpact } from '@/lib/usePlanImpact'
 import { isStale } from '@/lib/pantryStatus'
 import {
@@ -338,10 +339,12 @@ export function Pantry() {
   const sortedItems = allSorted.filter((item) => !isExpired(item))
   const EXPIRED_PREVIEW = 5
   // The search box narrows both lists as you type, on the name as shown, the stored name and the category.
-  const needle = query.trim().toLowerCase()
+  // Accents are folded on both sides (as the match key folds them), so "jalapeno" finds "jalapeño": most keyboards
+  // cannot type the accent.
+  const needle = foldForSearch(query.trim())
   const matches = (item: PantryItem): boolean =>
     needle === '' ||
-    [itemLabel(item), item.name, item.category].some((text) => text.toLowerCase().includes(needle))
+    [itemLabel(item), item.name, item.category].some((text) => foldForSearch(text).includes(needle))
   const shownItems = sortedItems.filter(matches)
   const shownExpired = expiredItems.filter(matches)
   const visibleExpired = showAllExpired ? shownExpired : shownExpired.slice(0, EXPIRED_PREVIEW)

@@ -396,6 +396,29 @@ describe('searching the pantry', () => {
     expect(search(page).value).toBe('')
   })
 
+  it('folds accents both ways: "jalapeno" finds "jalapeño", "creme fraiche" finds "Crème fraîche"', async () => {
+    // Found 2027-01-02: the match key folds accents but the search box did not, and most keyboards cannot type them.
+    getPantry.mockResolvedValue({
+      items: [
+        row(1, 'jalapeño', { category: 'vegetable' }),
+        row(2, 'creme fraiche', { category: 'dairy', display_name: 'Crème fraîche' }),
+        row(3, 'jalapeno relish', { category: 'condiment' }),
+        row(4, 'kiwi', { category: 'fruit' }),
+      ],
+      count: 4,
+    })
+    const page = await mount()
+
+    await type(page, 'jalapeno')
+    expect(shown(page).sort()).toEqual(['jalapeno relish', 'jalapeño'].sort())
+    await type(page, 'creme fraiche')
+    expect(shown(page)).toEqual(['Crème fraîche'])
+    await type(page, 'crème') // the accent typed against a name stored without one
+    expect(shown(page)).toEqual(['Crème fraîche'])
+    await type(page, 'jalapeño') // the accent typed against a name stored without one
+    expect(shown(page).sort()).toEqual(['jalapeno relish', 'jalapeño'].sort())
+  })
+
   it('says so when nothing matches, and never leaves a hidden selection behind', async () => {
     const page = await mount()
     await click(page.querySelector('input[aria-label="Select egg"]') as HTMLElement)

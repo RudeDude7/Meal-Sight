@@ -3,6 +3,7 @@ import { useEffect, useMemo, useState } from 'react'
 import { Button } from '@/components/primitives/Button'
 import { Stamp } from '@/components/primitives/Stamp'
 import { Well } from '@/components/primitives/Well'
+import { foldForSearch } from '@/lib/foldAccents'
 import type { PlanOption, PlanOptionsResponse } from '@/types/mealPlan'
 
 interface SwapPickerProps {
@@ -19,7 +20,7 @@ interface SwapPickerProps {
 
 const matches = (option: PlanOption, needle: string): boolean =>
   [option.name, option.cuisine ?? '', option.protein_type ?? ''].some((text) =>
-    text.toLowerCase().includes(needle),
+    foldForSearch(text).includes(needle),
   )
 
 function OptionRow({
@@ -79,7 +80,7 @@ export function SwapPicker({ dayLabel, load, onPick, onClose, busy }: SwapPicker
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
 
-  const needle = filter.trim().toLowerCase()
+  const needle = foldForSearch(filter.trim())
   const shown = useMemo(
     () => (data ? data.options.filter((o) => !needle || matches(o, needle)) : []),
     [data, needle],

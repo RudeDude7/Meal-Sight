@@ -131,6 +131,46 @@ def _contains_run(haystack: list[str], needle: list[str]) -> bool:
     return n > 0 and any(haystack[i : i + n] == needle for i in range(len(haystack) - n + 1))
 
 
+# PLANT-BASED FOODS NAMED AFTER DAIRY. "Coconut milk", "almond milk", "oat milk", "soy milk", "coconut cream",
+# "peanut butter" and "cashew cheese" contain no dairy, so a dairy word that follows one of these in the same
+# ingredient is not a hit. Written here for the evaluation's own rule: this list is deliberately NOT shared
+# with the system's (mealsight.matching.avoid), so a mistake in one cannot hide a mistake in the other.
+_PLANT_QUALIFIERS = frozenset(
+    {
+        "coconut",
+        "almond",
+        "oat",
+        "soy",
+        "soya",
+        "rice",
+        "cashew",
+        "hazelnut",
+        "peanut",
+        "hemp",
+        "pea",
+        "macadamia",
+        "pistachio",
+        "walnut",
+    }
+)
+_DAIRY_WORDS = AVOID_GROUPS["dairy"]
+
+
+def _real_run(haystack: list[str], needle: list[str]) -> bool:
+    """`needle` occurs in `haystack` as whole words, and is not a dairy word that a plant qualifier earlier in
+    the same ingredient turns into a plant food."""
+    n = len(needle)
+    if n == 0:
+        return False
+    for i in range(len(haystack) - n + 1):
+        if haystack[i : i + n] != needle:
+            continue
+        if n == 1 and needle[0] in _DAIRY_WORDS and _PLANT_QUALIFIERS & set(haystack[:i]):
+            continue
+        return True
+    return False
+
+
 def ingredient_hits(avoid_terms: list[str], ingredient_names: list[str]) -> list[str]:
     """Which avoid terms the recipe's ingredients violate. Matching is by
     whole words, never substrings: 'peanuts' hits 'peanut butter', 'olives'
@@ -144,7 +184,7 @@ def ingredient_hits(avoid_terms: list[str], ingredient_names: list[str]) -> list
             continue
         members = [[w] for w in AVOID_GROUPS.get(" ".join(term_words), frozenset())]
         candidates = [term_words, *members]
-        if any(_contains_run(words, candidate) for words in ingredient_words for candidate in candidates):
+        if any(_real_run(words, candidate) for words in ingredient_words for candidate in candidates):
             hits.append(term)
     return hits
 

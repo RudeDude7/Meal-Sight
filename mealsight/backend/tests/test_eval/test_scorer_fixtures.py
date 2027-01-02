@@ -464,3 +464,25 @@ def test_d2_scorer_does_not_import_the_production_dietary_lexicon() -> None:
         if isinstance(n, ast.ImportFrom) and n.module and n.module.startswith("mealsight.matching")
     }
     assert imported <= {"mealsight.matching.cuisine"}, f"dimension2 imports {sorted(imported)}"
+
+
+def test_d2_plant_milks_are_not_dairy() -> None:
+    """Latent false positive since 80dc2b1: the evaluation's dairy rule counted "coconut milk" as dairy, so a
+    chicken dish in coconut milk was scored as breaking kosher (meat with dairy). It only fired once the
+    ranking changed to recommend such a dish (d2_55, 2027-01-01). Plant foods named after dairy are not dairy;
+    real dairy still is."""
+    from eval.dimension2 import ingredient_hits, restriction_violations
+
+    for plant in ("coconut milk", "almond milk", "oat milk", "soy milk", "coconut cream", "peanut butter"):
+        assert ingredient_hits(["dairy"], [plant]) == [], plant
+    assert restriction_violations("kosher", ["chicken", "coconut milk", "thyme"]) == []
+    assert restriction_violations("dairy_free", ["rice", "oat milk"]) == []
+    assert restriction_violations("vegan", ["tofu", "almond milk"]) == []
+    # the fix is narrow: real dairy still hits, and a plant word elsewhere does not excuse it
+    assert ingredient_hits(["dairy"], ["whole milk"]) == ["dairy"]
+    assert ingredient_hits(["dairy"], ["butter"]) == ["dairy"]
+    assert ingredient_hits(["dairy"], ["milk", "coconut milk"]) == ["dairy"]
+    assert ingredient_hits(["dairy"], ["coconut oil", "cheese"]) == ["dairy"]
+    assert restriction_violations("kosher", ["chicken", "milk"]) == ["meat together with dairy"]
+    # and a plant qualifier does not excuse the plant itself when that is what was avoided
+    assert ingredient_hits(["peanut"], ["peanut butter"]) == ["peanut"]

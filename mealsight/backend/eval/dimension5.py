@@ -13,7 +13,7 @@ from eval.cases5 import PERSONALIZATION_CASES, Aspect, PersonalizationCase
 from eval.circuit import MAX_UNMEASURED, breaker, failures_so_far, lost_a_call, measured_score
 from eval.clock import SNACK_MEAL_TYPES
 from eval.dimension2 import ingredient_hits, restriction_violations
-from eval.isolation import IsolatedWorld, PantrySeed, file_fingerprints
+from eval.isolation import IsolatedWorld, PantrySeed, file_fingerprints, scratch_databases_in_use
 from eval.models import DimensionResult, ScenarioCaseResult
 from eval.ownrules import has_protein
 from mealsight.agent.mcp_client import MCPClientManager
@@ -404,6 +404,7 @@ async def run_dimension5(case_limit: int | None = None) -> DimensionResult:
             },
             "real_data_untouched": untouched,
             "real_db_fingerprints": after,
+            "scratch_databases_in_use": scratch_databases_in_use(),
         },
         case_count=len(all_results),
         api_calls=len(all_results),

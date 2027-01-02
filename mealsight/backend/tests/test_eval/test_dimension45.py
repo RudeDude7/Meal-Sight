@@ -240,8 +240,7 @@ def test_fingerprint_ignores_wal_checkpoints_but_sees_a_real_row_change(
     conn.execute("INSERT INTO t VALUES (1, 'x')")
     conn.commit()
     conn.close()
-    for name in ("pantry_db_path", "user_intelligence_db_path", "recipes_db_path"):
-        monkeypatch.setattr(isolation.settings, name, db)
+    monkeypatch.setattr(isolation, "REAL_DATABASES", {"pantry": db, "user_intelligence": db, "recipes": db})
     before = isolation.file_fingerprints()
     # merely opening and closing in WAL mode (what any other process does) must not look like a change
     other = sqlite3.connect(db)
@@ -253,6 +252,54 @@ def test_fingerprint_ignores_wal_checkpoints_but_sees_a_real_row_change(
     conn.commit()
     conn.close()
     assert isolation.file_fingerprints() != before
+
+
+def test_fingerprints_hash_the_real_files_even_when_the_environment_points_elsewhere(
+    tmp_path: object, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The check that "the real data was untouched" used to hash whatever `settings` pointed at. A run is
+    meant to set PANTRY_DB_PATH and the others to scratch copies, so it hashed the scratch copies and could
+    not fail. The real files are now named explicitly: a change to the scratch copy must not register, a
+    change to the real file must, and the scorecard says which databases were scratch."""
+    import sqlite3
+    from pathlib import Path
+
+    from eval import isolation
+
+    def make(name: str) -> Path:
+        path = Path(str(tmp_path)) / name
+        conn = sqlite3.connect(path)
+        conn.execute("CREATE TABLE t (a INTEGER, b TEXT)")
+        conn.execute("INSERT INTO t VALUES (1, 'x')")
+        conn.commit()
+        conn.close()
+        return path
+
+    real, scratch = make("real.db"), make("scratch.db")
+    monkeypatch.setattr(
+        isolation, "REAL_DATABASES", {"pantry": real, "user_intelligence": real, "recipes": real}
+    )
+    for name in ("pantry_db_path", "user_intelligence_db_path", "recipes_db_path"):
+        monkeypatch.setattr(isolation.settings, name, scratch)  # what the environment overrides do
+
+    assert isolation.scratch_databases_in_use() == ["pantry", "recipes", "user_intelligence"]
+    before = isolation.file_fingerprints()
+
+    conn = sqlite3.connect(scratch)  # the run writes to its own copy: not the real data
+    conn.execute("UPDATE t SET b = 'changed'")
+    conn.commit()
+    conn.close()
+    assert isolation.file_fingerprints() == before
+
+    conn = sqlite3.connect(real)  # the run reaches the real file: that must be seen
+    conn.execute("UPDATE t SET b = 'changed'")
+    conn.commit()
+    conn.close()
+    assert isolation.file_fingerprints() != before
+
+    for name in ("pantry_db_path", "user_intelligence_db_path", "recipes_db_path"):
+        monkeypatch.setattr(isolation.settings, name, real)
+    assert isolation.scratch_databases_in_use() == []  # pointing at the real files is not a scratch run
 
 
 def test_freshness_credit_follows_the_intent() -> None:

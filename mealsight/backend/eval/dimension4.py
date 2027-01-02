@@ -16,7 +16,7 @@ from eval.analysis import EXPIRING_SOON_DAYS, Candidate, analyse, composite, loa
 from eval.cases4 import FRESHNESS_CASES, FreshnessCase
 from eval.circuit import MAX_UNMEASURED, breaker, failures_so_far, lost_a_call, measured_score
 from eval.clock import PINNED_NOW, SNACK_MEAL_TYPES
-from eval.isolation import IsolatedWorld, file_fingerprints
+from eval.isolation import IsolatedWorld, file_fingerprints, scratch_databases_in_use
 from eval.models import DimensionResult, ScenarioCaseResult
 from mealsight.agent.mcp_client import MCPClientManager
 from mealsight.agent.runner import run_recommendation
@@ -323,6 +323,7 @@ async def _run_dimension4(*, with_model: bool, case_limit: int | None) -> Dimens
             "freshness_flag_wrong": sorted({r.case_id for r in results if "FLAG DISAGREES" in r.explanation}),
             "real_data_untouched": real_data_untouched,
             "real_db_fingerprints": after,
+            "scratch_databases_in_use": scratch_databases_in_use(),
         },
         case_count=len(all_results),
         api_calls=n if with_model else 0,

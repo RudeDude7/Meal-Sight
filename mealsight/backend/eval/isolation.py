@@ -28,7 +28,7 @@ from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
-from mealsight.config.settings import settings
+from mealsight.config.settings import DEFAULT_DATA_DIR, settings
 from mealsight.db.connection import SCHEMA_DIR, Database
 from mealsight.db.init import init_database
 from mealsight.pantry.amounts import settle_amounts
@@ -72,8 +72,35 @@ class ProfileSeed:
     meals: tuple[MealSeed, ...] = ()
 
 
+# The databases a run must never modify: the files the application ships with and a person actually uses.
+# These are NOT read from `settings`. PANTRY_DB_PATH, RECIPES_DB_PATH and USER_INTELLIGENCE_DB_PATH
+# override the settings paths, and a run is meant to set them (the evaluation is run against scratch
+# copies), so hashing `settings` there hashed the scratch copies, and "the real data was untouched"
+# was true by construction.
+REAL_DATABASES: dict[str, Path] = {
+    "pantry": DEFAULT_DATA_DIR / "pantry.db",
+    "user_intelligence": DEFAULT_DATA_DIR / "user_intelligence.db",
+    "recipes": DEFAULT_DATA_DIR / "recipes.db",
+}
+
+
+def scratch_databases_in_use() -> list[str]:
+    """The databases this process is pointed away from the real files (by an environment override). Empty
+    when the run uses the real files directly. Recorded beside the fingerprints so a scorecard says which
+    kind of run it was."""
+    in_use = {
+        "pantry": settings.pantry_db_path,
+        "user_intelligence": settings.user_intelligence_db_path,
+        "recipes": settings.recipes_db_path,
+    }
+    return sorted(
+        label for label, path in in_use.items() if Path(path).resolve() != REAL_DATABASES[label].resolve()
+    )
+
+
 def file_fingerprints() -> dict[str, str]:
-    """Content hashes of the REAL databases, to prove a run never modified them.
+    """Content hashes of the REAL databases (REAL_DATABASES, whatever the environment overrides say), to
+    prove a run never modified them.
 
     The hash is of every table's rows (read-only), not of the file's bytes: opening and closing a SQLite
     database in WAL mode checkpoints the file and changes its bytes without changing a single row, so a
@@ -82,11 +109,7 @@ def file_fingerprints() -> dict[str, str]:
     import sqlite3
 
     out: dict[str, str] = {}
-    for label, path in (
-        ("pantry", settings.pantry_db_path),
-        ("user_intelligence", settings.user_intelligence_db_path),
-        ("recipes", settings.recipes_db_path),
-    ):
+    for label, path in REAL_DATABASES.items():
         if not Path(path).exists():
             out[label] = "absent"
             continue

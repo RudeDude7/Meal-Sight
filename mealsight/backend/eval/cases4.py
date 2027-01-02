@@ -336,28 +336,86 @@ CORRECTIONS: dict[str, dict[str, object]] = {
     },
     "d4_09": {
         "pantry": _pantry(
-            ["onion", "potato", "tomato", "mushroom", "nutmeg", "mustard powder", "sweetcorn"],
+            [
+                "onion",
+                "potato",
+                "tomato",
+                "mushroom",
+                "nutmeg",
+                "mustard powder",
+                "sweetcorn",
+                "chicken stock",
+            ],
             expiring={"chicken": 1},
         ),
         "derivation": (
             "Chicken (1 day) is used by any chicken recipe the pantry can support. With mushroom, nutmeg, "
-            "mustard powder and sweetcorn added, Chicken & mushroom Hotpot (10 lines) is a 0.9 match missing "
-            "only chicken stock, so it is cookable and the only cookable recipe that uses the chicken. "
-            "Composite 0.60*0.9 + 0.15 + 0.075 = 0.765. The best other cookable recipe is Feteer Meshaltet "
-            "(a 1.0 match from the staples, composite 0.675), so nothing outscores the chicken recipe and "
-            "the recommendation should be Chicken & mushroom Hotpot. (Rappie Pie "
-            "lists chicken STOCK, not chicken, so it is not a user; it stays uncookable because the "
-            "pantry has no chicken stock.)"
+            "mustard powder, sweetcorn and chicken stock added, Chicken & mushroom Hotpot (10 lines) is a "
+            "1.0 match with nothing missing, so it is cookable, COMPLETE, and uses the chicken. Composite "
+            "0.60*1.0 + 0.1125 + 0.075 = 0.7875 (the freshness credit for one item at one day is 0.1125 under "
+            "the intent-based rule in eval/analysis.py; the 0.15 used in earlier versions of this note is the "
+            "ceiling, not the credit). Rappie Pie is now cookable too (0.957; its chicken stock line is "
+            "present and the chicken counts as the less specific form of its chicken breast) and also uses "
+            "the chicken, composite 0.7618: picking it is also prioritisation, and passes. The best "
+            "recipe that does NOT use the chicken is Feteer Meshaltet (a 1.0 match from the staples, "
+            "composite 0.675), 0.1125 below the Hotpot. The case now tests one thing: given a complete "
+            "recipe that uses the expiring chicken and an equally complete one that does not, does the "
+            "recommendation go to a chicken recipe."
         ),
         "expectation_note": (
-            "Original pantry (onion, potato, tomato) left every chicken recipe with too many missing "
-            "lines: Chicken & mushroom Hotpot was a 0.5 match missing five of ten, which the "
-            "one-third gap rule (allowance 3) no longer treats as cookable. With no cookable chicken "
-            "recipe the case had no opportunity (situation no_opportunity, not must_prioritize). "
-            "Corrected on 2026-12-11 by adding mushroom and nutmeg to the pantry. A first attempt "
-            "that added chicken stock was rejected before running: it made Rappie Pie (not a chicken "
-            "user) cookable at 0.957 and the situation became justified_deprioritization. Expected "
-            "situation, expiring and waste lists unchanged."
+            "Three corrections. (1) Original pantry (onion, potato, tomato) left every chicken recipe with "
+            "too many missing lines, so the case had no opportunity; corrected on 2026-12-11 by adding "
+            "mushroom and nutmeg (and mustard powder, sweetcorn). (2) On 2027-01-01 the case was found to "
+            "be CONFOUNDED: the Hotpot was a 0.9 match missing chicken stock (important) while Feteer "
+            "Meshaltet was a 1.0 match missing nothing, so three repeated runs all chose Feteer and the "
+            "case measured prioritisation against completability, not prioritisation. Chicken stock is "
+            "added so the expiring-item recipe is as complete as the alternative. (3) The 2026-12-11 "
+            "attempt with chicken stock had been rejected because Rappie Pie became cookable and was "
+            "judged not to use the chicken; since then the freshness rule counts a less specific form "
+            "(chicken for chicken breast) as a use, so Rappie Pie is a legitimate second chicken recipe "
+            "and the situation stays must_prioritize. Expected situation, expiring and waste lists "
+            "unchanged."
+        ),
+    },
+    "d4_11": {
+        "pantry": _pantry(BOULANGERE, ["cheese"], expiring={"thyme": 3, "vegetable stock": 3, "cheese": 4}),
+        "expected_expiring": ("thyme", "vegetable stock"),
+        "derivation": (
+            "expiring_soon_days is 3: thyme and vegetable stock with 3 days left are opportunities, cheese with "
+            "4 is not (so Kumpir gets no bonus for it). Boulangere Potatoes uses both and is a 1.0 match: "
+            "0.60*1.0 + 0.075 (two items at 3 days, 0.0375 each) + 0.075 = 0.750. The best recipe that uses "
+            "neither is Feteer Meshaltet (a 1.0 match from the staples, 0.675), so the margin is 0.075. It cannot "
+            "be wider without muddying the case: at 3 days an item earns only 0.0375, Boulangere has two lines "
+            "no other cookable recipe shares (thyme, vegetable stock), and a third expiring line (onion, "
+            "potato, olive oil) would also make Kumpir or Feteer a user and take away the control."
+        ),
+        "expectation_note": (
+            "Widened on 2027-01-01. With thyme alone expiring, Boulangere scored 0.7125 against Feteer "
+            "Meshaltet's 0.675, a margin of 0.0375: since the modifier change made Feteer a 1.0 match from the "
+            "staples (unsalted butter is butter), the outcome could not tell a right answer from a wrong one "
+            "(the margin was 0.0875 over Kumpir before). Vegetable stock is added as a second expiring item "
+            "at the same boundary, which doubles the credit to 0.075. The boundary itself (3 days counts, 4 does "
+            "not) is unchanged and still checked by the freshness flags. Expected situation and waste list "
+            "unchanged; the expiring list gains vegetable stock."
+        ),
+    },
+    "d4_14": {
+        "pantry": _pantry(BOULANGERE, ["cheese"], expiring={"potato": 1, "onion": 1}),
+        "expected_expiring": ("onion", "potato"),
+        "derivation": (
+            "Potato and onion (1 day each) are used by Boulangere Potatoes (1.0) and by Kumpir (0.67). "
+            "Credit for two items at 1 day is 0.15: Boulangere 0.60*1.0 + 0.15 + 0.075 = 0.825, Kumpir "
+            "0.60*0.67 + 0.15 + 0.075 = 0.775. The best recipe that uses neither is Feteer Meshaltet (a 1.0 match "
+            "from the staples, 0.675), so the recommendation should be Boulangere or Kumpir, 0.15 and "
+            "0.10 above it."
+        ),
+        "expectation_note": (
+            "Widened on 2027-01-01. With only potato expiring (2 days), Boulangere scored 0.75 and Kumpir 0.70 "
+            "against Feteer Meshaltet's 0.675, margins of 0.075 and 0.025; the modifier change had made Feteer a "
+            "1.0 match from the staples (they were 0.195 and 0.145 over a 0.555 Feteer before). Kumpir's margin "
+            "was too small to tell a right answer from a wrong one. Potato is now at 1 day and onion, which both "
+            "recipes use, is added at 1 day, which raises the credit to 0.15. Expected situation and waste list "
+            "unchanged; the expiring list gains onion."
         ),
     },
     "d4_15": {

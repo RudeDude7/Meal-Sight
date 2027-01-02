@@ -8,9 +8,7 @@ __pycache__/
 node_modules/
 .venv/
 .DS_Store
-eval/results/*.json
-!eval/results/.gitkeep
-# Crash checkpoints are working state, not records (scorecards stay tracked; see backend/eval/README.md)
+# Scorecards (backend/eval/results/run_*.json) are records and are tracked. Crash checkpoints are working state.
 backend/eval/results/checkpoint_*.json
 dist/
 build/

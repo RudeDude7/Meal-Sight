@@ -7,7 +7,10 @@ Every run writes one JSON scorecard to `eval/results/` and records model ids, pr
 pantry fixture hash.
 
 Before a run, reset the pantry so every run starts from identical conditions:
-`PYTHONPATH=. .venv/bin/python ../scripts/reset_demo_pantry.py` (no API calls; backs up first).
+`PYTHONPATH=. .venv/bin/python ../scripts/reset_demo_pantry.py --eval-clock` (no API calls; backs up first). `--eval-clock`
+stamps the rows at the evaluation's pinned date (`eval/clock.py`), and freshness is counted from that date, so the days each
+item has left do not depend on how long after the reset the run starts. `python -m eval dimension2` refuses a pantry stamped on any
+other date (exit 2, nothing scored).
 
 ## Dimensions implemented
 

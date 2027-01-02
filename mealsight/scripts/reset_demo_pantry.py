@@ -26,12 +26,18 @@ measured on. With --session it is loaded the way a TEST SESSION wants it (script
 passes this): the 45 rows a recipe can draw from carry container sizes, and apply_session_extras adds
 varied freshness, an unknown quantity and a row built from two container sizes. Nothing else is touched.
 
+A pantry prepared for the EVALUATION must be reset with --eval-clock: the evaluation counts freshness from the
+date it pins (eval/clock.py), not from the real date, and stamps the rows there. Without the flag the rows are
+stamped now and `python -m eval dimension2` refuses to start rather than score a pantry whose days left depend
+on when the run began.
+
 Only the pantry table is touched; grocery_lists, consumption_log, waste_log
 and user_intelligence.db are left as they are.
 
 Run from the backend directory:
     PYTHONPATH=. .venv/bin/python ../scripts/reset_demo_pantry.py             # the evaluation state
     PYTHONPATH=. .venv/bin/python ../scripts/reset_demo_pantry.py --session   # the test-session state
+    PYTHONPATH=. .venv/bin/python ../scripts/reset_demo_pantry.py --eval-clock  # the pinned eval clock
 """
 
 from __future__ import annotations
@@ -138,6 +144,21 @@ if __name__ == "__main__":
         help="the test-session state: container sizes on the rows that matter, varied freshness, an unknown "
         "quantity and mixed container sizes (the default is the evaluation state)",
     )
-    code = asyncio.run(_reset(parser.parse_args().session))
+    parser.add_argument(
+        "--eval-clock",
+        action="store_true",
+        help="stamp the rows at the evaluation's pinned moment (eval/clock.py) instead of now. The "
+        "evaluation counts freshness from that date, so a pantry prepared for it must be stamped this way; "
+        "the run refuses a pantry stamped on any other date. Never use it on a pantry a person is using.",
+    )
+    args = parser.parse_args()
+    if args.eval_clock:
+        import os
+
+        from eval.clock import PINNED_NOW
+        from mealsight.utils.pinned_clock import NOW_OVERRIDE_ENV
+
+        os.environ[NOW_OVERRIDE_ENV] = PINNED_NOW
+    code = asyncio.run(_reset(args.session))
     sys.stdout.flush()
     sys.exit(code)

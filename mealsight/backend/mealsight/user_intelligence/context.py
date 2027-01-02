@@ -19,12 +19,12 @@ on any failure, so there is nothing to catch here.
 
 from __future__ import annotations
 
-import os
 from datetime import datetime
 
 from mealsight.db import get_user_db
 from mealsight.db.connection import Database
 from mealsight.user_intelligence.models import ContextSignals, MealType
+from mealsight.utils.pinned_clock import pinned_now
 from mealsight.utils.weather import get_current_weather
 
 # Hour boundaries for meal_type, each [start, end) in 24-hour local
@@ -46,20 +46,9 @@ _ELABORATE_WEEKDAYS = frozenset({4, 5, 6})  # Friday, Saturday, Sunday
 _DAY_NAMES = ("Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday")
 
 
-# A fixed moment for the evaluation. The meal type decides which recipes are searched at all, so a run
-# that reads the real clock scores differently at 16:00 and at 18:00. Unset in normal use; the eval sets it
-# for the services it starts. ISO format, e.g. 2026-12-26T16:00:00.
-NOW_OVERRIDE_ENV = "MEALSIGHT_NOW"
-
-
 def _now() -> datetime:
-    pinned = os.environ.get(NOW_OVERRIDE_ENV)
-    if pinned:
-        try:
-            return datetime.fromisoformat(pinned)
-        except ValueError:
-            pass  # a malformed pin is ignored: the real clock is the safe fallback
-    return datetime.now()
+    """The pinned moment when the evaluation has set one (utils.pinned_clock), else the real time."""
+    return pinned_now() or datetime.now()
 
 
 def _meal_type_from_hour(hour: int) -> MealType:

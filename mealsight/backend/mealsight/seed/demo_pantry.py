@@ -38,6 +38,7 @@ from mealsight.pantry.models import PantryItemInput
 from mealsight.pantry.update import update_pantry
 from mealsight.seed.load_shelf_life import load_shelf_life
 from mealsight.utils.logging import get_logger
+from mealsight.utils.pinned_clock import pinned_now
 
 logger = get_logger("mealsight.seed.demo_pantry")
 
@@ -241,7 +242,8 @@ async def load_demo_pantry(
     with_amounts: bool = True,
     session: bool = False,
 ) -> int:
-    """Replaces the pantry table with the fixture, stamped now. Returns the number of rows added.
+    """Replaces the pantry table with the fixture, stamped now (or at the pinned moment when MEALSIGHT_NOW is
+    set). Returns the number of rows added.
 
     with_amounts also gives a few items a real container amount, from demo_pantry_amounts.json beside the
     fixture (nothing happens when that file is absent). The evaluation reset turns it off, so a scored run
@@ -263,6 +265,11 @@ async def load_demo_pantry(
     await pantry_db.execute("DELETE FROM sqlite_sequence WHERE name = 'pantry'")
     await pantry_db.execute("PRAGMA wal_checkpoint(TRUNCATE)")
     result = await update_pantry(list(merged.values()), pantry_db=pantry_db, synonym_map=synonyms)
+    if (pinned := pinned_now()) is not None:
+        # Under a pinned clock (the evaluation's) the rows are stamped at the pinned moment, not at the real
+        # time, so the days each item has left are the same whenever the run starts.
+        stamp = pinned.strftime("%Y-%m-%d %H:%M:%S")
+        await pantry_db.execute("UPDATE pantry SET added_date = ?, last_seen_date = ?", (stamp, stamp))
     if with_amounts or session:
         amounts = (fixture_path or settings.demo_pantry_fixture_path).with_name(AMOUNTS_NAME)
         await _apply_amounts(pantry_db, amounts, synonyms)

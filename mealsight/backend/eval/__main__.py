@@ -13,8 +13,9 @@ import argparse
 import asyncio
 import sys
 
-from eval.runner import DIMENSIONS, SELECTABLE, run_eval
+from eval.runner import DIMENSIONS, SELECTABLE, EvalSetupError, run_eval
 
+EXIT_SETUP = 2  # the run was not started: the setup is wrong (nothing was scored)
 EXIT_ABORTED = 3  # infrastructure failure: 0 passed, 1 suite FAIL, 3 the run was aborted and not scored
 
 
@@ -45,7 +46,11 @@ def main() -> None:
         raise SystemExit(f"unknown dimension(s): {', '.join(unknown)} (choose from {', '.join(SELECTABLE)})")
     args = parser_args
     dimensions = tuple(args.dimensions) if args.dimensions else DIMENSIONS
-    scorecard = asyncio.run(run_eval(dimensions=dimensions, case_limit=args.limit, sampled=args.sampled))
+    try:
+        scorecard = asyncio.run(run_eval(dimensions=dimensions, case_limit=args.limit, sampled=args.sampled))
+    except EvalSetupError as error:
+        print(f"NOT STARTED: {error}", file=sys.stderr)
+        raise SystemExit(EXIT_SETUP) from error
     if scorecard.aborted:
         print(f"ABORTED: {scorecard.abort_reason}", file=sys.stderr)
         raise SystemExit(EXIT_ABORTED)

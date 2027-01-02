@@ -24,6 +24,8 @@ from datetime import UTC, date, datetime, timedelta
 from typing import Literal
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
+from mealsight.utils.pinned_clock import pinned_now
+
 ExpirySource = Literal["estimated", "printed", "derived"]
 
 DURATION_UNITS: tuple[str, ...] = ("days", "weeks", "months", "years")
@@ -51,7 +53,11 @@ def resolve_timezone(name: str | None) -> ZoneInfo:
 
 
 def today_in(tz: ZoneInfo, now_utc: datetime | None = None) -> date:
-    """The calendar date it is right now in `tz`."""
+    """The calendar date it is right now in `tz`. Under a pinned clock (the evaluation, MEALSIGHT_NOW) it is
+    the pinned date, whatever the zone and whenever the run starts, so the days a pantry item has left do not
+    depend on how long after the pantry was stamped the run began."""
+    if now_utc is None and (pinned := pinned_now()) is not None:
+        return pinned.date()
     now = now_utc or datetime.now(UTC)
     if now.tzinfo is None:
         now = now.replace(tzinfo=UTC)

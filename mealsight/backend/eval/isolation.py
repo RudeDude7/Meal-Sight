@@ -32,6 +32,7 @@ from mealsight.config.settings import DEFAULT_DATA_DIR, settings
 from mealsight.db.connection import SCHEMA_DIR, Database
 from mealsight.db.init import init_database
 from mealsight.pantry.amounts import settle_amounts
+from mealsight.pantry.expiry import UTC_ZONE, today_in
 from mealsight.pantry.query import get_pantry
 from mealsight.user_intelligence.meal_history import log_meal
 from mealsight.user_intelligence.preferences import update_preferences
@@ -186,7 +187,7 @@ class IsolatedWorld:
 
     async def seed_pantry(self, items: list[PantrySeed], today: date | None = None) -> None:
         assert self.pantry_db is not None
-        today = today or datetime.now(UTC).date()
+        today = today or today_in(UTC_ZONE)  # the pinned date under the evaluation's clock
         for item in items:
             shelf = 365 if item.days_remaining is None else max(item.days_remaining, 0) + 30
             age = 0 if item.days_remaining is None else shelf - item.days_remaining

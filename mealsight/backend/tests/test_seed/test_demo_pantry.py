@@ -316,3 +316,41 @@ async def test_the_evaluation_reset_keeps_the_raw_vision_output_and_the_fixture_
     assert not any(
         r["vision_uncertain"] for r in await get_pantry_db().fetch_all("SELECT vision_uncertain FROM pantry")
     )
+
+
+async def test_under_a_pinned_clock_the_days_left_do_not_depend_on_when_the_run_starts(
+    isolated_data: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The wall-clock dependence the pinned clock exists to remove, in its second place: the pantry. The rows
+    are stamped at the pinned moment and freshness is counted from the pinned date, so a run started a week
+    after the reset sees the same days left as one started a minute after it."""
+    from datetime import date
+
+    from mealsight.seed.demo_pantry import load_demo_pantry
+    from mealsight.utils.pinned_clock import NOW_OVERRIDE_ENV
+
+    monkeypatch.setenv(NOW_OVERRIDE_ENV, "2026-12-26T16:00:00")
+    await load_demo_pantry(with_amounts=False)
+    stamps = await get_pantry_db().fetch_one(
+        "SELECT MIN(date(added_date)) lo, MAX(date(added_date)) hi FROM pantry"
+    )
+    assert stamps is not None and (stamps["lo"], stamps["hi"]) == ("2026-12-26", "2026-12-26")
+    pantry = await get_pantry(pantry_db=get_pantry_db())
+    days = {i.name: i.days_remaining for i in pantry}
+    assert all(i.days_remaining is None or i.days_remaining >= i.estimated_shelf_days for i in pantry)
+    # the same answer counted by the real calendar would be a week or more off (it is not 2026-12-26 now)
+    real = await get_pantry(pantry_db=get_pantry_db(), today=date(2027, 1, 2))
+    assert {i.name: i.days_remaining for i in real} != days
+
+
+def test_an_explicit_moment_ignores_the_pin(monkeypatch: pytest.MonkeyPatch) -> None:
+    from datetime import UTC, date, datetime
+
+    from mealsight.pantry.expiry import UTC_ZONE, today_in
+    from mealsight.utils.pinned_clock import NOW_OVERRIDE_ENV
+
+    monkeypatch.setenv(NOW_OVERRIDE_ENV, "2026-12-26T16:00:00")
+    assert today_in(UTC_ZONE) == date(2026, 12, 26)
+    assert today_in(UTC_ZONE, datetime(2027, 3, 1, 12, tzinfo=UTC)) == date(2027, 3, 1)
+    monkeypatch.setenv(NOW_OVERRIDE_ENV, "not a time")  # a malformed pin falls back to the real clock
+    assert today_in(UTC_ZONE) == datetime.now(UTC).date()

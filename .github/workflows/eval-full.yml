@@ -57,7 +57,7 @@ jobs:
         run: |
           mkdir -p ../data
           uv run python -m mealsight.seed.seed_all --from-snapshot
-          uv run env PYTHONPATH=. python ../scripts/reset_demo_pantry.py
+          uv run env PYTHONPATH=. python ../scripts/reset_demo_pantry.py --eval-clock
       - name: Preflight (one trivial call per provider; fails in seconds on a bad secret)
         # Reports each key's LENGTH and whether it has leading/trailing whitespace; never the key itself.
         timeout-minutes: 3

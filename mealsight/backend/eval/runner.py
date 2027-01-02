@@ -28,7 +28,7 @@ from eval.models import DimensionResult, Scorecard
 from eval.provenance import component_versions, data_versions, prompt_versions
 from mealsight.config.settings import settings
 from mealsight.db import close_all, get_pantry_db
-from mealsight.user_intelligence.context import NOW_OVERRIDE_ENV
+from mealsight.utils.pinned_clock import NOW_OVERRIDE_ENV
 
 RESULTS_DIR = Path(__file__).resolve().parent / "results"
 
@@ -90,7 +90,13 @@ async def pantry_snapshot() -> dict[str, Any]:
     digest = hashlib.sha256(
         json.dumps([[r["name"], r["quantity"], r["estimated_shelf_days"]] for r in rows]).encode()
     ).hexdigest()[:12]
+    stamps = await get_pantry_db().fetch_one(
+        "SELECT MIN(date(added_date)) lo, MAX(date(added_date)) hi FROM pantry"
+    )
     return {
+        "stamped_on": (
+            None if stamps is None or stamps["lo"] is None else {"first": stamps["lo"], "last": stamps["hi"]}
+        ),
         **describe_pantry_fixture(),
         "pantry_present": True,
         "rows_at_run_start": len(rows),
@@ -195,15 +201,55 @@ def _write_checkpoint(
     tmp.replace(path)
 
 
+class EvalSetupError(RuntimeError):
+    """The run cannot start as set up. Raised before any model call is made."""
+
+
+def check_pantry_is_stamped_at_the_pinned_clock(pantry: dict[str, Any]) -> None:
+    """Dimension 2 reads the seeded pantry, and freshness is counted from the pinned date (eval/clock.py). A
+    pantry stamped on any other date has days-left that depend on how long after the reset the run began,
+    which is the wall-clock dependence the pinned clock exists to remove. Refuse it, with the fix."""
+    stamped = pantry.get("stamped_on")
+    if not pantry.get("pantry_present") or not stamped:
+        return
+    pinned_date = PINNED_NOW[:10]
+    if stamped["first"] != pinned_date or stamped["last"] != pinned_date:
+        raise EvalSetupError(
+            f"The pantry is stamped {stamped['first']}..{stamped['last']}, but the evaluation clock is "
+            f"pinned to {pinned_date}, so the days each item has left would depend on when the run starts. "
+            "Reset it for the evaluation: PYTHONPATH=. python ../scripts/reset_demo_pantry.py --eval-clock"
+        )
+
+
 async def run_eval(
     dimensions: tuple[str, ...] = DIMENSIONS,
     case_limit: int | None = None,
     sampled: bool = False,
 ) -> Scorecard:
+    """Runs the selected dimensions under the pinned clock. The pin is put in the environment for the services
+    the run starts and taken out again afterwards, so a run made inside another process (a test, a script)
+    does not leave the rest of that process on the pinned date."""
+    previous = os.environ.get(NOW_OVERRIDE_ENV)
+    try:
+        return await _run_eval(dimensions, case_limit, sampled)
+    finally:
+        if previous is None:
+            os.environ.pop(NOW_OVERRIDE_ENV, None)
+        else:
+            os.environ[NOW_OVERRIDE_ENV] = previous
+
+
+async def _run_eval(
+    dimensions: tuple[str, ...],
+    case_limit: int | None,
+    sampled: bool,
+) -> Scorecard:
     results: list[DimensionResult] = []
     pantry = await pantry_snapshot()
     # Every service this run starts inherits the environment, so one pin covers every dimension.
     os.environ[NOW_OVERRIDE_ENV] = PINNED_NOW
+    if "dimension2" in dimensions:
+        check_pantry_is_stamped_at_the_pinned_clock(pantry)
 
     aborted: InfrastructureFailure | None = None
     crashed: Exception | None = None

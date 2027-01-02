@@ -503,13 +503,17 @@ After the final scorecard, the provider's free tier was restructured. Live `x-ra
 
 ```
 # from backend/, with the demo pantry reset first for Dimensions 1 and 2
-PYTHONPATH=. .venv/bin/python ../scripts/reset_demo_pantry.py
+PYTHONPATH=. .venv/bin/python ../scripts/reset_demo_pantry.py --eval-clock
 PYTHONPATH=. .venv/bin/python -m eval                 # all five dimensions
 PYTHONPATH=. .venv/bin/python -m eval dimension3      # one or more by name
 PYTHONPATH=. .venv/bin/python -m eval dimension4_mechanics   # either half of Dimension 4 alone (no model call, about 2 minutes)
 ```
 
-Every run is pinned to 16:00 whatever the real time is (section 2, "The clock"). Re-record the baseline from ONE scorecard with
+Every run is pinned to 16:00 whatever the real time is (section 2, "The clock"). The pantry is pinned too: `--eval-clock` stamps
+its rows at the pinned date (2026-12-26) and freshness is counted from that date. Until 2027-01-01 the rows were stamped at the real
+time of the reset and counted from the real date, so Dimension 2's rankings depended on how long after the reset the run began (a day
+later, 8 of 55 best-compliant answers changed; three days later, 52 of 55). `python -m eval dimension2` now refuses a pantry stamped
+on any other date (exit 2, nothing scored). Re-record the baseline from ONE scorecard with
 `python -m eval.compare <scorecard> --update --reason '<why>'`, which writes the scores and all the provenance hashes together.
 
 The scorecard is written to `backend/eval/results/run_<timestamp>.json`; the process exits by itself (section 5, item 6, if it does not).

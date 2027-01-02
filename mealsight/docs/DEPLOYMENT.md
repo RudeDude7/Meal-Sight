@@ -3,6 +3,25 @@
 What exists in the repo for this: `render.yaml` (repo root, a Render Blueprint), `mealsight/Dockerfile`,
 `mealsight/.dockerignore`, `mealsight/frontend/vercel.json` and `mealsight/frontend/.env.example`.
 
+## What is deployed (observed 2027-01-02)
+
+Earlier versions of this file said no real deploy had happened. That is no longer true.
+
+- **Frontend: Vercel, `https://meal-sight.vercel.app/`.** The live bundle is the build of commit **`c35b48d`** ("Rebuild the corpus
+  with the new modifier rules", the current `origin/main`): building that commit with `VITE_API_BASE_URL` set to the Render URL
+  produces the same asset names the site serves (`index-BNuaURJr.js`, `index-Dpi0GGtc.css`), and the live bundle has none of the
+  later work (no upload privacy note, no `cookable` mode). Vercel serves the page with `Last-Modified: 2027-01-02 02:12:41 GMT`
+  (2027-01-01 21:12 US Eastern), which is when this deployment was built.
+- **Backend: Render (free Docker web service), `https://mealsight-api-5xs0.onrender.com`.** Asleep when first asked, it answered
+  `/livez` after a 17 s cold start and `/health` reported `healthy`: the three MCP servers up (7, 28 and 11 tools), 250 recipes,
+  Mistral and Groq up, start-up ready in 45 s. Its API has the same 52 operations as the current code, but
+  `/api/recipes/by-ingredients` has no `mode` parameter, so it predates the work committed after `c35b48d`. The service does not
+  report which commit it runs, and Render's deploy time and commit are in Render's dashboard, so the backend's exact commit is
+  **not established from the outside**: the evidence is "no later than `c35b48d`, and not older than the corpus rebuild it
+  reports (250 recipes)". Adding a commit id to `/health` would settle this next time.
+- **Not checked from the repository:** the Render and Vercel dashboard settings (whether auto-deploy is on, the values of the
+  environment variables). What the files say they should be is in `render.yaml` and below.
+
 ## Why Render, and the second provider change
 
 The first target was Hugging Face Docker Spaces. Docker Spaces now require a paid plan, so the target moved to Render's
@@ -234,8 +253,9 @@ without a time window a monitor keeps the service up 24/7, which is the 744-hour
 ## Final deployment checklist
 
 Follow in order. Each step says what success looks like and the most likely failure. The repo is
-`RudeDude7/Meal-Sight`; nothing here was run against a real Render or Vercel account, so "success" describes what the
-local and emulated runs predict.
+`RudeDude7/Meal-Sight`. It was written BEFORE the first deploy, from local and emulated runs, so "success" describes what
+those predicted; the deployment it describes now exists (see "What is deployed" above), and that section is what was
+observed on the live services.
 
 **0. Before you start.** Push the branch to GitHub; have your Render and Vercel accounts and the three API keys ready.
 Success: `render.yaml` is visible at the **root** of the repository on that branch on github.com. Likely failure:

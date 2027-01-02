@@ -12,7 +12,7 @@ copies: section 3 (numbers), section 4 (open items: strike or delete what is don
 section 5 (what the recorded evaluation scores describe). Keep entries short; if one
 needs a page, give it its own notes file and leave a pointer here.
 
-Last updated: 2026-12-30 (entries 1-134; 119a-119f unnumbered extras). Sections 1, 3, 4, 5 and 6 were rewritten on that date: they had not been kept in
+Last updated: 2027-01-02 (entries 1-140; 119a-119f unnumbered extras; sections 1, 3, 4 not revisited since 2026-12-30). Sections 1, 3, 4, 5 and 6 were rewritten on that date: they had not been kept in
 place since 2026-12-14 and described a system that no longer exists.
 
 
@@ -2546,6 +2546,111 @@ place since 2026-12-14 and described a system that no longer exists.
    and strengthened before the change was reported.
  - TO DO. The full evaluation run (local, IsolatedWorld, min_rpm 2) and the baseline re-record. Do not run eval.compare --update before the numbers are seen.
 
+135. THE FULL EVALUATION, AND THE FOUR FAILURES TRACED (2027-01-01; commits 1, 3, 4, 5, 6)
+ - FIRST RUN CRASHED. Started 01:43 UTC; D1-D4 completed (1 h 34 min); at 03:17 D5's first case failed: pantry_manager raised "disk I/O error" at PRAGMA journal_mode = WAL, the client
+   timed out after 15 s and raised MCPServerStartupError, which is not InfrastructureFailure, so nothing caught it: no scorecard, and the process sat idle 3 h 50 min until it was killed.
+   Cause unproven (it coincided with browser and npm work on the same machine). Fix: the runner rewrites eval/results/checkpoint_<start>.json after each dimension, any unexpected error
+   writes an ABORTED scorecard (abort_reason names the error and how many dimensions completed), and checkpoint_*.json is gitignored. A crashed run is not resumed or merged: a baseline is
+   recorded from one clean full run.
+ - SECOND RUN (run_1798788830, 05:48-07:33 UTC, scratch copies, caffeinate): D1 0.556 (0.600, known failing), D2 0.927 (51 of 55; one hard violation, d2_55 kosher, Brown Stew Chicken; three
+   refusals of unattainable cuisines d2_29, d2_37, d2_40), D3 1.000, D4 mechanics 1.000, D4 outcome 0.800 (12 of 15: d4_02, d4_03, d4_09), D5 1.000. The gate reported D2 and D4 as regressions. Provenance moved as
+   expected: matcher_normalization, recipe_protein and assumed_available (new), diet and avoid groups, cuisine_regions (new), recipe_corpus ce2d372e8bda, nutrition_reference, extraction prompt.
+   The King Arthur volume_weights change (commit 2) moved no hash. Real-database fingerprints unchanged (pantry a59200a9, user_intelligence 59b17a27, recipes 1cf4801a).
+ - REPRODUCIBILITY FIRST. The four failing cases, three runs each: d2_55 failed 3 of 3 (same recipe, same violation), d4_02 3 of 3, d4_09 3 of 3 (Feteer Meshaltet each time); d4_03 passed 3 of 3
+   although it failed in the full run on an identical ranking at temperature 0. So three defects in the code or the cases, and one piece of model variance.
+ - d2_55 WAS A SCORER FALSE POSITIVE. The scorer counted "coconut milk" as dairy (since 80dc2b1), so chicken in coconut milk "broke kosher". The system's own kosher rule (mixes meat with dairy) is
+   right and exempts plant milks; the baseline passed only because the model had chosen Chakchouka. Kosher was never unenforced; protein.py is unchanged since 80dc2b1 (recipe_protein is a separate module
+   that kosher does not use). Fix: the evaluation's own plant-qualifier list (coconut, almond, oat, soy, soya, rice, cashew, hazelnut, peanut, hemp, pea, macadamia, pistachio, walnut), deliberately not
+   shared with the system's; narrow (real dairy still hits; avoiding "peanut" still flags peanut butter).
+ - d4_02 AND d4_09 WERE THE SAME CAUSE, NOT THE STAPLES. Feteer Meshaltet lists "Unsalted Butter"; the modifier change (187855d) made that "butter", so Feteer went from a 0.8 to a 1.0 match (composite
+   0.555 to 0.675) in every pantry with the staples. The staples change only short-circuits salt, pepper and oils, which the D4 pantry already held. Counterfactual: removing the "at least / LOWER BOUNDS"
+   nutrition wording from the prompt did not change either pick. d4_02: the two pancake recipes (0.787, nothing missing, using the expiring milk) rank above Feteer and the model chose Feteer 3 of 3.
+   Fix: rule 6 of the reasoning prompt, "when several candidates are about equally good, prefer the one that uses pantry items that are expiring soon or past their shelf life"; with it d4_02 chose
+   Pancakes 3 of 3 measured runs (two more unmeasured, a provider failure). Shipped without a paired study: the next full run measures it, and D2 or D5 moving against it means reverting the rule.
+   A comment above SYSTEM_PROMPT says when and why, and a test guards it. d4_09 was CONFOUNDED: the Hotpot was a 0.9 match missing chicken stock (important) while Feteer was 1.0 missing nothing, so the
+   case tested prioritisation against completability; chicken stock added (Hotpot 1.0, composite 0.7875; Rappie Pie also cookable, 0.957, and a second chicken recipe), derivation re-derived (the 0.765
+   used the 0.15 ceiling, not the 0.1125 credit for one item at one day); 3 of 3 Hotpot.
+ - THE D4 OUTCOME GATE gets tolerance 0.067 (one case of 15): d4_03 flaked at temperature 0, so the premise "no model variance when pinned" was false. One flake passes, two fail, per-case reporting stays;
+   the mechanics half stays at 0. Reason recorded in baseline.json and EVALUATION.md.
+ - THE ISOLATION CHECK WAS VACUOUS. D4 and D5 printed real_data_untouched: True while hashing the scratch copies (the env overrides are what the check followed). Now REAL_DATABASES names the real
+   paths explicitly, and both dimensions record scratch_databases_in_use. Tested; reverting the fix fails two tests.
+
+136. THE CASE AUDIT, AND WHAT IT FOUND ABOUT FETEER (2027-01-01)
+ - METHOD. Compare every case's recorded ranking in the baseline scorecard (run_1798341095) with run_1798788830, D4 and D5 from their recorded hand and system rankings, D2 from recorded picks plus a
+   recomputed pool (75 cookable recipes) checked against each case's own constraints.
+ - D4. Feteer went 0.555 to 0.675 in d4_01, 02, 03, 04, 05, 06, 07, 10, 11, 12, 14, 15. Margin of the designed winner over it: d4_01, d4_02, d4_03, d4_08, d4_09 0.112; d4_11 0.038 (was 0.088); d4_14 0.075 for
+   the first user and 0.025 for the second (was 0.195 and 0.145). D5: Feteer is a new third cookable recipe (0.519 to 0.555) in 15 of 20 cases; the designed pairs' composites are identical to the baseline
+   in all 20 (so the protein consolidation moved none); d5_06 is the one with a thin margin (Mbuzi Choma 0.675 against Feteer 0.555, was 0.267). D2: 16 of 55 picks changed; the top unconstrained pick went
+   from Hotpot to Brown Stew Chicken; nine cases stopped excluding the #1 pick (d2_04, 14, 22, 29, 33, 39, 50, 55; d2_45 the other way), most still bind at rank 2 or 3 (d2_33 at rank 8).
+   Non-binding in the current pool: d2_05, 21, 23, 25 (no cookable salad at all), 26, 47; by design d2_44 (0 cookable violators), d2_06, 52, 53, and the servings cases.
+ - DECISION. Re-derive only the two cases with no measurable margin, d4_11 and d4_14; leave d4_01, 02, 03, 08 and d5_06 (0.112 to 0.12 still separates a right answer from a wrong one). Do NOT remove butter
+   from the D4/D5 staples: Feteer scoring 1.0 on a pantry with butter, flour, salt and oil is a true property of the corpus, the same one that makes re-rolls drift to cakes.
+ - d4_11: thyme alone 0.7125 against 0.675 (margin 0.0375); vegetable stock added as a second item at 3 days: 0.75 (margin 0.075). That is the ceiling: at 3 days an item earns 0.0375, and any third
+   expiring line (onion, potato, olive oil) would make Kumpir or Feteer a user and remove the cheese control. d4_14: potato at 2 days gave 0.75 and 0.70 (margins 0.075 and 0.025); potato 1 day plus
+   onion 1 day gives 0.825 and 0.775 (margins 0.15 and 0.10). Each case's note records what it had fallen to and why it was widened. All 15 mechanics cases pass.
+
+137. PINNING THE PANTRY'S EXPIRY TO THE PINNED CLOCK (2027-01-01; commit 8)
+ - THE BUG. The clock was pinned to 16:00 on 2026-12-26 but pantry freshness was counted from the real date, and the demo pantry was stamped with the real time of the reset, so the days each item had
+   left depended on how long after a reset a run began (observed: chicken "expires in 2 days" during the run, 1 day a day later). Procedure ("reset immediately before the run") is what the pin replaced.
+ - THE DRIFT TABLE (75 cookable recipes, each case's own constraints, run started N days after the reset against a pantry stamped at the pinned date):
+     +1 day : best compliant recipe differs in  8 of 55 cases; no change in whether the top pick breaks the constraint
+     +3 days: differs in 52 of 55; the top pick breaks the constraint in 16 more cases
+     +7 days: differs in 40 of 55; only 56 recipes cookable (was 75)
+   The pinned run equals a reset-then-run-immediately, which is what the last run saw, so the pin moves nothing against run_1798788830 (top unconstrained Brown Stew Chicken 0.794, chicken at 2 days).
+ - FIX. mealsight/utils/pinned_clock.py; today_in honours MEALSIGHT_NOW; load_demo_pantry stamps rows at the pinned moment when it is set; reset_demo_pantry.py --eval-clock; D4/D5's IsolatedWorld seeds
+   at the pinned date; a run that includes Dimension 2 REFUSES a pantry stamped on any other date (exit 2, nothing scored, the message names the command). run_eval also stopped leaving the pin in
+   os.environ (it had broken ten pantry tests in the full suite). CI workflows use --eval-clock. All 15 D4 mechanics cases still pass.
+ - HAZARD FOUND WHILE PROVING IT. Breaking the refusal check on purpose let the run-level tests continue into a REAL Dimension 2 run for about 100 s (real databases unchanged; it also contaminated
+   the first attempt of a vision variant). Both tests now fail fast if any dimension is reached. Mutation results: 3 of the new tests fail with the pin removed or the check disabled, 2 with the call removed.
+
+138. DIMENSION 1, IN FULL (2027-01-01 to 2027-01-02; docs/VISION_FINDINGS.md "Update 2027-01-02")
+ - WHERE THE POINTS GO (ministral-8b, 30 photos, 566 labelled items, 422 predictions, 275 matched): 291 missed, 209 of them nine items (goat cheese 29 photos, butter 27, corn 25, sugar 25, spinach 24,
+   green beans 23, heavy cream 19, shrimp 19, flour 18), all packaged or bagged. 147 wrong predictions, 100 of them look-alikes for an item missed in the same photo (56 green things named lettuce, celery, avocado;
+   44 tubs named mayonnaise, cream cheese, peanut butter): misrecognition, not blindness. Naming-only errors under 2% of the misses. Counts are not scored or labelled (the dataset has classes only).
+   The labels are sound (photo_01, 19 and 23 checked by eye).
+ - THE SCORER. Recorded 0.551 (0.556 in the recorded run); the evaluation's own matcher on the model's raw names 0.548; exact names only, no synonyms or modifier credit, 0.525 (0.544 after cleaning).
+   The honest floor is 0.525: the scorer is not inflating it. KNOWN_ISSUES 34 matters far less than it sounded.
+ - PROMPT VARIANTS (ministral-8b, 30 photos, 14.5 minutes each at 2 requests a minute): V0 production 0.551; V1 no "do not guess" 0.506; V2 read labels 0.495; V3 both 0.482; V4 plus "list low-confidence
+   guesses" invalid (20 of 30 responses were a bare JSON list where the parser expects an object; run twice). All three valid variants were worse: the prompt is not the lever.
+ - MODELS THE KEY REACHES. Mistral: only ministral-3b, 8b and 14b answer (2 requests and 40,000 tokens a minute each, counted per model); every medium, small, magistral and vibe model is 0 a minute. Groq: one
+   multimodal model, qwen/qwen3.8-27b. Its limits: 100 requests a day, 8,000 tokens a minute and 200,000 tokens a DAY (visible only in the error body), about 3,100 tokens a photo, so about 63 photos a day.
+ - THE THREE MODELS, same 30 photos, production prompt, one run each: 8b 0.548, 14b 0.535 (0.540 cleaned; better on 13 photos, worse on 15, mean -0.012: a tie), Qwen 0.642. Qwen over the 8b: +0.094, paired
+   bootstrap 95% interval +0.045 to +0.144, better on 22 photos, worse on 7, tied on 1. Photos 1-9 were run twice: 0.584 and 0.588 (5 of 9 lists identical), where the 8b scores 0.616, so all of Qwen's advantage is
+   on photos 10-30. The rest of the repeat was stopped by the daily cap (one photo refills every 22 minutes).
+ - WHY MISTRAL OVER QWEN. Mistral's limit is a rate; Groq's is a hard daily stop at about 63 photos (two evaluation runs use the day; a shared demo dies for the day after a few dozen visitors), and it would need a new
+   provider class, a daily budget that survives a restart, a fallback, and a privacy notice that no longer says photos go only to Mistral. A feature that dies for the day is worse than one that makes you wait.
+   The lower score was chosen on purpose; the reasoning and the measurements are in SCOPE_AND_TRADEOFFS.md ("Which vision model, and why not the one that scored higher").
+
+139. THE SWITCH TO MINISTRAL-14B (2027-01-02; commit 9)
+ - WHAT. VISION_MODEL = ministral-14b-2512 with a real MODEL_RATE_LIMITS entry (2 requests and 40,000 tokens a minute; its own counter). It ties the 8b on recognition; the value is that the photo call no longer
+   spends one of the 8b's two slots a minute. D1 stays known-failing at about 0.54, the 0.60 threshold is unchanged, and the baseline is NOT re-recorded (the gate reports the vision model id as a provenance difference).
+ - MEASURED END TO END (a photo plus a typed request, idle buckets, a fresh process per trial, 75 s apart, three trials each, interleaved): 8b 62.2, 62.4, 63.3 s (mean 62.6; the third call waited about 54 s);
+   14b 8.9, 12.9, 8.1 s (mean 10.0; no limiter wait). The estimate from the limiter's settings had been 20 to 30 s; the calls themselves take 1 to 7 s. Call times: Qwen about 2 s, 8b median 5.8 s, 14b median 7.5 s.
+ - PER-MODEL BUCKETING UNDER LOAD. Two photo recommendations started together: both vision calls and both extractions were granted at once; only the two reasoning calls waited (54 s), on the 8b's own bucket. A second
+   concurrent user still waits (sustained throughput about 1.0 recommendations a minute, up from about 0.67). A photo with no typed request was already two calls (stated from the limiter's rules, not measured).
+
+140. COMMITS, THE MANUAL PASS, AND SIX FIXES (2027-01-02)
+ - TWELVE COMMITS after c35b48d (checkpointing; King Arthur rows and NOTICE; isolation check; plant milks; d4_09/11/14; D4 gate; freshness line; pantry pinning; 14b; the privacy line; the frontend pass; documentation and
+   the scorecard run_1798788830). Every commit was checked out separately: ruff clean and 470 to 482 targeted tests passing. The final tree was byte-identical to the working tree before committing.
+ - "WHAT CAN I MAKE?" RETURNED NOTHING. The score was the fraction of the PANTRY a recipe uses: on 103 items the best recipe scored 0.107 against a 0.6 bar (it needed a recipe using 62 different items). The hypothesis
+   (a fuller pantry makes every recipe score worse) is confirmed. The button had no test. New mode "cookable": how much of each RECIPE the pantry covers, by the matcher's own score, cookable recipes only, no bar beyond
+   can_cook; the short-list mode is kept for "recipes using onion". Real pantry: 0 before, 84 recipes after. Also names what is missing and says "Showing the best 20 of 84".
+ - "START A NEW RECOMMENDATION" RESULT RETURNED. It is deliberately kept for a misclick (12-27); leaving Home (or reloading) after pressing it now discards it. "Show it again" still works on the page. Browser: stored after
+   Start new; gone after Pantry; Home shows the form.
+ - ACCENTS IN SEARCH. The Pantry search and the meal-plan swap picker fold accents on both sides with the match key's own letter map (a backend test fails if the two lists differ).
+ - THE COOK RECEIPT. The notes that ask the person to act (Not taken off your pantry, Adjust it in the Pantry, the size forms' messages, the preference line, the error line) are now as large and as dark as the
+   deduction lines (16px, ink-900 measured); they had been the smallest and palest text on the receipt.
+ - COOKING WHAT IS MOSTLY MISSING. More than half of a recipe's lines missing asks "You are missing 9 of 11 ingredients. Cook anyway?" and logs nothing until yes; never refuses. Threshold: the matcher's own 0.5
+   coverage floor read the other way (exactly half is not "mostly"). The plan-day card has no ingredient total and keeps the plain warning.
+ - THE UNCOOKABLE PATH, HAND-TESTED in the browser on a scratch copy: Chinon Apple Tarts (6 of 7 missing): warning before the button, confirm, "Not yet", "Cook anyway", and an honest receipt ("Nothing came off your
+   pantry: it held none of this meal's ingredients. It was missing ..."). Boulangere Potatoes: the real receipt with the potato size form.
+ - CHECKS. Backend 3,926 passed, 3 deselected; frontend 80 files and 844 tests; ruff and mypy --strict clean; each new test fails with its behaviour removed (and I overwrote one existing test file by mistake,
+   caught by the diff and restored).
+ - WHAT IS DEPLOYED (observed 2027-01-02; DEPLOYMENT.md corrected, it had said no real deploy had happened). Vercel https://meal-sight.vercel.app/ serves exactly the build of c35b48d (same asset hashes when c35b48d is
+   built with VITE_API_BASE_URL set to the Render URL; Last-Modified 2027-01-02 02:12:41 GMT). Render https://mealsight-api-5xs0.onrender.com: /livez 200 after a 17 s cold start, /health healthy (7/28/11 tools, 250 recipes,
+   ready in 45 s), 52 operations, by-ingredients without `mode`: older than this batch. origin/main is c35b48d, 12 commits behind local HEAD; the backend's exact commit is not reported by the service.
+ - TO DO. The full evaluation run (pinned pantry, 14b vision, rule 6) and the baseline re-record; D2 or D5 moving against rule 6 means reverting it. The eval/README re-record section is still to be rewritten from that run.
+
 ---------------------------------------------------------------------
 5. WHAT THE RECORDED EVALUATION SCORES DESCRIBE
 ---------------------------------------------------------------------
@@ -2558,6 +2663,9 @@ place since 2026-12-14 and described a system that no longer exists.
  Each baseline entry carries measured_in; the baseline also carries 7 notes (clock, D4 history, d4_13, d4_06 rule change,
  dinner hours, D2 and D5 clock-dependence, unmeasured cases) that every compare report prints. Scores in EVALUATION.md sections 3
  and 3a are history only. Not covered: dinner-hour behaviour, and whether D2 and D5 depend on the clock.
+ NEWER, AND NOT RECORDED: run_1798788830 (2027-01-01, commit c35b48d plus uncommitted work, scratch databases) is red by design (D2 0.927, D4 outcome 0.800, D1 0.556) and is kept as
+ a record only. Since it, the scorer's plant-milk rule, d4_09/d4_11/d4_14, the D4 outcome tolerance, prompt rule 6, the pinned pantry stamp and the 14b vision model have all changed, so the
+ baseline above describes a system that no longer exists in those respects. It is re-recorded from ONE clean full run after this batch, not before the numbers are read.
 
 
 ---------------------------------------------------------------------

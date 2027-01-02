@@ -80,11 +80,21 @@ contradictions. Dimension 3 was clean, because somebody wrote its expected answe
 module that imports nothing from the code under test (`eval/ownrules.py`), and to show by corruption that it no longer moves when the
 system's rule is broken.
 
-**What a count of eighteen means.** Building quickly with an assistant does not spread errors evenly; it concentrates them in the
+**A scorer false positive that only fired when the ranking changed.** Dimension 2's rule counted "coconut milk" as dairy, and had since
+the scorer was first written (`80dc2b1`). The system's own check already knew plant milks are not dairy. Nothing showed it because
+the recommendation never happened to be a coconut-milk recipe: the baseline run chose Chakchouka, earlier runs Kumpir. After the modifier
+and ranking changes the run chose Brown Stew Chicken, and the scorer called a chicken dish in coconut milk a kosher violation
+(meat with dairy): the only hard-constraint violation on the record, and the most serious thing the evaluation can report, was a
+bug in the evaluation. It was traced by re-running the case three times (it failed three times, the same recipe), then reading which
+ingredient the scorer had matched. The fix is the evaluation's own plant-qualifier list, deliberately not shared with the system's
+so a mistake in one cannot hide a mistake in the other. The lesson is the reverse of the tautologies above: a check can be wrong
+against the system as well as agree with it too easily, and the wrong answer stays dormant until something changes which case it meets.
+
+**What a count of twenty-two means.** Building quickly with an assistant does not spread errors evenly; it concentrates them in the
 verification. Wrong code usually announces itself: it crashes, it fails a test, it looks wrong in the browser. A wrong check never does,
 because its whole output is "passed". A type checker that checks zero files, a lint run read through `tail -1`, a test that cannot fail
 because the fixture already made it true, a scorer that asks the system the very question the system is being graded on: each reports
-success, and success is the one result nobody goes looking into. So eighteen instances in one project is not carelessness that a more
+success, and success is the one result nobody goes looking into. So twenty-two instances in one project is not carelessness that a more
 careful week would have avoided. It is where this way of working puts its failures, and it will put them there again. The defence is not
 trying harder to write correct checks; it is breaking the thing on purpose (remove the behaviour, corrupt the input, mutate the rule) and
 watching whether the check notices. A check that has never been seen to fail has not yet shown that it can.
@@ -92,10 +102,19 @@ watching whether the check notices. A check that has never been seen to fail has
 **The count.** Seven rows above. This week added three evaluation checks that could not fail (Dimension 5's restrictions and protein,
 Dimension 4's food matching) and eight tests that passed with the behaviour removed: one in the pantry rule, two in the normalizer,
 three in the protein work, one in the fresh-directory start (the suite's isolation had already created the databases it was supposed to
-find missing) and one in the nutrition-table collision order. Eighteen in all. The part worth saying is how the eight were found: by the
+find missing) and one in the nutrition-table collision order. Eighteen in all at that point. The part worth saying is how the eight were found: by the
 assistant's own mutation run, before it reported the change, and each test was strengthened until it failed with the behaviour removed.
 The evaluation instances were found the other way: one was raised by the user and the others turned up when the assistant was asked
 whether the same shape existed elsewhere.
+
+**Past eighteen, four more (2027-01-02).** The isolation check: Dimensions 4 and 5 printed `real_data_untouched: True` while hashing the
+scratch copies the run was pointed at, because the database path overrides the run is meant to set were exactly what the check followed;
+it could not fail, inside the evaluation, reporting on the one thing the evaluation must never get wrong (found when the printed
+fingerprints did not match the real databases'). And three Dimension 4 cases that passed without measuring the comparison they
+claimed: d4_09 (confounded by completability), d4_11 and d4_14 (margins of 0.038 and 0.025), found by comparing every case's ranking
+before and after the modifier change instead of waiting for them to fail. Twenty-two. The counting rule is the same as before: a check
+that reported success while unable to detect the fault it exists for. Two things are not counted because they are different defects:
+the coconut-milk scorer (a check that was wrong, above) and the pantry button below (a feature with no check at all).
 
 **A red gate hides the next failure.** Dimension 3 needs no API calls, has hand-derived expectations and a threshold of 1.0. It was failing
 4 of 32 cases (0.875) and nobody saw it: two cases broke with the staples change, one with the singularizer fix ("fries" stays "fries",
@@ -158,7 +177,9 @@ threshold was set against the model the project first used (mean F1 0.64); the p
 lower. Lowering the bar to fit the replacement would have turned a measured result into a pass by definition, so the dimension
 is recorded as known failing at 0.5478. CI gates on regression instead (tolerance 0.035, from a 0.031 spread across six runs),
 so the failure is visible and cannot get worse unnoticed. Whether a paid tier that restores the larger model would clear the bar
-has not been tested.
+has not been tested. (Investigated 2027-01-02: see `VISION_FINDINGS.md`. The two reachable Mistral models tie at about 0.54, three prompt
+variants all scored lower, and the only model that scored higher, Qwen on Groq at 0.642, stops dead at about 63 photos a day, so the
+live vision model is `ministral-14b-2512` and the dimension stays known-failing by choice.)
 
 **The evaluation that depended on the hour.** Dimension 4 scored 15 of 15 at 16:20 and 12 of 15 at 18:01 on identical code,
 databases and cases. The assistant's own prediction of what would change was also wrong. The cause was `get_context_signals`
@@ -169,6 +190,30 @@ now pinned to 16:00 for every evaluation run, and what that leaves untested is s
 not been tested, and Dimensions 2 and 5 are not established as clock-independent (both have only ever run in lunch and snack
 hours). Dimension 4 was also split so the part that can be
 exact (no model call) is.
+
+**We pinned the clock and left the dates.** The fix above was half a fix that read as complete from the day the clock was pinned (2026-12-26) until 2027-01-02, and the dependence on the date had been there for as long as the demo pantry had. The clock was pinned
+so that the hour could not change a score, but pantry freshness is counted from the date, and the demo pantry's rows were stamped
+with the real time of the reset and counted against the real date. So the days each item had left depended on how long after a
+reset a run happened to start. Measured on 2027-01-02 against the same 75 cookable recipes: a run started a day after the reset
+changed the best compliant answer in 8 of Dimension 2's 55 cases; **three days after, 52 of 55** (and in 16 of them the top-ranked
+recipe now broke the case's own constraint); a week after, 40 of 55 and only 56 recipes cookable instead of 75. Nobody saw it because
+the runs that were made began within minutes of a reset, and "reset the pantry immediately before the run" was written down as a
+procedure. A procedure is what the pinned clock had replaced. The fix is the same one, applied to the second place: the freshness
+calculation honours the pinned date, the demo loader stamps rows at the pinned moment (`reset_demo_pantry.py --eval-clock`), and a
+run that includes Dimension 2 refuses, before any model call, a pantry stamped on any other date. A check now holds what had been a
+habit. While proving the refusal tests, a first attempt broke the check on purpose and the run-level test went on to start a real
+Dimension 2 run against the provider; the tests now fail fast if any dimension is reached.
+
+**A correction applied case by case, twice, to a change that moved every ranking.** The modifier change made "Unsalted Butter" the
+same line as "butter". Feteer Meshaltet (flour, water, salt, unsalted butter, olive oil) went from a 0.8 match to a 1.0 match in every
+pantry holding the staples, and its composite from 0.555 to 0.675, a free competitor in nearly every case. The evaluation found out
+one failing case at a time: d4_08 was re-derived on 2026-12-31, d4_09 on 2027-01-01, and each fix was right for its case and said
+nothing about the others. d4_09 was corrected on 12-31 for Feteer and still confounded (its expiring-item recipe missed an
+important ingredient while the alternative missed nothing, so it tested prioritisation against completability); when all the cases
+were then examined together, d4_11 and d4_14 had fallen to margins of 0.038 and 0.025 over Feteer, passing while measuring almost
+nothing, and d4_01, d4_02, d4_03 and d4_08 sat at 0.112. One cause had moved every ranking, in Dimension 4 and Dimension 5 alike, and
+the systematic check (comparing every case's recorded ranking before and after) took an afternoon. It should have been the first
+move after the change, not the fifth.
 
 **One more, the assistant's.** A set of nutrition figures quoted after the first weights stage had been measured against a
 density table the assistant had transiently broken while testing an idea. The committed code was right and the numbers were not.
@@ -219,6 +264,17 @@ traceback and then hung the terminal, because an open database connection kept t
 said. Every unit test and every evaluation run had started from a machine that already had a working `data/`. Fixed by creating the databases
 in order at startup, a corrected example file, closing connections on failure, and README text for each gap; a test now deletes the isolation's
 pre-created databases before it starts the app.
+
+**A headline feature that could not succeed.** "What can I make?" on the Pantry page scored each recipe by the fraction of the pantry
+it used. With 103 items, passing the 0.6 bar meant a recipe using 62 of them; a recipe has 10 to 20 ingredients in all. The best recipe
+on the real pantry scored 0.107 (it used 11 of 103 items), the answer was always "No recipes use a high enough proportion of what's in
+your pantry yet", and the fuller the pantry the lower every score, the opposite of the intent. The formula was right for the question
+the tool was written for ("recipes that use this short list") and wrong for the button, which asked a different question of the same
+tool. It had passed every test because it had none of its own: the tool's tests used lists of three ingredients, and the component had
+no test file. It was found by a person using the app on a pantry of realistic size, in a manual pass, and it would have failed on any
+pantry over about 20 items. Fixed by a second mode that asks what the matcher already answers for Home (how much of each recipe the
+pantry covers, and which are cookable); on the real pantry it now returns 84 recipes. The button and the tool each have a test that
+fails with a 100-item pantry.
 
 ## What this changed about how it is built
 

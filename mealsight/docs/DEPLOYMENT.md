@@ -23,12 +23,12 @@ suggests.
 - Image: 691 MB. Build 7 to 24 s cached, 66 s cold (measured on the earlier, smaller image; the bytecode precompile below
   added about 75 MB).
 - With `PORT=10000` (what Render sets), on the final image: uvicorn logs `Running on http://0.0.0.0:10000` and nothing
-  listens on 7860; first `/livez` at 6.7 s, `/health` healthy with 7, 8 and 11 MCP tools and 250 recipes; a full
+  listens on 7860; first `/livez` at 6.7 s, `/health` healthy with 7, 28 and 11 MCP tools and 250 recipes; a full
   photo-plus-text recommendation completed in 61.8 s over a WebSocket (63 messages, longest gap 2.53 s). With `PORT`
   unset it behaves as before (port 7860, first `/health` at 7.0 s).
 - Keys are passed only as environment variables; the image has no `.env` and no key. The recipe database is built at
-  image build time. The pantry is loaded from the fixture when the container starts (90 rows; content hash
-  `25a1ce931d91`, see docs/CI.md for the equivalence with the baseline's recorded hash), not at build time, so it is never older than the container.
+  image build time. The pantry is loaded from the fixture when the container starts (88 rows; content hash
+  `943fc298df17`, see docs/CI.md for the equivalence with the baseline's recorded hash), not at build time, so it is never older than the container.
 
 ## How it is put together
 
@@ -136,7 +136,7 @@ Re-measured on the emulated 0.1 CPU / 512 MB instance, from `docker run`:
 |---|---|---|
 | First `/livez` 200 | 59.6 s (import) to about 280 s | **15.8 s** |
 | `/health` reports `starting` | not reachable | 19.2 s |
-| `/health` fully healthy (7, 8, 11 tools) | about 284 s | 309.1 s |
+| `/health` fully healthy (7, 28, 11 tools) | about 284 s | 309.1 s |
 | Peak memory during startup | about 300 MB | **289 MiB of 512** (sampled every 1.5 s) |
 
 A recommendation submitted during initialization got `HTTP 503` in 0.11 s while the application was still loading and in
@@ -261,7 +261,7 @@ port. The latter should not happen with the current entry point, which binds fir
 confirm the instance type is the Free one and read the log.
 
 **4. Check `/livez`, then `/health`.** Open `<service-url>/livez`: success is `{"status":"alive"}`. Then
-`<service-url>/health`: success is eventually `"status": "healthy"`, three MCP servers `up` with 7, 8 and 11 tools,
+`<service-url>/health`: success is eventually `"status": "healthy"`, three MCP servers `up` with 7, 28 and 11 tools (recipe_engine, pantry_manager, user_intelligence),
 `recipe_count` 250. Before that it reads `"status": "starting"` (HTTP 200, and normal for minutes on 0.1 CPU; emulated
 time to healthy was about 5 minutes). Likely failure: `"status": "failed"` with `startup.last_error` naming what broke
 (for example a missing key: "Missing required environment variable(s)"), or Render's own "service waking up" page if it
@@ -286,8 +286,8 @@ errors. Likely failure: a trailing slash or `http://` in the value (the match is
 URL, whose origin is different and not in the list.
 
 **8. End-to-end check.** Open the Vercel URL. Success, in order: the page loads (if the service was asleep, the "waking
-up" notice appears with a counter and clears by itself); the Home page shows the "Free demo, so it is slow" notice with
-real numbers; a deep link such as `/pantry` loads directly; a text-only request ("What can I cook for dinner tonight?
+up" notice appears with a counter and clears by itself); the Home page shows the "This is a free demo:" notice (with the
+provider's requests-a-minute figure once `/health` has reported it, and a "Why the wait?" disclosure); a deep link such as `/pantry` loads directly; a text-only request ("What can I cook for dinner tonight?
 Something light.") runs through the pipeline in about 30 seconds and ends with a recommendation; the browser's network tab
 shows the WebSocket on `wss://<service>.onrender.com/ws/...`. Likely failures: a deep link returning 404 (the Root
 Directory in step 5, so `vercel.json` was not used); the WebSocket failing with a mixed-content or connection error (an
@@ -316,3 +316,7 @@ never deployed.
 - Because storage is ephemeral, nothing a visitor saves survives a restart or spin-down.
 - On a very small CPU share the first start after a spin-down can take minutes.
 - Outside 8am to 8pm Eastern the service sleeps (see the instance-hour budget), so a visitor then waits for a cold start.
+
+## A first start on an empty data directory
+
+The app creates its three databases itself, one after the other, before anything else touches them, so a deployment with no `data/` starts (it used to fail with "no such table" and then "database is locked"). The recipe database is still empty until `seed_all --from-snapshot` has run, which `/health` reports as `recipe_database.status: "down"`; placeholder keys make `/health` read "degraded" (the providers are "down") but let the app start, seed and be browsed. See KNOWN_ISSUES #33.

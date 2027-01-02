@@ -565,3 +565,25 @@ Found while removing the same shape of tautology from Dimension 5 (restrictions,
 - **Dimension 2, soft cuisine** (`eval/dimension2.py`, the soft-cuisine score) decides whether the recommended recipe's cuisine satisfies the requested one with `mealsight.matching.cuisine.cuisines_match`, the function the system filters with. A change to the cuisine families or regions would move the answer and the grade together. Narrow: it is one soft term, not a constraint.
 - **Dimension 1, synonym map** (`eval/matching.py` via `dimension1.py`) uses the system's synonym table to decide that "scallion" equals "green onion" when scoring photo recognition. The ground-truth labels are hand-made; only the equivalences between names are shared. Lower risk: the table changes rarely and the benchmark was validated against it.
 What fixing either involves: give the check its own short list of cuisine families (about 15 words) and its own equivalence pairs (about a dozen), as `eval/ownrules.py` does for foods.
+
+## 35. Words inside parentheses stay in the match key (open; recorded 2026-10-16, re-checked 2026-12-31)
+
+The normalizer deletes the brackets but keeps what was inside them, so a qualifier the model or the user put in brackets becomes part of the name. Run on 2026-12-31 (`normalize_ingredient`):
+
+| Typed or returned | Match key |
+|---|---|
+| `onions (in a container on the bottom shelf)` | `onion in on the bottom shelf` |
+| `sauce or jam (small orange jar)` | `sauce or jam orange` |
+| `rice (uncooked)` | `rice uncooked` |
+| `milk (2%)` | `milk 2` |
+| `sugar packets (beaten sugar)` | `sugar sugar` |
+| `packaged meat (looks like ham or pork)` | `meat looks like ham or pork` |
+| `chicken (cooked)`, `tomatoes (canned)`, `butter (unsalted)` | `chicken`, `tomato`, `butter` (these words are on the preparation-word list, see item 31, so they vanish anyway) |
+
+**Where it was found:** the 2026-10-16 vision re-measurement (`docs/VISION_FINDINGS.md`, section 4), which said "Not changed here; worth its own look" and which nothing tracked until now. It costs both vision models about 0.03 to 0.04 F1 after canonicalisation (production path: 0.535 to 0.504 for ministral-14b, 0.529 to 0.489 for ministral-8b; figures from October, not re-measured since), and an item stored as `onion in on the bottom shelf` will not match a recipe's `onion`.
+
+**What it is not:** a scoring artefact. It is a real pipeline behaviour, and the user's own typed names can be hit in the same way (`milk (2%)`).
+
+**Why it is open:** which bracketed words are a qualifier to drop (`in a container ...`, `small orange jar`, `looks like ...`) and which change the food (`uncooked`, `2%`, `unsalted`) is the same judgement item 31 made for preparation words, and it needs the same treatment: a decision per case, a test per decision, and a corpus rebuild if the key moves. It was not attempted while the full evaluation was running, because the matcher is part of the evaluation's provenance.
+
+**What a fix involves:** drop a bracketed span whole when it contains a location, container or colour word or a hedge ("looks like", "probably"); keep it (without the brackets) when it is on the modifier list; add each example above as a test in `tests/test_matching/`.

@@ -113,7 +113,7 @@ Five dimensions, 152 cases (counted 2026-12-29: 30 + 55 + 32 + 15 + 20; Dimensio
 | 4 | Freshness prioritization: end-to-end outcome | 15 | 1.000 | 0.80 | PASS |
 | 5 | Personalization | 20 | 1.000 | 0.80 | PASS |
 
-Backend 3,304 tests, frontend 624.
+Backend 3,900 tests, frontend 825 (counted 2026-12-31).
 
 The table is the last recorded scorecard (2026-12-26). Between 2026-12-29 and 2026-12-31 the match key, the protein definition, the staples rule, the modifier rules and three of the evaluation's own scorers changed (see below and [docs/EVALUATION.md](mealsight/docs/EVALUATION.md) section 3c), so a re-run was in progress when this was written; the baseline is re-recorded only after its numbers have been read.
 
@@ -150,6 +150,10 @@ Each passed its unit tests: the code was correct and was never called correctly,
 | Rate limiter blocked finished calls behind another call's wait | Real WebSocket trace | A photo result ready at about 9 s arrived at about 30 s |
 | "garlic clove" did not match "garlic" | Dimension 3 | 25 of 250 recipes under-scored a pantry holding garlic |
 | "stock cube" did not match "stock" | Dimension 3 | Stock cubes could not satisfy a recipe needing stock (`can_cook` false) |
+| Three of five evaluation dimensions graded with the system's own output (Dimension 2's tags, Dimension 5's tags and protein function, Dimension 4's normalizer) | Audit for the same shape as the Dimension 2 tautology | Dimension 5 called all 250 recipes aligned when every one was tagged vegetarian (99 by ingredient); Dimension 4 agreed with the system that "Unsalted Butter" is not butter |
+| The match key damaged what was typed ("Crème fraîche" became `cr me fra che`; "Meat looks like ham or pork" became "meat look like ham or pork"; "strawberries in container" became `strawberry in`) | Manual test session | Accented, hedged and container-worded names never matched; 5 of 8 names the session overlay called "garbled vision output" were the pipeline's own damage |
+| Egg was the protein of 63 of 250 recipes, including 41 of 60 desserts | Taste insights read "egg made up 100% of your meals" | Six copies of one list picked proteins for users; stock and fish sauce made chicken and fish; beans, lentils and chickpeas never matched |
+| A clean clone could not start the app | Walking the README from an empty directory | `.env.example` failed when copied as instructed; the grocery migration ran before the tables existed; a failed seed hung the terminal |
 
 ## Engineering decisions worth explaining
 
@@ -161,6 +165,11 @@ Each passed its unit tests: the code was correct and was never called correctly,
 - **A requested cuisine is answered or honestly refused, never quietly swapped.** When the only dish of the named cuisine cannot be cooked from the pantry, the result is the closest dish of that cuisine, what is missing, and one line offering the best dish you can cook now. "About your request" says which of three things happened: nothing of that cuisine is cookable ("only 1 of 250 recipes is Mexican and fits your dietary profile"), none fits your restrictions ("8 of 250 recipes are Jamaican, but none fits your dietary profile"), or the collection has none ("no Peruvian recipes"). A region such as North African is satisfied by any cuisine inside it, never the reverse. A numeric limit such as cook time still stretches, with a disclosure.
 - **A grocery-list answer lapses when the need changes.** Buying a plan line, or taking it off the list, records the need it answered. On the next sync the answer stops applying if the plan's need grew, if the line left the plan and came back, or if the pantry no longer holds enough (compared to 0.01 g, and 1/16 for counts). The time the plan was worked out decides whether a purchase is already counted, and an unknown time counts as not counted: overstating a need costs a purchase, understating it costs a meal.
 - **The provider layer survived a model retirement.** Model ids live in settings behind one abstraction, so the swap was mostly configuration plus re-measurement (which also exposed a scorer defect and a parsing defect, both fixed).
+- **One rule decides when an egg is a recipe's protein, and one function serves every screen.** Egg was the protein of 63 of 250 recipes (25%, including 41 of 60 desserts) because six places shared one word list and ordered it by ingredient position; it is now 7 (Shakshuka, Chakchouka, Spanish Tortilla, Kafteji, French Omelette, Provençal Omelette Cake, Flamiche). An egg counts only when the recipe is not a dessert, has no baking signature (flour with sugar or a raising agent) and has no animal protein, tofu or legume to be the protein instead; otherwise the answer is "no protein identified" and 84 of 250 recipes say so (60 desserts, 21 with genuinely none, 2 that were missing a term and have it now, 1 whose corpus entry has no egg). Stocks, sauces and pastes never name a protein. See [docs/SCOPE_AND_TRADEOFFS.md](mealsight/docs/SCOPE_AND_TRADEOFFS.md), "What counts as a recipe's protein".
+- **The match key folds accents and keeps what changes the food.** Accents fold ("crème" and "creme" are one ingredient), a vulgar fraction is a quantity and is dropped, an apostrophe joins and "&" is "and", verbs and words that only end in s are not plurals, and stripping a container word leaves no dangling preposition. For each modifier the test is whether someone holding the plain item could cook the recipe: "unsalted butter" and "semi-skimmed milk" are butter and milk, "dried apricots", "frozen yogurt" and "plain chocolate" are not apricots, yogurt or chocolate. Salted and unsalted stay apart for nutrition (11 mg sodium against 643 per 100 g), which matching treats as one. Details, and the calls that could go either way, are in [docs/KNOWN_ISSUES.md](mealsight/docs/KNOWN_ISSUES.md) #30 and #31.
+- **Salt, pepper and plain cooking oils are assumed to be in the kitchen; flour, sugar, butter and spices are not.** A recipe blocked only by salt is not blocked, and a fridge photo holds none of them, but the recipe says "Check you have: olive oil" because they do run out. Flour and sugar define dishes, so assuming them would call a recipe cookable that is not, and a wrong "you can cook this" is worse than a missing one.
+- **A newcomer is told what the app does before being asked anything.** The home page leads with the pitch; setup is a dismissible card that says what skipping costs; after a photo the page lists what was added against what the pantry held, and says when a single shelf is too little to make a meal ("Photograph your cupboard too"); a result that found a closest recipe says so and links it, and an empty pantry is named as the reason.
+- **The evaluation grades with its own rules.** Dimensions 2, 4 and 5 ask what a recipe contains and whether it uses an item; each now answers from rules written for the evaluation (`eval/ownrules.py`, Dimension 2's ingredient lists), imported from nothing in the code under test, and a test breaks the system's rule to show the answer does not move.
 - **Honest refusal is designed behavior.** "Nothing is cookable" names the closest recipe and what is missing, and passes the evaluation when correct.
 
 ## Operating characteristics
@@ -172,11 +181,11 @@ Each passed its unit tests: the code was correct and was never called correctly,
 ## Limitations and known gaps
 
 - Single user by design: no authentication. Taste preferences (restrictions, dislikes, household size, cook time, protein, favourite cuisines) are kept per browser in localStorage and sent with each request; the pantry, meal history, grocery list and the rated-meal cuisine scores are one shared set on the server.
-- The demo pantry is one pantry: 73 of 250 recipes are cookable from it (re-measured 2026-12-29; photo items, spices, and a hand-added section of kitchen basics), so passes speak to this pantry only. That count was 68 before water and ice stopped being treated as shoppable ingredients; on the author's live 80-row pantry the same change took cookable recipes from 6 to 13 of 250.
+- The demo pantry is one pantry: 78 of 250 recipes are cookable from it (re-measured 2026-12-31; 73 on 2026-12-29, before salt, pepper and oils were assumed and the modifier rules moved; photo items, spices, and a hand-added section of kitchen basics), so passes speak to this pantry only. That count was 68 before water and ice stopped being treated as shoppable ingredients; on the author's live 80-row pantry the same change took cookable recipes from 6 to 13 of 250.
 - Dimension 1 fails and will until a stronger vision model is reachable.
 - The full evaluation cannot complete on the current rate limit, so it is manual-only (`eval-full.yml`). Dimension 3 still gates every PR.
 - `d4_13`, the case where the reasoning step once overrode a correct freshness ranking, failed in all 7 recorded runs from 2026-11-06 to 2026-12-11 and in a 2026-12-26 dinner-hour re-run, and has passed in all 5 runs since. The cause of the change is not established.
-- Freshness at dinner hours is untested, and at dinner hours an expiring ingredient whose only recipes are desserts is flagged and then matched to nothing (the search drops desserts at 17:00); the user is not told why. Dimension 5 reads corpus tags for five restrictions (the tautology Dimension 2 had), and Dimensions 2 and 5 are not established as clock-independent.
+- Freshness at dinner hours is untested, and at dinner hours an expiring ingredient whose only recipes are desserts is flagged and then matched to nothing (the search drops desserts at 17:00); the user is not told why. Dimensions 2 and 5 are not established as clock-independent. (Dimension 5 used to read corpus tags for five restrictions, the tautology Dimension 2 had; it now judges by ingredient.)
 - The meal planner's ingredient-overlap term reduces the number of distinct ingredients to buy by 3.4% pooled (3.4% to 7.7% across the pantry states and histories tried), and its median effect is 0%: the typical plan sees no change. It helped in 35 of 100 scenarios, changed nothing in 41 and made the plan worse in 24 (`scripts/measure_overlap_effect.py`). The earlier "about 22%" is retracted.
 - `cooking_skill` and `budget_sensitivity` have no code effect; they reach the model only as prompt text.
 - Nutritional restrictions are disclosed, not enforced. Halal and kosher are partial: slaughter and certification cannot be verified.
@@ -203,7 +212,7 @@ cd mealsight/backend
 uv sync
 # Build the databases offline from the pinned recipe snapshot (or `uv run mealsight-seed` to fetch live from TheMealDB)
 uv run python -m mealsight.seed.seed_all --from-snapshot
-# Seed the demo pantry (89 rows) from test_data/demo_pantry.json (optional: the app also starts on an empty pantry).
+# Seed the demo pantry (88 rows) from test_data/demo_pantry.json (optional: the app also starts on an empty pantry).
 # It refuses to run while ANY uvicorn or MealSight server is running on the machine, so stop those first.
 PYTHONPATH=. uv run python ../scripts/reset_demo_pantry.py
 uv run uvicorn mealsight.api.app:app --port 8000
@@ -240,7 +249,7 @@ Scorecards land in `backend/eval/results/`; compare one with the baseline via `p
 
 ## Tech stack
 
-Python 3.11, FastAPI, LangGraph, FastMCP, SQLite (aiosqlite), Pydantic; React 18, TypeScript, Vite, Tailwind; Mistral, Groq, OpenWeatherMap, TheMealDB (recipe corpus); uv, ruff, mypy `--strict`, pytest (3,304 backend tests), vitest (624 frontend tests), GitHub Actions.
+Python 3.11, FastAPI, LangGraph, FastMCP, SQLite (aiosqlite), Pydantic; React 18, TypeScript, Vite, Tailwind; Mistral, Groq, OpenWeatherMap, TheMealDB (recipe corpus); uv, ruff, mypy `--strict`, pytest (3,900 backend tests), vitest (825 frontend tests), GitHub Actions.
 
 ## More detail
 
@@ -252,6 +261,15 @@ Python 3.11, FastAPI, LangGraph, FastMCP, SQLite (aiosqlite), Pydantic; React 18
 | [docs/VISION_FINDINGS.md](mealsight/docs/VISION_FINDINGS.md) | Vision model choice, the retirement, the faithfulness check |
 | [docs/vision_benchmark_report.md](mealsight/docs/vision_benchmark_report.md), [docs/vision_diagnostic_report.md](mealsight/docs/vision_diagnostic_report.md) | The original vision benchmark and diagnostics |
 | [docs/KNOWN_ISSUES.md](mealsight/docs/KNOWN_ISSUES.md) | Deferred findings |
+| [docs/API_REFERENCE.md](mealsight/docs/API_REFERENCE.md) | The 46 MCP tools, the REST routes and the WebSocket messages, generated from the code and checked by a test |
+| [docs/SECURITY_AND_PRIVACY.md](mealsight/docs/SECURITY_AND_PRIVACY.md) | Keys, no authentication, where photos and audio go, what using the demo means |
+| [frontend/README.md](mealsight/frontend/README.md) | Running, checking and navigating the frontend |
 | [docs/WHAT_WENT_WRONG.md](mealsight/docs/WHAT_WENT_WRONG.md) | The defects that cost the most, by kind, and what changed: duplicated rules, data dropped, checks that could not fail, figures retracted |
 | [docs/SCOPE_AND_TRADEOFFS.md](mealsight/docs/SCOPE_AND_TRADEOFFS.md) | What the project deliberately does not do, and why: scope decisions, not bugs |
 | [backend/eval/README.md](mealsight/backend/eval/README.md) | Log of every evaluation run and correction |
+
+## Licence
+
+The source code is MIT ([LICENSE](LICENSE)). The bundled data is not covered by it: the recipe snapshot (TheMealDB), the
+USDA-derived tables, the volume weights that cite King Arthur Baking, the 30 test photographs (Roboflow "aicook") and the
+fonts and icons each keep their own terms, listed in [NOTICE](NOTICE).

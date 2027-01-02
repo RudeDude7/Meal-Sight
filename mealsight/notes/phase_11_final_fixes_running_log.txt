@@ -12,7 +12,7 @@ copies: section 3 (numbers), section 4 (open items: strike or delete what is don
 section 5 (what the recorded evaluation scores describe). Keep entries short; if one
 needs a page, give it its own notes file and leave a pointer here.
 
-Last updated: 2026-12-30 (entries 1-133; 119a-119f unnumbered extras). Sections 1, 3, 4, 5 and 6 were rewritten on that date: they had not been kept in
+Last updated: 2026-12-30 (entries 1-134; 119a-119f unnumbered extras). Sections 1, 3, 4, 5 and 6 were rewritten on that date: they had not been kept in
 place since 2026-12-14 and described a system that no longer exists.
 
 
@@ -2515,6 +2515,36 @@ place since 2026-12-14 and described a system that no longer exists.
  - EVAL CASES. d4_13 now passes; d4_08 and d4_09 were re-derived (Feteer Meshaltet became a 1.0 match from staples and beat the designed winner); D3, stale since the staples and accent changes, re-derived (d3_07, d3_14,
    d3_23, d3_27) and is 1.0 on 32 cases; D4 mechanics 15 of 15.
  - CHECKS. 11 of 13 mutations fail a test (one redundant, one equivalent). Backend 3899 passed, 3 deselected; frontend 817; ruff, mypy clean. Eval run and baseline re-record still owed.
+
+134. SINCE ENTRY 118 IN ONE PLACE (2026-12-29 to 2026-12-31; the local full evaluation was running when this was written; detail is in entries 120-133)
+ - CONTAINER RULE AND DATABASE (120). settle_amounts is the one rule; 4 triggers + pantry_name_unique; real pantry.db migrated after a backup-API copy (every row of all 9 tables identical); 19 of 19 violating
+   statements refused. Fuzz: 1,006 pantry operations on scratch copies (seeds 1-5: 286 + 288 + 143 + 145 + 144) plus 720 in the suite (6 seeds x 120), no violation. The first property testing in the project.
+ - PLAN COHERENCE (121). coherent_plan on every write. The fuzz found undo as the bug; adding a RENAME operation to the harness then found a SECOND writer that broke the same invariant (it had looked as if undo
+   was the only one). 8 seeds x 120 steps clean after the fixes; before them seeds 1, 3, 4 (six seeds, no rename) and 1, 3, 6 (with rename) failed.
+ - GUARDRAIL AUDIT (122, 123). 2,001 API probes: 1,495 were 422s returning the raw pydantic error list (up to 10 MB of the sender's own value); fixed, 0 leak markers on the rerun. Required request_summary marker so
+   {} or another question's JSON no longer counts as "asked for nothing"; user-reachable gaps (101st dislike, invisible characters, bombs, refunds on any failure).
+ - TEST SESSION (124). Two overlays over an unchanged fixture (its hash is in the baseline). Cook share over 59 recipes from one fresh pantry: 14% of matched lines deducted in the evaluation state (51 of 359)
+   against 70% in the session state (253 of 359).
+ - MANUAL PASS (125) and LIMITER (126). What-if panel, edit form wording, part purchase; lone text recommendation 31.9 s and 32.2 s -> 3.0 s by making the limiter a sliding window.
+ - BUG SESSION, FINDINGS 1-7 AND 11. Cooking a day you cannot make (127); accents, verbs and prepositions damaged by the match key (128); photo staples, photo items, the setup wizard, "No match this time" (130);
+   eggs counted as the protein (129); wording (131). Wrong counts beside names: one rule (131). A clean clone could not start (131).
+ - WE GARBLED THOSE NAMES OURSELVES. The session overlay rewrote 8 fixture names as "garbled vision output". 5 were our own pipeline, broken three ways: accent stripping ("cream or demi cr me", "cream demi ecr me"),
+   the singularizer turning "looks" into "look" ("meat look like ham or pork", "meat look like pork or beef"), and container stripping leaving a dangling preposition ("strawberry in"). The model wrote "Meat looks
+   like ham or pork"; we broke it in transit, then cleaned up the wreckage and called it the model's. 3 were the model's ("yogurt or dairy product champlain", "meat unspecified type", "nut unspecified type").
+ - PROTEIN (129). Egg was the protein of 63 of 250 recipes (41 of 60 desserts); now 7. One function for Taste insights, repetition, preferences and the plan cards; 84 of 250 recipes have no protein identified
+   (60 desserts, 21 genuinely none, 2 missing terms since added, 1 with no egg in its corpus entry).
+ - EVALUATION TAUTOLOGIES (132). Three of five dimensions graded with the system's own output: D2 (found 2026-12-26; tags), D5 (tags, then the ranking's own protein function) and D4 (the system's normalizer
+   deciding whether "Unsalted Butter" is butter). With every recipe tagged vegetarian the old D5 check called all 250 aligned; the new one 99 (151 contradictions). D3 was clean because its expected answers were
+   written by hand. D2's soft cuisine and D1's synonym map are still shared (KNOWN_ISSUES 34).
+ - MODIFIERS (133). The test per word: could someone holding the plain item cook the recipe? Across 250 recipes and 10 expiring items (2,500 pairs) 29 freshness verdicts differed from the old rule.
+   10 match scores moved, all up; one cookability flipped (77 -> 78). The real recipes.db was rebuilt from the re-deduped snapshot (digest 2ff594d98f58); the cream rows in the demo pantry were merged into one carton row.
+ - A RED GATE HIDES THE NEXT FAILURE. Dimension 3 (no API calls, expected answers by hand, threshold 1.0) had been failing 4 of 32 cases (0.875): two from the staples change (d3_14, d3_23), one from the
+   singularizer fix ("fries" stays "fries", d3_07), one from this week's modifier decision (plain chocolate, d3_27). Nobody saw it because the comparison gate was already red on provenance. Re-derived; 1.0 on 32.
+   Dimension 4's no-model stand-in had returned an empty ExtractionAnswer (the marker of entry 123 rejects it), so the mechanics run scored 0.067; fixed.
+ - VERIFICATION THAT COULD NOT FAIL, THIS WEEK. Three more evaluation checks (above) and 8 tests that passed with the behaviour removed: 1 in the pantry rule, 2 in the normalizer (the -us rule, the repair
+   guard), 3 in the protein work, 1 in the fresh-directory start (the suite's isolation had already created the databases), 1 in the nutrition collision order. All 8 were found by the assistant's own mutation runs
+   and strengthened before the change was reported.
+ - TO DO. The full evaluation run (local, IsolatedWorld, min_rpm 2) and the baseline re-record. Do not run eval.compare --update before the numbers are seen.
 
 ---------------------------------------------------------------------
 5. WHAT THE RECORDED EVALUATION SCORES DESCRIBE

@@ -98,7 +98,7 @@ threshold, no specificity, no synonyms, avoid filter off, can_cook ignoring crit
 make cases fail. One did not (removing the protected-term list changed nothing), which exposed a weak case; it was replaced.
 
 **Scorer verification.** Every scorer has known-answer fixture tests (a dietary violation fails; a correct refusal
-passes; a score right with a misclassified ingredient fails; and so on). 3,304 backend tests and 624 frontend tests (counted 2026-12-29) cover the system and the suite.
+passes; a score right with a misclassified ingredient fails; and so on). 3,900 backend tests and 825 frontend tests (counted 2026-12-31) cover the system and the suite.
 
 **Provenance.** Every scorecard records: model ids; hashes of the three prompts; hashes of the lexicons and rule sets in
 code (diet groups, dietary vocabulary, protein lexicon, cuisine families, avoid groups, restriction-detection patterns,
@@ -340,6 +340,59 @@ scores and all its provenance hashes were re-recorded from it in one operation.
 
 ---
 
+## 3c. The evaluation's own rules (2026-12-31; a re-run is pending)
+
+Three of the five dimensions were grading with the system's own output. Dimension 3 was clean (its expected answers are
+written by hand) and Dimension 1's scorer shares only a synonym table.
+
+| Dimension | What it asked the system | What it does now |
+|---|---|---|
+| 2 (found 2026-12-26) | Whether a recommendation satisfied a restriction, by asking whether it carried the tag the filter filtered on. It would have scored 1.000 with every tag wrong | Judges every restriction from the recipe's own ingredient list with the scorer's own word list (45 contradictions flagged on the old corpus) |
+| 5, restrictions | The same question for vegetarian, vegan, dairy-free, gluten-free and nut-free. With every recipe tagged vegetarian it called all 250 aligned | Judges by ingredient: 99 aligned, 151 contradictions flagged. On the real corpus 96 vegetarian tags, 0 contradictions |
+| 5, protein | Whether a recipe had the preferred protein, with the ranking's own `names_include_protein` | `eval/ownrules.has_protein`: the protein as an ingredient of its own, never a stock, sauce or seasoning |
+| 4 | Whether a recipe uses an expiring item, with the system's normalizer, synonym table and specificity rules. It agreed with the system that "Unsalted Butter" is not butter | `eval/ownrules.uses_item`, written from intent (below) |
+
+**What "uses the expiring item" means here.** A recipe uses a pantry item when one of its ingredient lines is that food as a
+person reading both would say: the same food in other words ("Tomatoes" and "tomato", "scallion" and "spring onion"); a finer
+line over a plainer item ("chicken thighs" over "chicken") or the reverse ("red onion" for an "onion"), because the item is
+still what is being cooked; never a different food that shares a word (cream is not in "cream cheese", an onion is not a "green
+onion", chicken is not in "chicken stock", butter is not in "peanut butter"); and a curing or processing word on one side only
+makes a different product ("smoked salmon" is not salmon to cook, "dried apricots" are not apricots). Cookability still comes
+from the matcher, which Dimensions 1 and 3 validate separately. The module imports nothing from `mealsight.matching`.
+
+**How each was verified: by corruption.** The food check still answers "tomato" is in "Tomatoes" and "milk" is not in "Beef" when
+the system's normalizer is replaced by one that returns "everything"; the protein check still rejects a beef recipe for a
+chicken preference when the system's protein function always returns true. Swapping either back to the system's function fails
+a test.
+
+**Still shared, logged, not worth another run** (KNOWN_ISSUES #34): Dimension 2's soft cuisine (`cuisines_match`) and Dimension
+1's synonym table.
+
+**Found on the way, and what changed in the cases.**
+- The shared scorer's vegetarian word list lacked prosciutto, pancetta, gammon, rabbit, pheasant, partridge, meatball, dripping,
+  kidney and bone broth, so a recipe wrapped in prosciutto passed as vegetarian. Added, with a guard so kidney beans are not
+  organs.
+- Dimension 4's no-model stand-in returned an empty extraction answer, which the required `request_summary` marker rejects, so
+  the mechanics run scored 0.067. Fixed.
+- Dimension 3, which needs no API calls, was failing 4 of 32 cases (0.875) without anyone seeing it, because the comparison gate
+  was already red on provenance: d3_14 and d3_23 (salt and oil are assumed on hand), d3_07 ("fries" is not "fry") and d3_27
+  ("plain chocolate" is no longer "chocolate"). Each expectation was re-derived by hand and is annotated in `cases3.py`;
+  Dimension 3 is 1.000 on 32 cases again.
+- Dimension 4's mechanics run, once it could run at all, scored 0.933: d4_13 showed the independent rule saying Feteer Meshaltet
+  uses the expiring butter and the system's freshness flag saying it does not ("Unsalted Butter" was not "butter"). That was a real
+  production gap, and the modifier change (KNOWN_ISSUES #31) closed it. The same change made Feteer Meshaltet a 1.0 match from the
+  staples alone, which outscored the designed winners of d4_08 and d4_09 and turned them into case defects (13 of 15). Their
+  pantries were corrected in `cases4.py` (`CORRECTIONS`) and the derivations rewritten; the mechanics run is 15 of 15.
+- The Dimension 5 case-design check, replayed offline under the new rules, shows 0 of 20 cases with a hand-aligned recipe that is
+  not aligned or cookable.
+
+**What will move in the next recorded scorecard, and why.** Provenance: `matcher_normalization` (the modifier lists, the new phrase
+modifiers, the accent fold table, the not-plural list); `recipe_protein` and `assumed_available` (new components);
+`recipe_corpus` (three duplicate butter lines merged; digest `2ff594d98f58`); the pantry content hash (88 rows, `943fc298df17`,
+recorded as a third equivalent with its own row count); the extraction prompt (the required `request_summary`). Measured on all
+250 recipes, old code and corpus against new, on the eval pantry: 10 match scores move, all up; one cookability flips (Salmon Eggs
+Eggs Benedict); 78 of 250 cookable where there were 77.
+
 ## 4. Dimension 1's failure and its cause
 
 Dimension 1 fails (0.488 at first, 0.462 in the 2026-12-11 re-baseline, 0.542 after the 2026-12-12 prompt change, 0.548 in the 2026-12-26 run, against 0.60) and the cause is not a regression in the code. The original model, `mistral-medium-2505`,
@@ -364,8 +417,8 @@ These are open, measured, and deliberately not hidden by the passing scores abov
    chose Pancakes, which does not); the same override produced two other failures earlier (d4_06, d4_09). It failed in all 7
    recorded runs between 2026-11-06 and 2026-12-11 and in the 2026-12-26 dinner-hour re-run, and passed in all 5 runs since. Nothing
    here says why. How far the final choice may depart from the ranking is still not decided.
-   - **Dimension 5 reads corpus tags for the five tag-backed restrictions** (`in_aligned_set` in `eval/dimension5.py`), the same
-     tautology Dimension 2 had: it decides whether a recipe is aligned from the tags the system filtered by. Not yet fixed.
+   - **Dimension 5 read corpus tags for the five tag-backed restrictions**, the same tautology Dimension 2 had. Fixed 2026-12-31:
+     it judges by ingredient now (section 3c).
    - **Dimensions 2 and 5 are not established as clock-independent, and freshness at dinner hours is untested** (section 2, "The
      clock"). At dinner hours an expiring ingredient whose only recipes are desserts is flagged and then matched to nothing, and the
      user is not told why (KNOWN_ISSUES #15).
@@ -379,7 +432,7 @@ These are open, measured, and deliberately not hidden by the passing scores abov
    alcohol, shellfish and meat-with-dairy are excluded, and the answer says that slaughter and certification cannot be verified.
 4. **Provenance hashes do not cover code logic** (above); a behavioural change to ranking shows only in the git diff hash. Treating
    water and ice as available is such a change: it moved no hash and took cookable recipes from 6 to 13 of 250 on the 80-row live
-   pantry (73 of 250 on the demo pantry, re-measured 2026-12-29).
+   pantry (73 of 250 on the demo pantry, re-measured 2026-12-29; 78 on 2026-12-31).
 5. **Not covered by a dimension:** the multi-day meal planner (it received the same profile fixes and has unit tests but no
    scored cases), the `find_substitutions` tool (documented to ignore the user's diet), and the cook endpoint's use of the matcher.
 6. **Operational quirk, no longer observed:** earlier runs did not exit by themselves after writing the scorecard (an open

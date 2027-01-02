@@ -69,6 +69,42 @@ A check that cannot fail and a check discarded for failing are the same mistake 
 not read as evidence about the thing it was supposed to test. The log does not say how long the dislike check went without a
 test.
 
+**The evaluation was grading with the system's own output.** Three of the five dimensions did it. Dimension 2's aligned check asked
+whether a recipe carried the tag the filter had filtered on, and would have scored 1.000 with every tag wrong (found 2026-12-26; it is
+the 45 contradictions in section 1). Dimension 5 did the same for the five tag-backed restrictions, and then judged protein with the
+ranking's own function, so a change to either moved the answer and the grade together. Dimension 4 asked the system's normalizer whether
+an expiring "butter" is used by a recipe that lists "Unsalted Butter": the system said no, and so did the check. The measure of how blind
+the Dimension 5 check was: tag all 250 recipes vegetarian and it calls all 250 aligned; judged by ingredients it calls 99, so it flags 151
+contradictions. Dimension 3 was clean, because somebody wrote its expected answers by hand. Two narrower instances remain and are logged
+(Dimension 2's soft cuisine, Dimension 1's synonym map). The fix in each case was to write the evaluation's own rule from intent, in a
+module that imports nothing from the code under test (`eval/ownrules.py`), and to show by corruption that it no longer moves when the
+system's rule is broken.
+
+**What a count of eighteen means.** Building quickly with an assistant does not spread errors evenly; it concentrates them in the
+verification. Wrong code usually announces itself: it crashes, it fails a test, it looks wrong in the browser. A wrong check never does,
+because its whole output is "passed". A type checker that checks zero files, a lint run read through `tail -1`, a test that cannot fail
+because the fixture already made it true, a scorer that asks the system the very question the system is being graded on: each reports
+success, and success is the one result nobody goes looking into. So eighteen instances in one project is not carelessness that a more
+careful week would have avoided. It is where this way of working puts its failures, and it will put them there again. The defence is not
+trying harder to write correct checks; it is breaking the thing on purpose (remove the behaviour, corrupt the input, mutate the rule) and
+watching whether the check notices. A check that has never been seen to fail has not yet shown that it can.
+
+**The count.** Seven rows above. This week added three evaluation checks that could not fail (Dimension 5's restrictions and protein,
+Dimension 4's food matching) and eight tests that passed with the behaviour removed: one in the pantry rule, two in the normalizer,
+three in the protein work, one in the fresh-directory start (the suite's isolation had already created the databases it was supposed to
+find missing) and one in the nutrition-table collision order. Eighteen in all. The part worth saying is how the eight were found: by the
+assistant's own mutation run, before it reported the change, and each test was strengthened until it failed with the behaviour removed.
+The evaluation instances were found the other way: one was raised by the user and the others turned up when the assistant was asked
+whether the same shape existed elsewhere.
+
+**A red gate hides the next failure.** Dimension 3 needs no API calls, has hand-derived expectations and a threshold of 1.0. It was failing
+4 of 32 cases (0.875) and nobody saw it: two cases broke with the staples change, one with the singularizer fix ("fries" stays "fries",
+not "fry"), and one with the modifier decision (plain chocolate). The comparison gate was already red on provenance, so one more red
+line did not read as news. Dimension 4's no-model run was in the same state for a different reason: its stand-in model returned an empty
+extraction answer, which the required `request_summary` marker now rejects, so the mechanics run scored 0.067 and would have failed every
+case. Both were found only when the suite was run offline, case by case, to see what the gate would say. A gate that is expected to fail
+cannot be the only thing that reports a failure.
+
 The same failure turned up in the tool used to catch it: twice a mutation check "passed" because a string replacement did not
 match (a formatter had changed the code) and nothing had been mutated. Edits made for a check now assert that they applied.
 
@@ -94,6 +130,16 @@ fixed set of requests and one model at temperature 0, so it describes one config
 **The extraction step inverted a request.** "Anything with chicken, for 4 people" was extracted as `avoid ingredients: chicken`,
 the opposite of the request, and the recommendation then correctly avoided chicken. It was found in the same runs and left
 untouched at the time. Later work gave wanted foods their own fields (entries 90 and 91), but this phrase has not been re-checked.
+
+**We garbled those names ourselves.** The test-session pantry rewrote eight names as "garbled vision output". Five of the eight were our
+own pipeline, broken three different ways: accent stripping ("cream or demi cr me", "cream demi ecr me"), a singularizer that turned "looks"
+into "look" ("meat look like ham or pork", "meat look like pork or beef"), and container stripping that left a dangling preposition behind
+("strawberry in"). The model wrote "Meat looks like ham or pork"; the match key damaged it in transit, and the wreckage was then cleaned up
+and described as the model's. Only three of the eight were the model's own ("yogurt or dairy product champlain", "meat unspecified type",
+"nut unspecified type"). A separate check of all 697 distinct recipe ingredient names showed the damage reached far less of the corpus than
+of typed input (two names with accents, one recipe that could not match): the defect lived where people type. Fixing the key (a fold for
+accents, a list of words that are not plurals, a dangling-word rule) changed one recipe's score across the whole corpus. The lesson is
+about attribution: before a name is called the model's, check what the pipeline did to it.
 
 ## 5. Measurement
 
@@ -147,6 +193,33 @@ checkpoint, 9 look sound, 9 are suspect (2 to 33 minutes of possibly missing wri
 every table; `data/backups/README.md` gives every file its verdict. The assistant fell into the same trap once more while
 investigating: a plain file copy of the corpus had silently lost the reparse that lived in its WAL.
 
+## 7. What property testing found, and what it could not
+
+**The first property testing in the project.** Until this week the tests were examples somebody thought of. The pantry's container rule was
+put under a fuzz: 1,006 operations on scratch copies (five seeds), plus 720 more inside the suite (six seeds of 120), and the rule was
+enforced both in application code and by database triggers. The grocery plan's own invariants were held to the same kind of test: eight
+seeds of 120 steps, clean after the fixes. The fuzz had found three ways to break the container rule that no example test had tried (a
+count-only removal on a tracked row, blank plus blank, a fractional container count given with a size) and, on the plan, the "removed line
+comes back after it was bought" bug on three of the first six seeds.
+
+**A fuzz only finds bugs in the verbs it knows.** The plan fuzz exercised the operations it had been given, and undo looked like the only
+writer that could corrupt a plan. Then a rename operation was added to the harness, and it found a second writer that broke the same
+invariant (renaming a line onto a bought or removed name left it both stocked and on the list). Every other writer held. The coverage had
+been a list of verbs somebody chose, and the second bug lived in the one nobody had listed. A property test states an invariant, but what it
+checks it against is still the operations written into it.
+
+## 8. The path nobody walked
+
+A clean clone could not start the app, and the README path had, in effect, never been followed from nothing. Walking it in a scratch copy
+with no `data/` found, in order: the grocery migration ran before the pantry tables existed ("no such table"), and the three servers
+creating the same new database files at once failed with "database is locked"; `.env.example` held bare names with no `=`, so the copy the
+README tells you to make failed with "Missing required environment variable(s)" even for the offline seed; a seed that failed printed its
+traceback and then hung the terminal, because an open database connection kept the process alive; the README said the demo pantry has 90 rows
+(it has 89); and the reset script refuses to run while any uvicorn or MealSight process is running anywhere on the machine, which nothing
+said. Every unit test and every evaluation run had started from a machine that already had a working `data/`. Fixed by creating the databases
+in order at startup, a corrected example file, closing connections on failure, and README text for each gap; a test now deletes the isolation's
+pre-created databases before it starts the app.
+
 ## What this changed about how it is built
 
 - A rule has one definition, callers import it, and a test fails if a second appears.
@@ -154,3 +227,6 @@ investigating: a plain file copy of the corpus had silently lost the reparse tha
 - The local check is the CI check, by the same command, judged by its exit code.
 - A figure is quoted only if a script in the repository produces it; otherwise it is dated or left out.
 - Real data is touched through the backup API on a copy, behind a guard, never by file copy and never by default.
+- An evaluation check takes its expected answer from a rule written for the evaluation (or by hand), never from the code under test; a corruption test shows it does not move when the system's rule is broken.
+- A gate that is expected to fail is not the only thing that reports failures: each dimension that can run offline is run offline, and its own result is read.
+- A README is followed from an empty directory before it is trusted.

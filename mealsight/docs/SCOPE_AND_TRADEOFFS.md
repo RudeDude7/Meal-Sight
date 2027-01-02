@@ -257,7 +257,9 @@ display only. It never changes `can_cook`, the score, a threshold or any evaluat
 could be expressed for about 90% of matched lines, so entering every packaged item's amount was projected to move
 coverage from about 19% to about 83%. Conversion has grown since (see "Where quantity tracking reaches"): measured on the
 author's pantry on 2026-12-28, the share of matched lines that deduct went from 13% to 74% once the 45 rows that matter had a
-container amount (Add Item takes one, and Edit can add one to an existing row). The feature is a modest display today and grows with
+container amount (Add Item takes one, and Edit can add one to an existing row). The test-session pantry built on 2026-12-30 (those 45
+rows sized, in `test_data/demo_pantry_amounts.json`) measures the same effect on the demo: across 59 recipes cooked from one fresh
+pantry each, 14% of matched lines deduct in the evaluation state (51 of 359) and 70% in the session state (253 of 359). The feature is a modest display today and grows with
 every amount entered; cross-day demand, the next gap, is now tracked too ([KNOWN_ISSUES.md](KNOWN_ISSUES.md) #10), and binds on exactly the lines this section says can be checked.
 
 ### Where quantity tracking reaches
@@ -413,7 +415,7 @@ Three rules follow, each chosen so that a number is never more confident than it
 
 These are choices about how the suite was built. Full detail is in [EVALUATION.md](EVALUATION.md) section 6.
 
-- **The pantry fixture is one pantry** (73 of 250 recipes cookable, re-measured 2026-12-29; all the recorded scores were measured on it); about twenty of Dimension 2's thirty original
+- **The pantry fixture is one pantry** (78 of 250 recipes cookable, re-measured 2026-12-31; 73 on 2026-12-29; all the recorded scores were measured on it); about twenty of Dimension 2's thirty original
   recommendations came from the same six recipes.
 - **Dimension 2 was re-baselined after the fact.** The first run scored 20/30 with 0 violations. Three expectations were then found to
   be wrong against the pantry and corrected, one changed by design, and the pipeline changed too. Original values are kept, but 20/30
@@ -661,6 +663,125 @@ by a retag.
 - **A purely numeric string is accepted as an ingredient name.** This is deliberate. A rule that rejected digits-only names would
   also reject real ones: "00 flour" and "7UP". The cost is that a mistyped quantity such as "123" is stored as an ingredient
   instead of being refused. Accepting it is the smaller harm, so it is accepted.
+
+## Ingredient names: what the match key changes, and what it refuses to change
+
+Every ingredient name (a typed item, a photo's label, a recipe line) becomes a **match key** by `normalize_ingredient`. The key is
+what matching, the pantry's unique index, the synonym table and the nutrition table compare; the name as typed is kept beside it
+(`display_name`). Defects in the key are defects in everything built on it, so it is measured against the corpus each time it
+changes (KNOWN_ISSUES #30 and #31).
+
+**What it does to a name.**
+- **Accents fold** (NFKD, combining marks dropped, ß æ œ ø ł đ mapped) before lowercasing: "Crème fraîche" and "creme fraiche" are
+  one ingredient. It used to turn each accented letter into a space (`cr me fra che`), and "açaí" became nothing. Letters of other
+  scripts are still refused. The fold table, the lists below and the key pattern are hashed into the evaluation's provenance; the
+  hash used to cover the word lists but not the rule, which is why the damage went unnoticed.
+- **A vulgar fraction is a quantity and is dropped** ("½ avocado" is "avocado"). A first version of the fold turned it into "1 2".
+- **An apostrophe joins and an ampersand is "and"**: "Hellmann's" is `hellmann`, not `hellmann s`; "Mac & Cheese" keeps its "and".
+- **Words that only end in s are not plurals**: verbs and hedge words ("looks", "seems", "contains"), "citrus", "status", "swiss",
+  every word ending in -us. "chillies" is "chilli" and "cookies" is "cookie" (they used to be "chilly" and "cooky", which no longer
+  agreed with their singulars), and "cheeses" is "cheese".
+- **Stripping a container word leaves no dangling preposition**: "strawberries in container" is `strawberry`, not `strawberry in`.
+
+**Who it hurt, and who was blamed.** The damage reached almost nothing in the corpus (two ingredient names carry an accent, and one
+recipe, Lamb Rogan josh, could not match "Tomato Purée") because recipe text is ASCII; it lived in what people type and what a
+vision model writes. The test-session pantry rewrote eight names as "garbled vision output"; **five of the eight were the pipeline's
+own damage, broken three ways** (accent stripping, "looks" becoming "look", container stripping), and only three were the model's
+("yogurt or dairy product champlain", "meat unspecified type", "nut unspecified type"). The model wrote "Meat looks like ham or
+pork" and the key broke it in transit. A safety net (`pantry/name_repair.py`) recomputes a stored key from what was typed at
+start-up, cheap and idempotent, and reports a collision between two real rows instead of merging them.
+
+**Modifiers: which words change the food.** For each word the test is whether someone holding the plain item could cook the
+recipe. Butter for "unsalted butter": yes. Apricots for "dried apricots": no.
+- **Stripped (the plain item cooks it):** salted and unsalted, skimmed and semi-skimmed, full-fat, low-fat, reduced-fat, fat-free,
+  free-range, extra virgin, organic, potato varieties (charlotte, floury, waxy, maris piper, russet, yukon); and, as before,
+  fresh, chopped, minced, diced, whole (milk), plain (flour, yogurt), frozen (peas), dried (oregano, thyme), ground (cumin).
+- **Kept, as protected terms (a different ingredient):** frozen yogurt; dried apricot, fruit, cranberry, fig, mango, tomato and
+  mushroom (and sun-dried tomato); ground almond, hazelnut, walnut, pecan and ginger; plain chocolate; whole wheat; hot chocolate
+  and hot pepper; salted cod.
+- **Calls that could go either way, decided:** smoked salmon stays a separate product (nobody poaches it); "ground beef" and
+  "minced beef" stay "beef" because in this corpus "beef" stands for mince; raw and cooked prawns are a real distinction this
+  corpus does not exercise, so both strip; ground ginger is linked to ginger in the specificity rules (`GENERIC_PARENT`) instead
+  of being protected outright, because 11 of the corpus's 24 "Ginger" lines are in teaspoons, so a spice jar cooks them (fresh
+  ginger only partly satisfies a line that wants ground). Protecting it outright cost 25 ginger matches; the link recovers them.
+- **Nutrition keeps what matching drops.** Unsalted butter has 11 mg of sodium per 100 g and salted 643; semi-skimmed milk 46 kcal
+  and whole 61. `nutrition_key` keeps salted, unsalted, skimmed and the fat phrases, and the nutrition table is looked up under it
+  first; two names that share a key resolve to the plainly named entry. The volume-weight chart is keyed by the matching key.
+- **An expiring item counts as used by a recipe that holds a finer form of it** ("chicken" expiring, "chicken thighs" in the
+  recipe): a partial match is still cooked with the item.
+
+**Measured (all 250 recipes, old code and corpus against new, on the eval pantry):** 10 match scores move, all up; one cookability
+flips (Salmon Eggs Eggs Benedict, 77 to 78 cookable); three recipes lose a duplicate butter line the seed-time dedupe now
+catches (Apple Frangipan Tart, Salmon Eggs Eggs Benedict, Strawberry Rhubarb Pie), which is a corpus change (new digest
+`2ff594d98f58`).
+
+## What counts as a recipe's protein
+
+**One function** (`matching/recipe_protein.py`) answers "what is this dish made around" for the Taste insights page, the repetition
+check, the learned protein preferences and the meal plan's cards and weekly cap, so they cannot disagree. Before it, six places
+picked or used a protein from one shared word list (two for users, the stored ingredient importances, the request vocabulary, the
+pantry's category guess and the frontend's icon choice), and the two that named a protein for users agreed only by accident.
+Egg was the answer for **63 of 250 recipes (25%), including 41 of 60 desserts**; it is now 7. The same list also read "Egg Plants" as
+egg, took chicken from a chicken stock and fish from fish sauce (11 recipes), and could never match beans, lentils or chickpeas
+(its terms were plural, and names are singularized before they are compared: 19 recipes got no protein at all).
+
+**The rule.** In order: an animal protein or tofu, tempeh or paneer (the first named, in ingredient order); a legume (chickpea,
+lentil, a bean that is not a vegetable or a flavouring; green beans, vanilla and coffee beans are not legumes, a kidney bean is
+not an organ); and **an egg, only when the recipe is not a dessert, has no baking signature (flour together with sugar or a raising
+agent) and has nothing else to be the protein.** Otherwise the answer is "no protein identified", not a guess. The reason is that
+nothing in an ingredient list tells shakshuka from a cookie by quantity (24 eggs in kafteji, 4 in shakshuka and in a cake) or by
+position; the recipe's category and its baking signature are what differ. Stocks, sauces, pastes, cubes and powders never name
+a protein.
+
+**What it gives.** Egg stays for Shakshuka, Chakchouka, Spanish Tortilla, Kafteji, French Omelette, Provençal Omelette Cake and
+Flamiche. 84 of 250 recipes have no protein identified: the 60 desserts, 21 dishes that genuinely have none (vegetable, pasta and
+cheese, dough), 2 that were missing a term (pilchard, "doner meat", since added) and 1 whose corpus entry contains no egg. A
+single distinct protein shows a sentence ("chicken made up 100% of your meals") and no variety number, since evenness over one
+protein is 0/0 and 0.00 read as "measured and poor".
+
+**Deliberately not changed.** `assign_importances` (the stored critical/important/optional) borrows the same list, and egg
+genuinely IS critical to a cake: it answers "what is essential", not "what is the protein". Changing it would move the corpus hash.
+`matching/protein.py` (request matching and dietary groups), the pantry's category guess and the frontend's protein icons keep
+their own lists.
+
+## What a kitchen is assumed to have
+
+`matching/assumed_available.py` holds two sets. **Tap water and ice** are not a purchase at all: matched, hidden from the
+shopping list, never mentioned. **Salt, pepper and plain cooking oils** (olive, vegetable, sunflower, rapeseed, canola, "oil")
+are matched too, because a recipe blocked only by salt is not blocked, but they are **said**: a recipe that leans on one shows
+"Check you have: olive oil", and the match records which lines it assumed (`assumed_staples`). Flour, sugar, butter, baking
+powder and the spices are not assumed: a flour dough is its flour, so assuming it calls a recipe cookable that is not, and a wrong
+"you can cook this" is worse than a missing one. Flavouring oils (sesame, truffle, peanut) and "salt cod" are ingredients, not
+staples. The measured size of the question: one photo of a fridge shelf makes 0 to 2 of 250 recipes cookable as it is, 1 to 3 with
+salt, pepper and oils assumed and 2 to 7 with every one of the 22 staples the grocery list knows. So the staples rule buys a
+result or two per photo, not a different outcome; a shelf does not hold a recipe (next section).
+
+## The first run: what a newcomer is shown
+
+The home page opens on what the app does ("Photograph your fridge, say what you have, or describe what you are craving...") and
+the three inputs; setup (allergies, diets, dislikes, how you cook) is a dismissible card under them that says what skipping
+costs ("Without it, recipes are not filtered for allergies or diets"), not a screen in front of them. After a photo, a "From your
+photo" card says what the pantry held before ("empty"), how many items the model read, and every item added or changed, with a real
+button to the Pantry page. **The cupboard prompt** ("A fridge shelf alone rarely covers a whole recipe. Photograph your cupboard
+too, or add what you keep in it...") appears only when the run read a photo, **two or fewer recipes are cookable, and the pantry
+holds 30 items or fewer**: a stocked pantry that finds nothing has a different reason, and the advice would be wrong for it. A
+result that found a closest recipe says "Nothing you can cook yet" and links it (`No match this time` is kept for a run that found
+nothing); an empty pantry is named as the reason and the long ingredient list is tucked away; the recipe page reads the pantry and
+says what is missing before its Cook button, and its receipt says "Nothing came off your pantry" when that is the truth. Every count
+beside a name or a unit comes from one rule (`utils/plurals.py`, mirrored in `src/lib/plurals.ts` over shared test vectors), so
+"1 Tomatoes", "2 pieces → 1 pieces" and "3 item(s)" cannot come back. The Pantry page has a search box and the add form at the top.
+
+## A fresh checkout has to start
+
+A clean clone could not start the app, and the README path had effectively never been followed from nothing. Walking it in a copy
+with no `data/` found: the grocery migration ran before the pantry tables existed and three servers creating the same new
+database files at once failed with "database is locked" (startup now creates the three databases in order first);
+`.env.example` held bare names without `=`, so the copy the README says to make failed with "Missing required environment
+variable(s)" even for the offline seed (it now has `NAME=replace-me` values, and any text is enough to start, seed and browse);
+a seed that failed printed its traceback and then hung the terminal because an open connection kept the process alive (closed in
+`finally`); the README said the demo pantry has 90 rows; and `reset_demo_pantry.py` refuses to run while **any** uvicorn or
+MealSight process is running on the machine, which nothing said. All named in the README or fixed (KNOWN_ISSUES #33). The Docker
+and Render path was not walked.
 
 ## The shopping-list overlap measurement
 

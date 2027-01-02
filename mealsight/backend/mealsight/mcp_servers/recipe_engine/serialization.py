@@ -95,10 +95,11 @@ def nutrition_result_to_dict(nutrition: NutritionResult) -> dict[str, Any]:
 def reverse_search_results_to_dict(results: ReverseSearchResults) -> dict[str, Any]:
     """Shape: {"results": [{"id", "name", "cuisine", "meal_type",
     "cook_time_minutes", "match_percentage", "matched_ingredient_names",
-    "recipe_ingredient_count"}, ...], "total_matched": int}.
-    match_percentage is the fraction of the SUPPLIED ingredient list
-    this recipe uses, not the recipe's own ingredient coverage — see
-    mealsight.recipe_engine.reverse_search's own module docstring."""
+    "recipe_ingredient_count", "missing_ingredient_names"}, ...],
+    "total_matched": int}. match_percentage is the fraction of the
+    SUPPLIED ingredient list this recipe uses (mode "uses_list") or the
+    fraction of the RECIPE the supplied items cover (mode "cookable") —
+    see mealsight.recipe_engine.reverse_search's own module docstring."""
     return {
         "results": [entry.model_dump(mode="json") for entry in results.results],
         "total_matched": results.total_matched,

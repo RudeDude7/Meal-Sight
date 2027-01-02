@@ -17,7 +17,7 @@ return what the recipe itself says, never a match or a reason.
 
 from __future__ import annotations
 
-from typing import Annotated, Any
+from typing import Annotated, Any, Literal
 
 from fastapi import APIRouter, Query
 
@@ -58,9 +58,15 @@ async def get_recipe_by_ingredients(
     # is normally expected to have a default) — Query(...) forces the
     # query-param interpretation this GET endpoint actually needs.
     ingredients: Annotated[list[str], Query()],
-    minimum_match_percentage: float = 0.6,
+    minimum_match_percentage: float | None = None,
+    mode: Literal["uses_list", "cookable"] = "uses_list",
 ) -> dict[str, Any]:
-    arguments = {"ingredients": ingredients, "minimum_match_percentage": minimum_match_percentage}
+    """mode "uses_list" (default): recipes ranked by how much of the SUPPLIED list they use, for a short
+    list ("recipes using onion"); minimum_match_percentage defaults to 0.6. mode "cookable": recipes the
+    supplied items can cook, ranked by how much of each RECIPE they cover, for a whole pantry."""
+    arguments: dict[str, Any] = {"ingredients": ingredients, "mode": mode}
+    if minimum_match_percentage is not None:
+        arguments["minimum_match_percentage"] = minimum_match_percentage
     result = await manager.call_tool("recipe_engine", "get_recipe_by_ingredients", arguments)
     return unwrap_mcp_result(result)
 

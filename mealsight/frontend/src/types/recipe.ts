@@ -125,6 +125,8 @@ export interface SubstitutionResult {
  * recipe's own ingredient coverage — so a recipe using all 3 supplied
  * ingredients scores 1.0 regardless of how many other ingredients it
  * also needs. recipe_ingredient_count is shown for context only.
+ * From mode=cookable it is the opposite: the fraction of the RECIPE the
+ * supplied items cover, and missing_ingredient_names lists the rest.
  */
 export interface ReverseMatchedRecipe {
   id: string
@@ -135,6 +137,8 @@ export interface ReverseMatchedRecipe {
   match_percentage: number
   matched_ingredient_names: string[]
   recipe_ingredient_count: number
+  /** mode=cookable only: the recipe's lines the supplied items do not cover. */
+  missing_ingredient_names?: string[]
 }
 
 export interface ReverseSearchResults {

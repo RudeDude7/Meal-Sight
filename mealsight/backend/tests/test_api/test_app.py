@@ -788,7 +788,31 @@ async def test_recipes_by_ingredients_proxies_mcp_data_and_is_matched_before_the
     assert response.json()["total_matched"] == 1
     call_args = next(args for _, tool, args in manager.calls if tool == "get_recipe_by_ingredients")
     assert call_args["ingredients"] == ["egg", "flour"]
-    assert call_args["minimum_match_percentage"] == 0.6
+    # nothing is sent for the bar: each mode applies its own default (0.6 for a list, the matcher's own
+    # can_cook for a pantry), which is what lets the pantry button pass mode=cookable without a made-up number
+    assert "minimum_match_percentage" not in call_args
+    assert call_args["mode"] == "uses_list"
+
+
+async def test_recipes_by_ingredients_passes_the_cookable_mode_and_an_explicit_bar() -> None:
+    manager = FakeManager(
+        responses={
+            ("recipe_engine", "get_recipe_by_ingredients"): ToolCallResult(
+                success=True, data={"results": [], "total_matched": 0}
+            )
+        }
+    )
+    async with running_client(manager) as (client, _manager):
+        await client.get("/api/recipes/by-ingredients", params={"ingredients": ["egg"], "mode": "cookable"})
+        await client.get(
+            "/api/recipes/by-ingredients",
+            params={"ingredients": ["egg"], "mode": "cookable", "minimum_match_percentage": 0.8},
+        )
+        bad = await client.get("/api/recipes/by-ingredients", params={"ingredients": ["egg"], "mode": "x"})
+    first, second = [args for _, tool, args in manager.calls if tool == "get_recipe_by_ingredients"]
+    assert first["mode"] == "cookable" and "minimum_match_percentage" not in first
+    assert second["minimum_match_percentage"] == 0.8
+    assert bad.status_code == 422
 
 
 async def test_insights_get_proxies_mcp_data() -> None:

@@ -29,6 +29,18 @@ from search.py's own _pantry_overlap_score rather than a third
 implementation of "is this the same ingredient": only the formula's
 denominator differs, not how two ingredient names are compared.
 
+TWO QUESTIONS, TWO MODES (2027-01-02). The formula above answers "which recipes make the best use of THIS
+list", and it is right for a short list: "recipes using onion" is mode "uses_list". It is wrong for the
+pantry button, "what can I make?", because the pantry is not a short list. With a supplied list of 103 items a
+recipe that uses 11 of them scores 11/103 = 0.107 (the best recipe on a real 103-item pantry), and the 0.6 bar
+needs a recipe to use 62 DIFFERENT pantry items; a recipe has about 10 to 20 ingredients in all. Nothing
+can ever pass, and the fuller the pantry the lower every score, the opposite of the intent. Mode "cookable"
+asks the right question: how much of the RECIPE does the pantry cover. It is the system's own matcher
+(mealsight.matching.matcher.match_recipe, the same number Home's recommendations use), keeps only what the
+matcher calls cookable (coverage at least settings.min_ingredient_match, nothing critical missing, at most a
+third of the important lines missing) and ranks by coverage. Its default bar is the matcher's own rule and no
+extra floor, so this button and Home agree about what can be cooked.
+
 Deterministic, no LLM calls.
 """
 
@@ -36,21 +48,59 @@ from __future__ import annotations
 
 import json
 from collections.abc import Sequence
-from typing import Any
+from typing import Any, Literal
 
 from mealsight.db.connection import Database
+from mealsight.matching.matcher import build_match_context, match_recipe, parse_recipe_ingredients
 from mealsight.matching.normalize import normalize_ingredient
 from mealsight.matching.synonyms import load_synonym_map, resolve_canonical
 from mealsight.recipe_engine.models import ReverseMatchedRecipe, ReverseSearchResults
 
-DEFAULT_MINIMUM_MATCH_PERCENTAGE = 0.6
+DEFAULT_MINIMUM_MATCH_PERCENTAGE = (
+    0.6  # the default bar of mode "uses_list"; "cookable" has none beyond can_cook
+)
+
+ReverseMode = Literal["uses_list", "cookable"]
+REVERSE_MODES: tuple[str, ...] = ("uses_list", "cookable")
+
+
+async def _cookable_from(
+    db: Database, ingredients: Sequence[str], minimum_match_percentage: float, max_results: int
+) -> ReverseSearchResults:
+    """Mode "cookable": how much of each RECIPE the supplied items cover, by the system's own matcher."""
+    context = await build_match_context(db)
+    rows = await db.fetch_all(
+        "SELECT id, name, cuisine, meal_type, cook_time_minutes, ingredients FROM recipes"
+    )
+    scored: list[ReverseMatchedRecipe] = []
+    for row in rows:
+        parsed = parse_recipe_ingredients(row["ingredients"])
+        result = match_recipe(parsed, ingredients, context.substitution_map, context.synonym_map)
+        if not result.can_cook or result.match_score < minimum_match_percentage:
+            continue
+        scored.append(
+            ReverseMatchedRecipe(
+                id=row["id"],
+                name=row["name"],
+                cuisine=row["cuisine"],
+                meal_type=row["meal_type"],
+                cook_time_minutes=row["cook_time_minutes"],
+                match_percentage=result.match_score,
+                matched_ingredient_names=[m.recipe_name or m.name for m in result.matched_items],
+                recipe_ingredient_count=len(parsed),
+                missing_ingredient_names=[m.name for m in result.missing_items],
+            )
+        )
+    scored.sort(key=lambda r: (-r.match_percentage, r.name))
+    return ReverseSearchResults(results=scored[:max_results], total_matched=len(scored))
 
 
 async def get_recipe_by_ingredients(
     db: Database,
     ingredients: Sequence[str],
-    minimum_match_percentage: float = DEFAULT_MINIMUM_MATCH_PERCENTAGE,
+    minimum_match_percentage: float | None = None,
     max_results: int = 20,
+    mode: ReverseMode = "uses_list",
 ) -> ReverseSearchResults:
     """Ranks every recipe in recipes.db by what fraction of `ingredients`
     it actually uses (match_percentage — see this module's own docstring
@@ -71,6 +121,10 @@ async def get_recipe_by_ingredients(
     """
     if not ingredients:
         return ReverseSearchResults(results=[], total_matched=0)
+    if mode == "cookable":
+        return await _cookable_from(db, ingredients, minimum_match_percentage or 0.0, max_results)
+    if minimum_match_percentage is None:
+        minimum_match_percentage = DEFAULT_MINIMUM_MATCH_PERCENTAGE
 
     synonym_map = await load_synonym_map(db)
     supplied_canonical = {resolve_canonical(normalize_ingredient(name), synonym_map) for name in ingredients}

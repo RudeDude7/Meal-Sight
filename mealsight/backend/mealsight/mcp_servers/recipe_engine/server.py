@@ -37,7 +37,6 @@ from mealsight.recipe_engine import get_recipe_by_ingredients as _get_recipe_by_
 from mealsight.recipe_engine import scale_recipe as _scale_recipe
 from mealsight.recipe_engine import search_recipes as _search_recipes
 from mealsight.recipe_engine.models import SubstitutionReason
-from mealsight.recipe_engine.reverse_search import DEFAULT_MINIMUM_MATCH_PERCENTAGE
 from mealsight.utils.logging import get_logger
 
 logger = get_logger("mealsight.mcp_servers.recipe_engine")
@@ -297,7 +296,9 @@ async def find_substitutions(
 
 @mcp.tool
 async def get_recipe_by_ingredients(
-    ingredients: list[str], minimum_match_percentage: float = DEFAULT_MINIMUM_MATCH_PERCENTAGE
+    ingredients: list[str],
+    minimum_match_percentage: float | None = None,
+    mode: str = "uses_list",
 ) -> dict[str, Any]:
     """Reverse search: given a list of ingredients (typically the
     pantry), returns recipes ranked by how well they use THAT LIST —
@@ -314,23 +315,39 @@ async def get_recipe_by_ingredients(
     recipes at or above minimum_match_percentage (default 0.6) are
     returned at all, ranked highest match_percentage first.
 
+    mode "cookable" answers "what can I cook with all of this" instead,
+    and is what the pantry's "What can I make?" uses. match_percentage is
+    then the fraction of the RECIPE the supplied items cover (the same
+    score Home's recommendations use), only recipes the matcher calls
+    cookable are returned, and minimum_match_percentage defaults to no
+    bar beyond that. The default mode scores against the supplied list's
+    own size, so a pantry of 100 items can never reach 0.6 with it.
+
     An empty ingredients list returns an empty result immediately.
 
     Returns {"results": [{"id", "name", "cuisine", "meal_type",
     "cook_time_minutes", "match_percentage", "matched_ingredient_names",
-    "recipe_ingredient_count"}, ...], "total_matched": int}.
+    "recipe_ingredient_count", "missing_ingredient_names"}, ...],
+    "total_matched": int}.
 
     Returns a structured {"error": "validation_error", ...} naming
     minimum_match_percentage if it isn't between 0.0 and 1.0.
     """
-    if not (0.0 <= minimum_match_percentage <= 1.0):
+    if minimum_match_percentage is not None and not (0.0 <= minimum_match_percentage <= 1.0):
         return validation_error(
             "minimum_match_percentage",
             f"minimum_match_percentage must be between 0.0 and 1.0, got {minimum_match_percentage}.",
         )
+    if mode not in ("uses_list", "cookable"):
+        return validation_error("mode", f"mode must be 'uses_list' or 'cookable', got {mode!r}.")
     try:
         db = get_recipe_db()
-        result = await _get_recipe_by_ingredients(db, ingredients, minimum_match_percentage)
+        result = await _get_recipe_by_ingredients(
+            db,
+            ingredients,
+            minimum_match_percentage,
+            mode="cookable" if mode == "cookable" else "uses_list",
+        )
         return reverse_search_results_to_dict(result)
     except Exception:
         logger.error("get_recipe_by_ingredients_failed", exc_info=True, ingredient_count=len(ingredients))

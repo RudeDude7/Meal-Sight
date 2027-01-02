@@ -50,6 +50,8 @@ class SearchResults(BaseModel):
 class ReverseMatchedRecipe(BaseModel):
     """One get_recipe_by_ingredients result. match_percentage is what
     FRACTION OF THE SUPPLIED ingredient list this recipe actually uses
+    (mode "uses_list"; in mode "cookable" it is the fraction of the
+    RECIPE the supplied items cover, the matcher's own score)
     — the opposite denominator from search_recipes' own pantry-overlap
     pre-ranking (_pantry_overlap_score, matched / the RECIPE's own
     ingredient count) — see get_recipe_by_ingredients' own module
@@ -68,6 +70,8 @@ class ReverseMatchedRecipe(BaseModel):
     match_percentage: float
     matched_ingredient_names: list[str]
     recipe_ingredient_count: int
+    # Mode "cookable" only: the recipe's lines the supplied items do not cover (empty otherwise).
+    missing_ingredient_names: list[str] = []
 
 
 class ReverseSearchResults(BaseModel):

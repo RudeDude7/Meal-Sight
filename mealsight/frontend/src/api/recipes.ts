@@ -27,7 +27,23 @@ export async function getRecipe(recipeId: string, signal?: AbortSignal): Promise
   return apiRequest<RecipeDetail>(`/api/recipes/${encodeURIComponent(recipeId)}`, { signal })
 }
 
-/** GET /api/recipes/by-ingredients — "what can I make with what I have." */
+/**
+ * GET /api/recipes/by-ingredients?mode=cookable: the recipes a whole pantry can cook, ranked by how much of
+ * each RECIPE the pantry covers. No bar is sent: the server applies the matcher's own "can cook" rule, so
+ * this agrees with Home. (getRecipeByIngredients below scores a SHORT list; on a pantry of 100 items its
+ * 0.6 bar can never be reached, which is why the pantry button does not use it.)
+ */
+export async function getCookableRecipes(
+  ingredients: string[],
+  signal?: AbortSignal,
+): Promise<ReverseSearchResults> {
+  return apiRequest<ReverseSearchResults>('/api/recipes/by-ingredients', {
+    query: { ingredients, mode: 'cookable' },
+    signal,
+  })
+}
+
+/** GET /api/recipes/by-ingredients — the recipes that use a SHORT list of ingredients ("recipes using onion"). */
 export async function getRecipeByIngredients(
   ingredients: string[],
   minimumMatchPercentage = 0.6,

@@ -34,6 +34,7 @@ vi.mock('@/api/waste', () => ({ logWaste: (...a: unknown[]) => logWaste(...a) })
 vi.mock('@/api/mealPlan', () => ({ createMealPlan: (...a: unknown[]) => createMealPlan(...a) }))
 vi.mock('@/api/recipes', () => ({
   getRecipeByIngredients: (...a: unknown[]) => getRecipeByIngredients(...a),
+  getCookableRecipes: () => Promise.resolve({ results: [], total_matched: 0 }),
 }))
 
 const row = (id: number, name: string, extra: Partial<PantryItem> = {}): PantryItem => ({

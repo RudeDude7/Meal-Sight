@@ -210,3 +210,24 @@ async def test_get_recipe_by_ingredients_invalid_percentage_returns_validation_e
     )
     assert result.data["error"] == "validation_error"
     assert result.data["parameter"] == "minimum_match_percentage"
+
+
+async def test_get_recipe_by_ingredients_cookable_mode_and_an_unknown_mode(mcp_client: Client[Any]) -> None:
+    line = {"quantity": 1.0, "unit": None, "importance": "important", "raw_measure": "1"}
+    await insert_recipe(
+        recipe_id="omelette",
+        name="Omelette",
+        ingredients=[{"name": n, **line} for n in ("egg", "butter", "chive", "cheddar")],
+    )
+    pantry = ["egg", "butter", "chive", "cheddar", *[f"item {i}" for i in range(60)]]
+    result = await mcp_client.call_tool(
+        "get_recipe_by_ingredients", {"ingredients": pantry, "mode": "cookable"}
+    )
+    assert [r["id"] for r in result.data["results"]] == ["omelette"]
+    assert result.data["results"][0]["match_percentage"] == 1.0
+    assert result.data["results"][0]["missing_ingredient_names"] == []
+
+    bad = await mcp_client.call_tool(
+        "get_recipe_by_ingredients", {"ingredients": ["egg"], "mode": "sideways"}
+    )
+    assert bad.data["error"] == "validation_error" and bad.data["parameter"] == "mode"

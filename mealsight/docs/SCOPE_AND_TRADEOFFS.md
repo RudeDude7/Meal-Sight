@@ -410,6 +410,10 @@ Three rules follow, each chosen so that a number is never more confident than it
   ingredient. Slaughter and certification cannot be checked from a recipe's ingredient list, and the answer says so.
 - **Allergen and ingredient-based diets are enforced**, against each candidate's ingredient list, because that data exists.
   The rule is simple: enforce what can be checked, state what cannot.
+- **"What can I make?" on the Pantry page asks what the whole pantry can cook** (2027-01-02), by the matcher's own
+  rule, ranked by how much of each recipe the pantry covers. It used to score what fraction of the pantry a recipe used,
+  which falls as the pantry grows: on 103 items the best recipe scored 0.107 against a bar of 0.6, so a realistic pantry
+  found nothing. The old scoring is still right for a short list ("recipes using onion") and is kept for that.
 
 ## Evaluation limitations
 

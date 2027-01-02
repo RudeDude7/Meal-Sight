@@ -410,6 +410,13 @@ Three rules follow, each chosen so that a number is never more confident than it
   ingredient. Slaughter and certification cannot be checked from a recipe's ingredient list, and the answer says so.
 - **Allergen and ingredient-based diets are enforced**, against each candidate's ingredient list, because that data exists.
   The rule is simple: enforce what can be checked, state what cannot.
+- **Cooking a recipe the pantry mostly cannot supply is asked about, never refused** (2027-01-02). When more than half of a
+  recipe's ingredient lines are missing, "Cook This" first says "You are missing 9 of 11 ingredients. Cook anyway?", and
+  logs nothing until the answer is yes; below that, a plain warning stands before the button. The bar is the matcher's own
+  floor read the other way: the system calls a recipe cookable at 50% coverage or more, so a recipe with more than half
+  missing is one it would not have suggested. Exactly half is not "mostly". The pantry does not know everything someone
+  owns, so refusing would be worse than an over-logged meal; the receipt afterwards says what came off and what was
+  missing.
 - **"What can I make?" on the Pantry page asks what the whole pantry can cook** (2027-01-02), by the matcher's own
   rule, ranked by how much of each recipe the pantry covers. It used to score what fraction of the pantry a recipe used,
   which falls as the pantry grows: on 103 items the best recipe scored 0.107 against a bar of 0.6, so a realistic pantry

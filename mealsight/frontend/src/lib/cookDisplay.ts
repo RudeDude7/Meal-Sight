@@ -80,3 +80,17 @@ export function notDeductedLine(item: SkippedIngredient): string | null {
   }
   return null
 }
+
+/**
+ * When cooking a recipe the pantry mostly cannot supply asks for a confirmation first: MORE than this share of the
+ * recipe's ingredient lines missing. It is the matcher's own floor read the other way: the system calls a recipe
+ * cookable only when its pantry coverage is at least 0.5 (settings.min_ingredient_match), so a recipe with more than
+ * half its lines missing is one the system itself would not have suggested. Below that, a plain warning before the
+ * button is enough; above it the person is asked "cook anyway?", and is never refused (the pantry does not know
+ * everything someone owns, and a meal cooked from what is in front of them is theirs to log).
+ */
+export const MOSTLY_MISSING_SHARE = 0.5
+
+export function isMostlyMissing(missing: number, total: number | undefined): boolean {
+  return total !== undefined && total > 0 && missing / total > MOSTLY_MISSING_SHARE
+}

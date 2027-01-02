@@ -10,6 +10,7 @@ import { Well } from '@/components/primitives/Well'
 import { CookReceipt } from '@/components/recommend/result/CookReceipt'
 import { PantryNow } from '@/components/recommend/result/PantryNow'
 import { cameOffSentence } from '@/lib/cookedSentence'
+import { isMostlyMissing } from '@/lib/cookDisplay'
 import type { CookResponse } from '@/types/cook'
 
 interface CookThisProps {
@@ -30,11 +31,16 @@ interface CookThisProps {
   missingSubject?: string
   /** What happens to the missing items afterwards, when the caller knows. */
   missingNote?: string
+  /**
+   * How many ingredient lines the recipe has, when the caller knows. With it, a recipe with more than half its lines
+   * missing asks "cook anyway?" before logging (see isMostlyMissing); without it the warning stands alone.
+   */
+  ingredientCount?: number
   /** The receipt of a cook logged earlier (kept with a restored recommendation): shown, never offered again. */
   cooked?: CookResponse
 }
 
-type Status = 'form' | 'submitting' | 'success' | 'error'
+type Status = 'form' | 'confirming' | 'submitting' | 'success' | 'error'
 
 function preferenceChangeText(
   cuisine: string | null,
@@ -97,12 +103,24 @@ export function CookThis({
   missingNames = [],
   missingSubject = 'recipe',
   missingNote,
+  ingredientCount,
 }: CookThisProps) {
   const [servings, setServings] = useState(defaultServings)
   const [rating, setRating] = useState<number | null>(null)
   const [status, setStatus] = useState<Status>(cooked ? 'success' : 'form')
   const [response, setResponse] = useState<CookResponse | null>(cooked ?? null)
   const [error, setError] = useState<string | null>(null)
+
+  const needsConfirm = isMostlyMissing(missingNames.length, ingredientCount)
+
+  /** The Cook button: a recipe that is mostly missing asks first; everything else goes straight through. */
+  function handleCookClick(): void {
+    if (needsConfirm && status !== 'confirming') {
+      setStatus('confirming')
+      return
+    }
+    void handleCook()
+  }
 
   async function handleCook(): Promise<void> {
     setStatus('submitting')
@@ -171,7 +189,12 @@ export function CookThis({
     <Well className="flex flex-col gap-4 p-4">
       <h3 className="text-heading text-ink-900">Cook this?</h3>
 
-      <CookMissingWarning names={missingNames} subject={missingSubject} note={missingNote} />
+      <CookMissingWarning
+        names={missingNames}
+        subject={missingSubject}
+        note={missingNote}
+        total={ingredientCount}
+      />
 
       <div className="flex flex-wrap items-end gap-4">
         <label className="flex flex-col gap-1">
@@ -209,10 +232,38 @@ export function CookThis({
           </div>
         </div>
 
-        <Button variant="primary" onClick={handleCook} disabled={status === 'submitting'}>
-          {status === 'submitting' ? 'Logging…' : 'Cook This'}
-        </Button>
+        {status !== 'confirming' && (
+          <Button variant="primary" onClick={handleCookClick} disabled={status === 'submitting'}>
+            {status === 'submitting' ? 'Logging…' : 'Cook This'}
+          </Button>
+        )}
       </div>
+
+      {/* Asked, never refused: the pantry does not know everything a person owns. */}
+      {status === 'confirming' && (
+        <div
+          className="flex flex-col gap-3 rounded-sm border border-signal-negative/40 bg-paper-1 p-3"
+          data-testid="cook-confirm"
+          role="group"
+          aria-label="Confirm cooking a recipe that is mostly missing"
+        >
+          <p className="text-body-lg font-medium text-ink-900">
+            You are missing {missingNames.length} of {ingredientCount} ingredients. Cook anyway?
+          </p>
+          <p className="text-body text-ink-900">
+            Cooking logs the meal and takes off only what the pantry has. If you do have these and
+            the pantry is out of date, go ahead; otherwise you may want to shop first.
+          </p>
+          <div className="flex flex-wrap gap-2">
+            <Button variant="primary" onClick={() => void handleCook()}>
+              Cook anyway
+            </Button>
+            <Button variant="secondary" onClick={() => setStatus('form')}>
+              Not yet
+            </Button>
+          </div>
+        </div>
+      )}
 
       {/* NEGATIVE pattern for a genuine request failure — never reached
           on an idempotent replay, only on a real thrown ApiError. */}

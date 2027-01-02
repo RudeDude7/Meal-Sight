@@ -191,6 +191,7 @@ export function Recipe() {
           cuisine={data.recipe.cuisine}
           missingNames={check?.missing_ingredient_names ?? []}
           missingSubject="recipe"
+          ingredientCount={data.recipe.ingredients.length}
           idempotencyKey={cook.key}
           cooked={cook.receipt}
           onCooked={(response) => setCook(rememberReceipt(recipeId, cook, response))}

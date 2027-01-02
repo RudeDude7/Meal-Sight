@@ -230,3 +230,82 @@ describe('cooking what the pantry cannot supply', () => {
     expect(page.querySelector('[data-testid="cook-honest-line"]')).toBeNull()
   })
 })
+
+describe('cooking a recipe that is mostly missing', () => {
+  const names = (n: number): string[] => Array.from({ length: n }, (_, i) => `thing ${i + 1}`)
+  async function mountMissing(missing: number, total: number | undefined): Promise<HTMLElement> {
+    host = document.createElement('div')
+    document.body.append(host)
+    root = createRoot(host)
+    await act(async () =>
+      root?.render(
+        <CookThis
+          recipeId="r1"
+          defaultServings={2}
+          cuisine={null}
+          idempotencyKey="k"
+          missingNames={names(missing)}
+          ingredientCount={total}
+        />,
+      ),
+    )
+    return host
+  }
+  const button = (page: HTMLElement, label: string): HTMLButtonElement | undefined =>
+    [...page.querySelectorAll('button')].find((b) => b.textContent === label)
+
+  it('a few missing: a plain warning that says how many of how many, and Cook goes straight through', async () => {
+    postCook.mockResolvedValue({ ...cooked(false), deducted: [], skipped: [] })
+    const page = await mountMissing(3, 11)
+    expect(page.querySelector('[data-testid="cook-missing-warning"]')?.textContent).toContain(
+      'missing 3 of 11 ingredients',
+    )
+    await act(async () => button(page, 'Cook This')?.click())
+    expect(page.querySelector('[data-testid="cook-confirm"]')).toBeNull()
+    expect(postCook).toHaveBeenCalledTimes(1)
+  })
+
+  it('more than half missing: asks "cook anyway?" first and logs nothing until the answer is yes', async () => {
+    postCook.mockResolvedValue({ ...cooked(false), deducted: [], skipped: [] })
+    const page = await mountMissing(9, 11)
+    await act(async () => button(page, 'Cook This')?.click())
+
+    const confirm = page.querySelector('[data-testid="cook-confirm"]')
+    expect(confirm?.textContent).toContain('You are missing 9 of 11 ingredients. Cook anyway?')
+    expect(postCook).not.toHaveBeenCalled()
+
+    await act(async () => button(page, 'Cook anyway')?.click())
+    await act(async () => undefined)
+    expect(postCook).toHaveBeenCalledTimes(1)
+    expect(page.querySelector('[data-testid="cook-honest-line"]')?.textContent).toContain(
+      'Nothing came off your pantry',
+    )
+  })
+
+  it('never refuses: "Not yet" goes back to the form and Cook is still available', async () => {
+    const page = await mountMissing(9, 11)
+    await act(async () => button(page, 'Cook This')?.click())
+    await act(async () => button(page, 'Not yet')?.click())
+    expect(page.querySelector('[data-testid="cook-confirm"]')).toBeNull()
+    expect(button(page, 'Cook This')).toBeDefined()
+    expect(postCook).not.toHaveBeenCalled()
+  })
+
+  it('exactly half missing is not "mostly": the bar is MORE than half, the matcher’s own 0.5 floor', async () => {
+    postCook.mockResolvedValue({ ...cooked(false), deducted: [], skipped: [] })
+    const page = await mountMissing(5, 10)
+    await act(async () => button(page, 'Cook This')?.click())
+    expect(page.querySelector('[data-testid="cook-confirm"]')).toBeNull()
+    expect(postCook).toHaveBeenCalledTimes(1)
+  })
+
+  it('without a total there is nothing to take a share of: the warning stands alone, as before', async () => {
+    postCook.mockResolvedValue({ ...cooked(false), deducted: [], skipped: [] })
+    const page = await mountMissing(9, undefined)
+    expect(page.querySelector('[data-testid="cook-missing-warning"]')?.textContent).toContain(
+      'missing 9 items',
+    )
+    await act(async () => button(page, 'Cook This')?.click())
+    expect(page.querySelector('[data-testid="cook-confirm"]')).toBeNull()
+  })
+})

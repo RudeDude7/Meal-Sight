@@ -106,13 +106,15 @@ def test_one_case_of_noise_in_dimension_5_is_tolerated_two_are_not() -> None:
     assert not compare(_scorecard(**{D5: {"score": 0.8889}}), BASELINE).passed
 
 
-def test_dimension4_has_no_tolerance_in_either_half() -> None:
-    """The clock is pinned and unmeasured cases are left out of the score, so identical code gives an
-    identical score: one case lower is a regression, in the mechanics and in the outcome alike."""
-    assert BASELINE["dimensions"][D4]["tolerance"] == 0.0
+def test_dimension4_mechanics_has_no_tolerance_and_the_outcome_tolerates_exactly_one_flake() -> None:
+    """The mechanics make no model call, so identical code gives an identical score: one case lower is a
+    regression. The outcome is a model's pick, and the model is not deterministic even at temperature 0
+    (d4_03, 2027-01-01): one case of 15 (0.0667) may flap, two are a regression."""
     assert BASELINE["dimensions"][D4M]["tolerance"] == 0.0
-    assert not compare(_scorecard(**{D4: {"score": 0.9333}}), BASELINE).passed
     assert not compare(_scorecard(**{D4M: {"score": 0.9333}}), BASELINE).passed
+    assert BASELINE["dimensions"][D4]["tolerance"] == 0.067
+    assert compare(_scorecard(**{D4: {"score": 14 / 15}}), BASELINE).passed  # one flake
+    assert not compare(_scorecard(**{D4: {"score": 13 / 15}}), BASELINE).passed  # two
 
 
 def test_an_invalid_run_is_a_regression_even_when_the_measured_score_is_perfect() -> None:
@@ -200,7 +202,7 @@ def test_the_committed_tolerances_are_pinned() -> None:
         D2: 0.02,
         D3: 0.0,
         D4M: 0.0,
-        D4: 0.0,
+        D4: 0.067,
         D5: 0.06,
     }
 
